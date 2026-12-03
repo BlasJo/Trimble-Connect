@@ -39,11 +39,6 @@ async function run() {
   await TC.test(auto, "user", "Angemeldete Person lesen", async () => {
     TC.user = await TC.api.user.getUser(); return [TC.user.firstName, TC.user.lastName].filter(Boolean).join(" ") + " · " + TC.user.email + " · ID " + TC.user.id;
   });
-  await TC.test(auto, "mem", "Projektmitglieder lesen (Workspace API)", async () => {
-    members = await TC.api.project.getMembers() || [];
-    $("lists").insertAdjacentHTML("beforeend", table("Projektmitglieder", ["Name", "E-Mail", "Rolle", "Status"], members.map(m => [(m.firstName || "") + " " + (m.lastName || ""), m.email, m.role, m.status])));
-    return members.length + " Personen";
-  });
   if (!await TC.test(auto, "tok", "Zugriffstoken (bitte in Trimble Connect bestätigen, falls gefragt)", async () => { const t = await TC.getToken(); return "erhalten (" + t.length + " Zeichen)"; })) return;
   const restOk = await TC.test(auto, "rest", "REST-API erreichbar (Projekt lesen)", async () => {
     const p = await TC.rest("projects/" + TC.project.id); rootId = p.rootId; return (await TC.getBase()) + " · Stammordner " + rootId;
@@ -57,14 +52,27 @@ async function run() {
     $("lists").insertAdjacentHTML("beforeend", table("Stammordner", ["Name", "Typ", "Grösse", "Geändert"], items.map(i => [i.name, i.type, i.size || "", (i.modifiedOn || "").slice(0, 10)])));
     return items.length + " Einträge";
   });
+  await TC.test(auto, "mem", "Projektmitglieder lesen (REST)", async () => {
+    members = await TC.rest("projects/" + TC.project.id + "/users", { headers: { Range: "items=0-199" } }) || [];
+    $("lists").insertAdjacentHTML("beforeend", table("Projektmitglieder", ["Name", "E-Mail", "Rolle", "Status", "ID"], members.map(m => [(m.firstName || "") + " " + (m.lastName || ""), m.email, m.role, m.status, m.id])));
+    return members.length + " Personen";
+  });
   ["bTodo", "bWrite", "bPop"].forEach(b => $(b).disabled = false);
 }
 
 $("bTodo").onclick = () => TC.test(manual, "todo", "Test-ToDo anlegen", async () => {
-  const due = new Date(Date.now() + 7 * 864e5).toISOString();
-  const body = { projectId: TC.project.id, title: "Test Freigabe-Extension", description: "Automatisch angelegtes Test-ToDo der Freigabe-Extension (Etappe 1). Kann gelöscht werden.", dueDate: due, priority: "NORMAL", assignees: [{ id: TC.user.id, type: "USER" }] };
-  const t = await TC.rest("todos", { method: "POST", body });
-  return "angelegt: " + (t.label || t.id) + " · zugewiesen an " + ((t.assignees || []).map(a => a.email || a.name || a.id).join(", ") || "niemand (bitte melden)");
+  const d = new Date(Date.now() + 7 * 864e5), iso = d.toISOString();
+  const formats = [["ohne Millisekunden", iso.slice(0, 19) + "Z"], ["mit +0000", iso.slice(0, 19) + "+0000"], ["nur Datum", iso.slice(0, 10)], ["ohne Frist", null]];
+  let last = null;
+  for (const [label, due] of formats) {
+    const body = { projectId: TC.project.id, title: "Test Freigabe-Extension", description: "Automatisch angelegtes Test-ToDo der Freigabe-Extension (Etappe 1). Kann gelöscht werden.", priority: "NORMAL", assignees: [{ id: TC.user.id, type: "USER" }] };
+    if (due) body.dueDate = due;
+    try {
+      const t = await TC.rest("todos", { method: "POST", body });
+      return "angelegt: " + (t.label || t.id) + " · Datumsformat: " + label + (due ? " (" + due + ")" : "") + " · Frist laut Trimble: " + (t.dueDate || "keine") + " · zugewiesen an " + ((t.assignees || []).map(a => a.email || a.name || a.id).join(", ") || "niemand (bitte melden)");
+    } catch (e) { last = e; if (!/date/i.test(e.message)) throw e; }
+  }
+  throw last;
 });
 
 $("bWrite").onclick = () => TC.test(manual, "write", "Testdatei schreiben und wieder lesen", async () => {
