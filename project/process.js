@@ -234,6 +234,25 @@ const PROC = {
     await this.write({ fileId, versionId, stage, type: "notify" }, { todos, datei: row.datei });
     return { sent: Object.keys(todos).length, errors, stage };
   },
+  /* Neue Version geliefert, bevor die alte fertig geprüft war: offene ToDos der alten Version schliessen (einmal je Version) */
+  async closeOldTodos(rows, all) {
+    let closed = 0; const errors = [];
+    for (const row of rows) {
+      if (!row.file) continue;
+      const evs = this.eventsOf(row), old = evs.filter(e => e.type === "notify" && !row.fassungen.includes(e.versionId));
+      const open = old.filter(n => !evs.some(m => m.type === "todos" && m.fileId === n.fileId && m.versionId === n.versionId && m.ts >= n.ts) && (all || n.user === TC.user.id));
+      const done = {};
+      for (const n of open) {
+        const c = await this.content(n), k = n.fileId + "." + n.versionId; let ok = true, cnt = 0;
+        for (const id of Object.values(c.todos || {})) {
+          try { await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); cnt++; } catch (e) { ok = false; errors.push(row.datei + ": " + e.message); }
+        }
+        closed += cnt; done[k] = done[k] || { n, ok: true, cnt: 0 }; done[k].ok = done[k].ok && ok; done[k].cnt += cnt;
+      }
+      for (const d of Object.values(done)) if (d.ok) await this.write({ fileId: d.n.fileId, versionId: d.n.versionId, stage: "alt", type: "todos", value: "n" + d.cnt }, { grund: "Neue Version geliefert – offene ToDos der früheren Version geschlossen", datei: row.datei });
+    }
+    return { closed, errors };
+  },
   notifyText(n) {
     let t = "";
     if (n.sent) t += n.stage === "rej" ? " Die Modellierenden wurden per ToDo über die Rückweisung informiert." : " " + n.sent + " ToDo(s) für die nächste Stufe angelegt.";

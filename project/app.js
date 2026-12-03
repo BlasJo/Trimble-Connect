@@ -173,6 +173,7 @@ async function logHtml(row) {
     if (e.type === "undo") return [st + ": " + (e.value && e.value !== "x" ? "Prüfung von " + nameOf(e.value) + " rückgängig gemacht" : "Stufe zurückgesetzt"), "", "", null];
     if (e.type === "notify") return [e.stage === "rej" ? "Rückweisung gemeldet" : st + ": Prüfende benachrichtigt", "", Object.keys(c.todos || {}).map(nameOf).join(", "), null];
     if (e.type === "ids") { const m = /^p(\d+)f(\d+)n(\d+)$/.exec(e.value || ""); return ["IDS-Prüfung gespeichert", m ? m[1] + " bestanden · " + m[2] + " nicht bestanden" : "", c.ids || "", c.bcf]; }
+    if (e.type === "todos") return ["Offene ToDos geschlossen (neue Version geliefert)", "", (e.value || "").replace(/^n/, "") + " ToDo(s)", null];
     if (e.type === "copy") return ["In den Zielordner kopiert", "", c.zielPfad || "", null];
     return [e.type, e.value || "", "", null];
   };
@@ -603,6 +604,7 @@ function show() {
   renderFilters(); renderPlan(); renderLists(); renderTestBar(); loadRevs();
   $("bCopy").hidden = !(S.can.kopieren && S.cfg.zielOrdnerId);
   if (S.cfg.tags && S.can.verwalten && !TC.isPopout) PROC.syncTags(S.cfg, S.rows).then(t => { if (t) fail(new Error(t.trim())); });
+  if (!TC.isPopout) PROC.closeOldTodos(S.rows, S.can.verwalten).then(r => { if (r.errors.length) console.warn("ToDos nicht geschlossen", r.errors); }).catch(e => console.warn(e));
   const f = S.files.find(x => x.id === S.cfg.planFileId);
   $("sub").textContent = TC.project.name + " · Modellplan: " + (f ? f.name : "?") + " (Stand " + (f ? fmtDate(f.modifiedOn) : "?") + ") · Blatt «" + S.cfg.sheet + "» · abgeglichen " + new Date().toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" });
 }
