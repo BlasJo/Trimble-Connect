@@ -20,7 +20,7 @@ const PLAN = {
     const dateCols = head.map((h, i) => ({ i, title: String(rows[hi][i] ?? "").replace(/\s+/g, " ").trim() }))
       .filter(x => x.title && data.some(r => r[x.i] instanceof Date));
     /* Alle Spalten mit Text: daraus lassen sich in den Einstellungen die Prüfenden je Stufe ableiten */
-    const cols = head.map((h, i) => ({ i, title: String(rows[hi][i] ?? "").split("\n")[0].replace(/\s+/g, " ").trim() }))
+    const cols = head.map((h, i) => ({ i, title: String(rows[hi][i] ?? "").split(/[\r\n]/)[0].replace(/\s+/g, " ").trim() }))
       .filter(x => x.title && x.i !== c.datei && data.some(r => typeof r[x.i] === "string" && r[x.i].trim()));
     return {
       dateCols, cols: cols.map(x => x.title),

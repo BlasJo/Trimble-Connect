@@ -40,10 +40,10 @@
   <div class="btns"><button id="bAddStage">Stufe hinzufügen</button></div>
   <h2>Kürzel aus dem Modellplan</h2>
   <p class="mut small">Ordne jedem Kürzel aus den bei den Stufen gewählten Spalten ein Projektmitglied zu. Mit einer Kürzelliste (PDF mit Name, Personalnummer, Kürzel) geht das automatisch: Die Namen werden unter den Projektmitgliedern gesucht und zugewiesen. Die Liste wird nur in deinem Browser gelesen und nicht hochgeladen.</p>
-  <div class="btns"><button id="bKList" class="sm">Kürzelliste (PDF) wählen…</button><input type="file" id="kListFile" accept="application/pdf,.pdf" hidden><span class="small" id="kListMsg"></span></div>
+  <div class="btns"><button id="bKList" class="sm">Kürzelliste (PDF) wählen…</button><button id="bKUndo" class="sm" hidden>Auslesen rückgängig</button><button id="bKClear" class="sm" hidden>Namen aus Liste entfernen</button><input type="file" id="kListFile" accept="application/pdf,.pdf" hidden><span class="small" id="kListMsg"></span></div>
   <div class="tblwrap" style="max-height:320px;min-height:0"><table id="tKuerzel"></table></div>
-  <h2>Prüfende je Objekt und Fachbereich</h2>
-  <p class="mut small">Hier legst du von Hand fest, wer in welcher Stufe prüft: für ein ganzes Objekt (Zeile «alle Fachbereiche») oder nur für einen Fachbereich dieses Objekts. Diese Personen kommen zu jenen aus der Modellplan-Spalte und den festen Personen der Stufe hinzu.</p>
+  <h2>Prüfende je <select id="zuwA" aria-label="Spalte des Modellplans"></select>, <select id="zuwB" aria-label="Zweite Spalte zur Unterteilung (optional)"></select></h2>
+  <p class="mut small">Hier legst du von Hand fest, wer in welcher Stufe prüft: je Wert der gewählten Modellplan-Spalte (z. B. je Objekt) und, wenn du eine zweite Spalte wählst, zusätzlich je Unterteilung (z. B. je Fachbereich). Für ein einzelnes Modell geht es individuell im Detailfenster über «Prüfende für dieses Modell ändern». Diese Personen kommen zu jenen aus der Modellplan-Spalte und den festen Personen der Stufe hinzu.</p>
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tObjekt"></table></div>
   <h2>Bereitstellung und Status im Explorer</h2>
   <label class="f">Zielordner für freigegebene Modelle (z. B. Ordner für den Unternehmer)<select id="sZiel"></select></label>
@@ -58,7 +58,7 @@
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tRights" style="min-width:0"></table></div>
   <div class="btns"><button id="bSave" class="pri">Speichern</button><span class="mut small" id="saveMsg"></span></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_Freigabe/config.json». Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 31 · 03.12.2026 15:15</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 32 · 03.12.2026 15:33</span></p>
 </section>
 </main>
 <dialog id="dlg"><div id="dlgBody"></div></dialog>

@@ -86,13 +86,21 @@ const PROC = {
     if (r === "Z") return row.z; if (r === "ING") return row.ing;
     return r.startsWith("col:") ? ((row.raw || {})[r.slice(4)] || "") : "";
   },
+  /* Manuell zugewiesene Prüfende je Wert einer (oder zweier) frei gewählter Modellplan-Spalten: cfg.zuw = { a, b, map }.
+     Ältere Einstellungen (je Objekt / je Objekt und Fachbereich) gelten weiter, bis sie neu gespeichert werden. */
+  zuwPersons(cfg, row, key) {
+    const z = cfg.zuw, get = (m, id) => ((m || {})[id] || {})[key] || [];
+    if (!z) return get(cfg.objekt, row.objekt).concat(get(cfg.fach, row.objekt + "|" + row.fach));
+    const a = z.a ? ((row.raw || {})[z.a] || "") : "", b = z.b ? ((row.raw || {})[z.b] || "") : "";
+    return (a ? get(z.map, a) : []).concat(a && b ? get(z.map, a + "|" + b) : []);
+  },
   /* Zugewiesene Personen einer Stufe für ein Modell */
   persons(cfg, row, stage) {
     const over = ((cfg.modell || {})[row.datei.toLowerCase()] || {})[stage.key];
     if (over && over.length) return [...new Set(over)];
     const out = [];
     for (const k of this.kuerzel(this.stageText(row, stage))) { const id = (cfg.kuerzel || {})[k]; if (id) out.push(id); }
-    out.push(...(stage.personen || []), ...((((cfg.objekt || {})[row.objekt]) || {})[stage.key] || []), ...((((cfg.fach || {})[row.objekt + "|" + row.fach]) || {})[stage.key] || []));
+    out.push(...(stage.personen || []), ...this.zuwPersons(cfg, row, stage.key));
     return [...new Set(out)];
   },
 

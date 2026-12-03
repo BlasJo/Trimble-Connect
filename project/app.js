@@ -182,20 +182,29 @@ async function readKuerzelPdf(file) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker.min.js", location.href).href;
   const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, out = [];
   for (let p = 1; p <= pdf.numPages; p++) {
-    const items = (await (await pdf.getPage(p)).getTextContent()).items.filter(i => i.str && i.str.trim()).map(i => ({ s: i.str.trim(), x: i.transform[4], y: i.transform[5] }));
+    const items = (await (await pdf.getPage(p)).getTextContent()).items.filter(i => i.str && i.str.trim()).map(i => ({ s: i.str.trim(), x: i.transform[4], y: i.transform[5], w: i.width || 0, h: i.height || Math.abs(i.transform[3]) || 8 }));
     items.sort((a, b) => b.y - a.y || a.x - b.x);
     const lines = []; for (const it of items) { const l = lines[lines.length - 1]; if (l && Math.abs(l.y - it.y) < 3) l.it.push(it); else lines.push({ y: it.y, it: [it] }); }
     for (const l of lines) {
-      const text = l.it.sort((a, b) => a.x - b.x).map(i => i.s).join(" ").replace(/\s+/g, " ");
-      for (const m of text.matchAll(/([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’.\- ]*?)\s+(\d{2,6})\s+([A-Za-zÀ-ÿ]{2,8})(?=\s|$)/g)) out.push({ name: m[1].trim(), kuerzel: m[3] });
+      /* Textstücke einer Zeile von links nach rechts zusammensetzen; direkt anschliessende Stücke (z. B. fetter Anfangsbuchstabe) ohne Leerzeichen */
+      let text = "", end = null;
+      for (const i of l.it.sort((a, b) => a.x - b.x)) { text += (end !== null && i.x - end > i.h * 0.18 ? " " : end === null ? "" : "") + i.s; end = i.x + i.w; }
+      text = text.replace(/\s+/g, " ");
+      for (const m of text.matchAll(/(\p{L}[\p{L}'’.\- ]*?)\s+(\d{2,6})\s+(\p{L}{2,8})(?=\s|$)/gu)) out.push({ name: m[1].trim(), kuerzel: m[3] });
     }
   }
   return out;
 }
 /* Person der Liste unter den Projektmitgliedern suchen (Reihenfolge von Vor- und Nachname egal, zweite Vornamen egal) */
 function memberByName(name) {
-  const norm = t => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean);
-  const want = norm(name), hits = S.members.filter(m => { const ln = norm(m.lastName), fn = norm(m.firstName); return ln.length && fn.length && ln.every(t => want.includes(t)) && want.includes(fn[0]); });
+  /* Zwei Schreibweisen vergleichen: Umlaute weggelassen (ä -> a) und ausgeschrieben (ä -> ae) */
+  const tok = (t, ae) => { let x = String(t || "").toLowerCase(); if (ae) x = x.replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue"); return x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean); };
+  const wants = [tok(name, false), tok(name, true)];
+  const fits = m => [false, true].some(ae => { const ln = tok(m.lastName, ae), fn = tok(m.firstName, ae); return ln.length && fn.length && wants.some(w => ln.every(t => w.includes(t)) && w.includes(fn[0])); });
+  let hits = S.members.filter(fits);
+  if (!hits.length) { // Ersatz: Name steht nur als ein Feld oder in der E-Mail-Adresse (vorname.nachname@…)
+    hits = S.members.filter(m => { const all = tok([m.firstName, m.lastName, String(m.email || "").split("@")[0]].join(" "), false); return wants.some(w => w.length >= 2 && w.slice(0, 2).every(t => all.includes(t))); });
+  }
   return hits.length === 1 ? hits[0] : null;
 }
 async function applyKuerzelPdf(file) {
@@ -203,6 +212,7 @@ async function applyKuerzelPdf(file) {
   try {
     const list = await readKuerzelPdf(file); if (!list.length) throw new Error("In der PDF-Datei wurden keine Zeilen der Form «Name – Nummer – Kürzel» gefunden (eingescannte PDFs ohne Text können nicht gelesen werden).");
     const by = new Map(list.map(e => [e.kuerzel.toLowerCase(), e])); let ok = 0; const noMember = [], noList = [];
+    S.kUndo = JSON.stringify({ k: S.cfg.kuerzel || {}, n: S.cfg.kuerzelName || {} }); // Stand vor dem Auslesen, für «rückgängig»
     S.cfg.kuerzelName = S.cfg.kuerzelName || {};
     for (const k of allKuerzel()) {
       const e = by.get(k.toLowerCase()); if (!e) { noList.push(k); continue; }
@@ -214,6 +224,11 @@ async function applyKuerzelPdf(file) {
   } catch (e) { msg.textContent = "Fehler: " + e.message; }
 }
 /* Auswahl «Personen aus Modellplan»: jede Textspalte des Modellplans oder keine (manuell) */
+for (const id of ["zuwA", "zuwB"]) $(id).addEventListener("change", async () => {
+  const z = S.cfg.zuw = S.cfg.zuw || { a: "", b: "", map: {} }, has = Object.values(z.map).some(m => Object.values(m).some(l => l && l.length));
+  if (has && !await confirmDlg("Spalte ändern?", "Die bisherigen Zuweisungen in dieser Tabelle passen nicht mehr zur neuen Spalte und werden geleert.")) return renderProcSettings();
+  z.a = $("zuwA").value; z.b = z.a ? $("zuwB").value : ""; if (z.b === z.a) z.b = ""; z.map = {}; renderProcSettings();
+});
 function colOpts(cur) {
   const val = t => (t.toLowerCase() === "z" ? "Z" : t.toLowerCase() === "ing" ? "ING" : "col:" + t);
   const o = [["", "keine Spalte (manuell zuweisen)"]].concat(S.plan && S.plan.cols ? S.plan.cols.map(t => [val(t), "Spalte «" + t + "»"]) : [["Z", "Spalte «Z»"], ["ING", "Spalte «ING»"]]);
@@ -222,9 +237,11 @@ function colOpts(cur) {
 }
 function renderProcSettings() {
   $("bKList").disabled = !S.can.einstellungen || !S.plan; $("bKList").onclick = () => $("kListFile").click();
+  $("bKUndo").hidden = !S.kUndo; $("bKUndo").onclick = () => { const u = JSON.parse(S.kUndo); S.cfg.kuerzel = u.k; S.cfg.kuerzelName = u.n; S.kUndo = null; renderProcSettings(); $("kListMsg").textContent = "Das Auslesen wurde rückgängig gemacht; die Zuordnung ist wieder wie vorher."; };
+  $("bKClear").hidden = !Object.keys(S.cfg.kuerzelName || {}).length || !S.can.einstellungen; $("bKClear").onclick = () => { S.kUndo = JSON.stringify({ k: S.cfg.kuerzel || {}, n: S.cfg.kuerzelName || {} }); S.cfg.kuerzelName = {}; renderProcSettings(); $("kListMsg").textContent = "Die Namen aus der Liste wurden entfernt. Bitte unten «Speichern» klicken."; };
   $("kListFile").onchange = () => { const f = $("kListFile").files[0]; $("kListFile").value = ""; if (f) applyKuerzelPdf(f); };
   if (!S.cfg.stufen || !S.cfg.stufen.length) S.cfg.stufen = JSON.parse(JSON.stringify(PROC.DEFAULT_STAGES));
-  S.cfg.kuerzel = S.cfg.kuerzel || {}; S.cfg.objekt = S.cfg.objekt || {}; S.cfg.fach = S.cfg.fach || {}; S.cfg.modell = S.cfg.modell || {};
+  S.cfg.kuerzel = S.cfg.kuerzel || {}; S.cfg.modell = S.cfg.modell || {};
   const dis = S.can.einstellungen ? "" : " disabled";
   $("tStages").innerHTML = '<tr><th>Nr.</th><th>Bezeichnung</th><th>Personen aus Modellplan</th><th>Feste Personen</th><th>Frist (Tage)</th><th></th></tr>' + S.cfg.stufen.map((st, i) =>
     '<tr><td>' + (i + 1) + '</td><td><input class="txt" data-i="' + i + '" data-f="name" value="' + esc(st.name) + '"' + dis + '></td><td><select data-i="' + i + '" data-f="rolle"' + dis + '>' +
@@ -234,11 +251,20 @@ function renderProcSettings() {
   const ks = allKuerzel();
   $("tKuerzel").innerHTML = '<tr><th>Kürzel</th><th>Projektmitglied</th></tr>' + (ks.map(k => '<tr><td>' + esc(k) + (S.cfg.kuerzelName && S.cfg.kuerzelName[k] ? ' <span class="mut small">· laut Liste: ' + esc(S.cfg.kuerzelName[k]) + '</span>' : '') + '</td><td><select data-k="' + esc(k) + '"' + dis + '><option value="">– nicht zugeordnet –</option>' +
     S.members.map(m => '<option value="' + esc(m.id) + '"' + (S.cfg.kuerzel[k] === m.id ? " selected" : "") + '>' + esc(nameOf(m.id)) + '</option>').join("") + '</select></td></tr>').join("") || '<tr><td colspan="2" class="mut">Zuerst einen Modellplan wählen.</td></tr>');
-  const objs = S.plan ? [...new Set(S.plan.items.map(i => i.objekt))] : [];
-  const cell = (o, f, st) => { const cur = f ? (S.cfg.fach[o + "|" + f] || {})[st.key] : (S.cfg.objekt[o] || {})[st.key]; return '<td>' + esc(personNames(cur)) + ' <button class="sm" data-pick="obj" data-o="' + esc(o) + '" data-fa="' + esc(f) + '" data-s="' + esc(st.key) + '"' + dis + '>ändern</button></td>'; };
-  $("tObjekt").innerHTML = '<tr><th>Objekt / Fachbereich</th>' + S.cfg.stufen.map(st => '<th>' + esc(st.name) + '</th>').join("") + '</tr>' + (objs.map(o =>
-    '<tr class="grp"><td>' + esc(o) + ' <span class="mut small">· alle Fachbereiche</span></td>' + S.cfg.stufen.map(st => cell(o, "", st)).join("") + '</tr>' +
-    [...new Set(S.plan.items.filter(i => i.objekt === o && i.fach).map(i => i.fach))].map(f => '<tr><td style="padding-left:22px">' + esc(f) + '</td>' + S.cfg.stufen.map(st => cell(o, f, st)).join("") + '</tr>').join("")).join("") || '<tr><td class="mut">Zuerst einen Modellplan wählen.</td></tr>');
+  /* Prüfende je frei gewählter Spalte (und optional einer zweiten); bisherige Zuweisungen je Objekt/Fachbereich werden übernommen */
+  const cols = S.plan && S.plan.cols ? S.plan.cols : [];
+  if (!S.cfg.zuw && cols.length) {
+    const ca = cols.find(t => t.toLowerCase() === "objekt") || "", cb = cols.find(t => t.toLowerCase().startsWith("fachbereich")) || "";
+    S.cfg.zuw = { a: ca, b: ca ? cb : "", map: Object.assign({}, S.cfg.objekt || {}, S.cfg.fach || {}) };
+  }
+  const z = S.cfg.zuw || { a: "", b: "", map: {} }, val = (it, c) => (c ? (it.raw || {})[c] || "" : "");
+  const opt = (cur, none) => '<option value="">' + none + '</option>' + cols.map(t => '<option value="' + esc(t) + '"' + (t === cur ? " selected" : "") + '>' + esc(t) + '</option>').join("");
+  $("zuwA").innerHTML = opt(z.a, "– Spalte wählen –"); $("zuwB").innerHTML = opt(z.b, "– keine weitere Unterteilung –"); $("zuwA").disabled = $("zuwB").disabled = !S.can.einstellungen || !cols.length;
+  const as = S.plan && z.a ? [...new Set(S.plan.items.map(i => val(i, z.a)).filter(Boolean))] : [];
+  const cell = (o, f, st) => { const cur = (z.map[f ? o + "|" + f : o] || {})[st.key]; return '<td>' + esc(personNames(cur)) + ' <button class="sm" data-pick="obj" data-o="' + esc(o) + '" data-fa="' + esc(f) + '" data-s="' + esc(st.key) + '"' + dis + '>ändern</button></td>'; };
+  $("tObjekt").innerHTML = '<tr><th>' + esc(z.a || "Spalte") + (z.b ? " / " + esc(z.b) : "") + '</th>' + S.cfg.stufen.map(st => '<th>' + esc(st.name) + '</th>').join("") + '</tr>' + (as.map(o =>
+    '<tr class="grp"><td>' + esc(o) + (z.b ? ' <span class="mut small">· alle</span>' : '') + '</td>' + S.cfg.stufen.map(st => cell(o, "", st)).join("") + '</tr>' +
+    (z.b ? [...new Set(S.plan.items.filter(i => val(i, z.a) === o).map(i => val(i, z.b)).filter(Boolean))].map(f => '<tr><td style="padding-left:22px">' + esc(f) + '</td>' + S.cfg.stufen.map(st => cell(o, f, st)).join("") + '</tr>').join("") : "")).join("") || '<tr><td class="mut">' + (S.plan ? "Oben eine Spalte des Modellplans wählen." : "Zuerst einen Modellplan wählen.") + '</td></tr>');
   $("bSave").disabled = !S.can.einstellungen; $("bAddStage").disabled = !S.can.einstellungen; ["sFile", "sSheet", "sDue"].forEach(id => $(id).disabled = !S.can.einstellungen);
   if (!S.can.einstellungen) $("saveMsg").textContent = "Du hast keine Berechtigung, die Einstellungen zu ändern.";
   renderRights();
@@ -251,7 +277,7 @@ $("tab-set").addEventListener("change", e => {
 $("tab-set").addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.pick === "stage") { const st = S.cfg.stufen[+t.dataset.i], sel = await pickPersons("Feste Personen: " + st.name, st.personen); if (sel) { st.personen = sel; renderProcSettings(); } }
-  if (t.dataset.pick === "obj") { const o = t.dataset.o, f = t.dataset.fa, k = t.dataset.s, map = f ? S.cfg.fach : S.cfg.objekt, id = f ? o + "|" + f : o, sel = await pickPersons("Prüfende: " + o + (f ? " · " + f : ""), (map[id] || {})[k]); if (sel) { (map[id] = map[id] || {})[k] = sel; renderProcSettings(); } }
+  if (t.dataset.pick === "obj") { const o = t.dataset.o, f = t.dataset.fa, k = t.dataset.s, map = S.cfg.zuw.map, id = f ? o + "|" + f : o, sel = await pickPersons("Prüfende: " + o + (f ? " · " + f : ""), (map[id] || {})[k]); if (sel) { (map[id] = map[id] || {})[k] = sel; renderProcSettings(); } }
   if (t.dataset.del !== undefined) { S.cfg.stufen.splice(+t.dataset.del, 1); renderProcSettings(); }
 });
 $("bAddStage").onclick = () => {
@@ -260,7 +286,7 @@ $("bAddStage").onclick = () => {
 };
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, fach: S.cfg.fach || {}, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, zuw: S.cfg.zuw || null, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
