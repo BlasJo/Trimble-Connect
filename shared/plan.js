@@ -4,19 +4,36 @@ const PLAN = {
   DAY: 864e5, SOON_DAYS: 14,
   norm(h) { return String(h ?? "").split("\n")[0].trim().toLowerCase(); },
   isIfc(f) { return /\.ifc$/i.test(f.name) && !f.path.startsWith(TC.DATA_FOLDER + "/"); },
+  /* Dokumentart aus der Dateiendung: Modelle (IFC), Pläne (2D), Listen, übrige Dokumente */
+  ARTEN: ["Modell", "Plan", "Liste", "Dokument"],
+  ext(name) { const m = /\.([a-z0-9]{1,6})$/i.exec(String(name || "")); return m ? m[1].toLowerCase() : ""; },
+  base(name) { return String(name || "").replace(/\.[a-z0-9]{1,6}$/i, "").toLowerCase(); },
+  artOf(name) { const e = this.ext(name); return e === "ifc" ? "Modell" : ["pdf", "dwg", "dxf", "dgn", "tif", "tiff", "png", "jpg", "jpeg"].includes(e) ? "Plan" : ["xlsx", "xls", "xlsm", "csv", "docx", "doc"].includes(e) ? "Liste" : "Dokument"; },
+  /* Modellplan aus dem Hauptblatt und den weiteren Blättern (z. B. Planliste) zusammenführen */
+  load(wb, cfg) {
+    const names = [cfg.sheet].concat((cfg.sheets || []).filter(n => n !== cfg.sheet && wb.Sheets[n]));
+    const plan = this.parse(wb, names[0]);
+    for (const n of names.slice(1)) {
+      let q; try { q = this.parse(wb, n); } catch (e) { continue; }
+      for (const d of q.dateCols) if (!plan.dateCols.some(x => x.title === d.title)) plan.dateCols.push(d);
+      for (const c of q.cols) if (!plan.cols.includes(c)) plan.cols.push(c);
+      for (const it of q.items) { it.n = plan.items.length; plan.items.push(it); }
+    }
+    return plan;
+  },
 
   parse(wb, sheetName) {
     const ws = wb.Sheets[sheetName]; if (!ws) throw new Error("Tabellenblatt «" + sheetName + "» fehlt im Modellplan.");
     const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }), norm = this.norm;
-    const hi = rows.findIndex(r => r && r.some(c => norm(c).startsWith("dateiname modell")));
-    if (hi < 0) throw new Error("Im Blatt «" + sheetName + "» wurde keine Spalte «Dateiname Modell» gefunden.");
+    const hi = rows.findIndex(r => r && r.some(c => norm(c).startsWith("dateiname")));
+    if (hi < 0) throw new Error("Im Blatt «" + sheetName + "» wurde keine Spalte «Dateiname …» gefunden.");
     const head = rows[hi].map(norm), col = pred => head.findIndex(pred);
     const c = {
       objekt: col(h => h === "objekt"), fach: col(h => h.startsWith("fachbereich")), modell: col(h => h.startsWith("fachmodell")),
-      bauteil: col(h => h === "bauteil"), datei: col(h => h.startsWith("dateiname modell")), buero: col(h => h === "büro" || h === "buero"),
+      bauteil: col(h => h === "bauteil"), datei: col(h => h.startsWith("dateiname")), buero: col(h => h === "büro" || h === "buero"),
       z: col(h => h === "z"), ing: col(h => h === "ing")
     };
-    const data = rows.slice(hi + 1).filter(r => r && typeof r[c.datei] === "string" && r[c.datei].trim().length > 5 && r[c.objekt]);
+    const data = rows.slice(hi + 1).filter(r => r && typeof r[c.datei] === "string" && r[c.datei].trim().length > 5 && /\.[a-z0-9]{1,6}$/i.test(r[c.datei].trim()) && (c.objekt < 0 || r[c.objekt]));
     const dateCols = head.map((h, i) => ({ i, title: String(rows[hi][i] ?? "").replace(/\s+/g, " ").trim() }))
       .filter(x => x.title && data.some(r => r[x.i] instanceof Date));
     /* Alle Spalten mit Text: daraus lassen sich in den Einstellungen die Prüfenden je Stufe ableiten */
@@ -25,7 +42,7 @@ const PLAN = {
     return {
       dateCols, cols: cols.map(x => x.title),
       items: data.map((r, n) => ({
-        n, objekt: String(r[c.objekt] ?? ""), fach: String(r[c.fach] ?? ""), modell: String(r[c.modell] ?? ""), bauteil: String(r[c.bauteil] ?? ""),
+        n, blatt: sheetName, art: this.artOf(r[c.datei].trim()), objekt: c.objekt < 0 ? sheetName : String(r[c.objekt] ?? ""), fach: String(r[c.fach] ?? ""), modell: String(r[c.modell] ?? ""), bauteil: String(r[c.bauteil] ?? ""),
         datei: r[c.datei].trim(), buero: String(r[c.buero] ?? ""), z: String(r[c.z] ?? ""), ing: String(r[c.ing] ?? ""),
         raw: Object.fromEntries(cols.map(x => [x.title, typeof r[x.i] === "string" || typeof r[x.i] === "number" ? String(r[x.i]) : ""])),
         dates: Object.fromEntries(dateCols.map(d => [d.title, r[d.i] instanceof Date ? r[d.i].getTime() : null]))
@@ -37,7 +54,9 @@ const PLAN = {
 
   /* Abgleich: je Modell des Plans die massgebende Datei, identische Kopien, andere Fassungen und der Freigabestand */
   match(plan, files, cfg) {
-    const ifc = files.filter(f => this.isIfc(f)), byName = new Map();
+    /* Abgeglichen werden alle Dateitypen, die im Plan vorkommen (IFC immer) */
+    const exts = new Set(["ifc"].concat(plan.items.map(it => this.ext(it.datei))));
+    const ifc = files.filter(f => exts.has(this.ext(f.name)) && !f.path.startsWith(TC.DATA_FOLDER + "/") && f.id !== cfg.planFileId), byName = new Map();
     for (const f of ifc) { const k = f.name.toLowerCase(); byName.has(k) ? byName.get(k).push(f) : byName.set(k, [f]); }
     const planned = new Set(), today = new Date().setHours(0, 0, 0, 0), due = cfg.dueCol;
     const rows = plan.items.map(it => {
@@ -51,16 +70,33 @@ const PLAN = {
       return Object.assign({}, it, { due: t, file: f, copies: hits.length, identical: Math.max(0, same.length - 1), others: other.length, status,
         key, keys: [key].concat(hits.map(h => h.id)), sameIds: same.map(h => h.id), fassung, fassungen: f ? [...new Set([fassung].concat(same.map(h => h.versionId)))] : [] });
     });
+    /* Gleicher Plan in mehreren Formaten: geprüft wird eine Datei (PDF vor allen anderen), die übrigen sind Begleitdateien */
+    const byBase = new Map();
+    for (const row of rows) if (row.art !== "Modell") { const b = this.base(row.datei); byBase.has(b) ? byBase.get(b).push(row) : byBase.set(b, [row]); }
+    const begleitNames = new Set();
+    for (const [b, grp] of byBase) {
+      const lead = grp.find(r => this.ext(r.datei) === "pdf") || grp[0];
+      for (const r of grp) if (r !== lead) r.mit = lead;
+      const seen = new Set([lead.datei.toLowerCase()]);
+      lead.begleit = files.filter(f => this.base(f.name) === b && this.ext(f.name) !== "ifc" && !f.path.startsWith(TC.DATA_FOLDER + "/")).sort((x, y) => String(y.modifiedOn).localeCompare(String(x.modifiedOn)))
+        .filter(f => { const k = f.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); begleitNames.add(k); return true; });
+    }
     for (const row of rows) row.proc = PROC.state(cfg, row);
+    this.linkProc(rows);
     const byHash = new Map();
     for (const f of ifc) if (f.hash) byHash.has(f.hash) ? byHash.get(f.hash).push(f) : byHash.set(f.hash, [f]);
     return {
       rows,
-      extra: ifc.filter(f => !planned.has(f.name.toLowerCase())),
+      extra: ifc.filter(f => !planned.has(f.name.toLowerCase()) && !begleitNames.has(f.name.toLowerCase())),
       dups: [...byName.values()].filter(v => v.length > 1).map(v => v.slice().sort((a, b) => String(b.modifiedOn).localeCompare(String(a.modifiedOn)))),
       sameContent: [...byHash.values()].map(v => v.filter((f, i) => v.findIndex(x => x.name.toLowerCase() === f.name.toLowerCase()) === i)).filter(v => v.length > 1),
       noHash: ifc.length > 0 && ifc.every(f => !f.hash)
     };
+  },
+
+  /* Begleitdateien übernehmen den Stand der geprüften Datei */
+  linkProc(rows) {
+    for (const r of rows) if (r.mit) r.proc = r.file && r.mit.file ? Object.assign({}, r.mit.proc, { mit: true }) : { status: "none", index: -1, stages: [], mit: true };
   },
 
   /* Alles laden, was der Freigabestand braucht (für das Viewer-Panel) */
@@ -74,7 +110,7 @@ const PLAN = {
     if (pf) {
       step("Lese Modellplan…");
       const wb = XLSX.read(await TC.downloadBytes(pf.id), { type: "array", cellDates: true });
-      plan = this.parse(wb, cfg.sheet && wb.Sheets[cfg.sheet] ? cfg.sheet : this.sheets(wb)[0]);
+      plan = this.load(wb, Object.assign({}, cfg, { sheet: cfg.sheet && wb.Sheets[cfg.sheet] ? cfg.sheet : this.sheets(wb)[0] }));
       rows = this.match(plan, files, cfg).rows;
     }
     return { files, cfg, plan, rows };

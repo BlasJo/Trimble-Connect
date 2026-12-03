@@ -142,7 +142,7 @@ const IDS = {
         if (!filled.length) return quiet ? NO : { found: false, ok: false, why: "Merkmal " + label + (cands.length ? " ist leer" : " fehlt") };
         let why = "";
         for (const p of filled) {
-          if (quiet) { if (this.typeOk(f.dataType, p.t, opt) && (!f.value || (p.list && p.list.length ? p.list : [p.v]).some(v => this.match(f.value, v)))) return IDS._YES; continue; }
+          if (quiet) { /* Anwendbarkeit immer tolerant: der Haken «Datentyp genau» verschärft nur die Anforderungen */ if (this.typeOk(f.dataType, p.t, {}) && (!f.value || (p.list && p.list.length ? p.list : [p.v]).some(v => this.match(f.value, v)))) return IDS._YES; continue; }
           if (!this.typeOk(f.dataType, p.t, opt)) { why = why || "Merkmal " + label + ": Datentyp ist " + p.t + ", verlangt ist " + f.dataType; continue; }
           if (!f.value) return { found: true, ok: true };
           const vals = p.list && p.list.length ? p.list : [p.v];

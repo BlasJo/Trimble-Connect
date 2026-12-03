@@ -20,7 +20,7 @@ const parsePlan = (wb, sheet) => PLAN.parse(wb, sheet), planSheets = wb => PLAN.
 function match() { Object.assign(S, PLAN.match(S.plan, S.files, S.cfg)); }
 const STATUS = { geliefert: ["geliefert", "p-ok"], ueberfaellig: ["überfällig", "p-bad"], bald: ["bald fällig", "p-wait"], offen: ["nicht geliefert", "p-n"] };
 const PFILTER = { mine: "Freigabe: bei mir offen", running: "Freigabe: in Prüfung", unassigned: "Freigabe: niemand zugewiesen", rejected: "Freigabe: zurückgewiesen", released: "Freigabe: freigegeben" };
-const waitsForMe = row => row.proc.status === "running" && row.proc.stages[row.proc.index].persons.includes(myId()) && !row.proc.stages[row.proc.index].votes[myId()];
+const waitsForMe = row => !row.mit && row.proc.status === "running" && row.proc.stages[row.proc.index].persons.includes(myId()) && !row.proc.stages[row.proc.index].votes[myId()];
 /* Gewählte Terminspalten (Einstellungen); die massgebende steht in S.cfg.dueCol */
 function dueCols() { const l = (S.cfg.dueCols || []).filter(c => S.plan && S.plan.dateCols.some(d => d.title === c)); if (S.cfg.dueCol && !l.includes(S.cfg.dueCol)) l.unshift(S.cfg.dueCol); return l.length ? l : [S.cfg.dueCol || ""]; }
 /* Revisionen: gezählt werden die Fassungen einer Datei, die in die Prüfung gingen (ältere aus dem Protokoll, dazu die aktuelle) */
@@ -73,6 +73,7 @@ function renderFilters() {
   $("fDue").innerHTML = dc.map(c => '<option value="' + esc(c) + '"' + (c === S.cfg.dueCol ? " selected" : "") + '>Termin: ' + esc(c) + '</option>').join("");
   const uniq = k => [...new Set(S.rows.map(r => r[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "de"));
   fillSelect($("fObj"), "Objekt: alle", uniq("objekt"), true);
+  fillSelect($("fArt"), "Art: alle", PLAN.ARTEN.filter(a => S.rows.some(r => r.art === a)), true); $("fArt").hidden = $("fArt").options.length < 3;
   fillSelect($("fFach"), "Fachbereich: alle", uniq("fach"), true);
   fillSelect($("fStat"), "Status: alle", Object.entries(STATUS).map(([k, v]) => [k, v[0]]).concat(Object.entries(PFILTER)), true);
 }
@@ -84,11 +85,11 @@ function phaseOf(r) {
   return out;
 }
 function renderPlan() {
-  const q = $("fQ").value.trim().toLowerCase(), o = $("fObj").value, f = $("fFach").value, st = $("fStat").value;
-  const rows = S.rows.filter(r => (!o || r.objekt === o) && (!f || r.fach === f) && (!st || r.status === st || r.proc.status === st || (st === "mine" && waitsForMe(r))) && (!S.phase || phaseOf(r).includes(S.phase)) && (!S.lief || r.status === S.lief) && (!S.pick || S.pick.ns.has(r.n)) &&
+  const q = $("fQ").value.trim().toLowerCase(), art = $("fArt").value, o = $("fObj").value, f = $("fFach").value, st = $("fStat").value;
+  const rows = S.rows.filter(r => (!o || r.objekt === o) && (!art || r.art === art) && (!f || r.fach === f) && (!st || r.status === st || r.proc.status === st || (st === "mine" && waitsForMe(r))) && (!S.phase || phaseOf(r).includes(S.phase)) && (!S.lief || r.status === S.lief) && (!S.pick || S.pick.ns.has(r.n)) &&
     (!q || [r.datei, r.modell, r.bauteil, r.z, r.ing, r.buero, r.objekt].join(" ").toLowerCase().includes(q)));
   const cnt = k => S.rows.filter(r => r.status === k).length;
-  $("kpis").innerHTML = [["Modelle im Plan", S.rows.length, ""], ["geliefert", cnt("geliefert"), "geliefert"], ["überfällig", cnt("ueberfaellig"), "ueberfaellig"], ["bald fällig (" + SOON_DAYS + " Tage)", cnt("bald"), "bald"], ["nicht geliefert", cnt("offen"), "offen"]]
+  $("kpis").innerHTML = [[S.rows.some(r => r.art !== "Modell") ? "Einträge im Plan" : "Modelle im Plan", S.rows.length, ""], ["geliefert", cnt("geliefert"), "geliefert"], ["überfällig", cnt("ueberfaellig"), "ueberfaellig"], ["bald fällig (" + SOON_DAYS + " Tage)", cnt("bald"), "bald"], ["nicht geliefert", cnt("offen"), "offen"]]
     .map(k => { const on = k[2] ? S.lief === k[2] : !S.lief && !S.phase; return '<button class="kpi kb' + (on ? " on" : "") + '" data-lief="' + k[2] + '" aria-pressed="' + on + '" title="' + (k[2] ? "Liste nach «" + esc(k[0]) + "» filtern" : "Alle Modelle anzeigen (Kachel-Filter aufheben)") + '"><b>' + k[1] + '</b><span class="small mut">' + esc(k[0]) + '</span></button>'; }).join("");
   /* Rechts: Modelle je Phase der Freigabe; Klick filtert die Liste, erneuter Klick hebt den Filter auf */
   const stages = PROC.stages(S.cfg), pc = k => S.rows.filter(r => phaseOf(r).includes(k)).length;
@@ -99,9 +100,9 @@ function renderPlan() {
   for (const r of rows) {
     if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="' + (10 + dueCols().length) + '">' + esc(r.objekt) + '</td></tr>'; }
     const s = STATUS[r.status];
-    html += '<tr><td>' + (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="Im 3D-Viewer öffnen">' + esc(r.datei) + '</a>' : esc(r.datei)) + '</td><td>' + esc(r.fach) + '</td><td>' + esc(r.modell) + '</td><td>' + esc(r.bauteil) + '</td><td>' + esc(r.z) + '</td><td>' + esc(r.ing) +
+    html += '<tr><td>' + (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="' + (r.art === "Modell" ? "Im 3D-Viewer öffnen" : "Datei öffnen (neues Fenster)") + '">' + esc(r.datei) + '</a>' : esc(r.datei)) + (r.art !== "Modell" ? ' <span class="pill p-none">' + esc(r.art) + '</span>' : '') + '</td><td>' + esc(r.fach) + '</td><td>' + esc(r.modell) + '</td><td>' + esc(r.bauteil) + '</td><td>' + esc(r.z) + '</td><td>' + esc(r.ing) +
       '</td>' + dueCols().map(c => '<td class="nw">' + (c === S.cfg.dueCol ? fmtDate(r.due) : '<span class="mut">' + fmtDate((r.dates || {})[c]) + '</span>') + '</td>').join("") + '<td class="nw"><span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.file ? ' <span class="pill p-n" title="Revision ' + r.rev + ', hochgeladen am ' + fmtDate(r.file.modifiedOn) + '">Rev. ' + r.rev + ' · ' + fmtDate(r.file.modifiedOn).slice(0, 6) + '</span>' : '') + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Fassung vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : '') +
-      '</td><td class="nw">' + procPill(r.proc, r) + '</td><td class="nw">' + relCell(r) + '</td><td class="nw">' + (r.file ? '<button class="sm det" data-n="' + r.n + '">' + (waitsForMe(r) ? "Prüfen" : "Details") + '</button>' : "") + '</td></tr>';
+      '</td><td class="nw">' + (r.mit ? (r.file ? procPill(r.proc, r) + ' ' : '') + '<span class="mut small" title="Gleicher Plan in anderem Format. Geprüft wird «' + esc(r.mit.datei) + '»; diese Datei übernimmt den Stand und wird mitkopiert.">Begleitdatei zu ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : procPill(r.proc, r) + (r.begleit && r.begleit.length ? ' <span class="mut small" title="' + esc("Begleitdateien: " + r.begleit.map(f => f.name).join(", ")) + '">+ ' + esc([...new Set(r.begleit.map(f => PLAN.ext(f.name).toUpperCase()))].join(", ")) + '</span>' : '')) + '</td><td class="nw">' + (r.mit ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : relCell(r)) + '</td><td class="nw">' + ((r.mit ? r.mit.file : r.file) ? '<button class="sm det" data-n="' + (r.mit || r).n + '">' + (waitsForMe(r) ? "Prüfen" : "Details") + '</button>' : "") + '</td></tr>';
   }
   if (!rows.length) html += '<tr><td colspan="' + (10 + dueCols().length) + '" class="mut">Keine Modelle für diese Auswahl.</td></tr>';
   $("tPlan").innerHTML = html;
@@ -168,6 +169,10 @@ function renderSettings() {
   $("sFile").value = S.cfg.planFileId && xl.some(f => f.id === S.cfg.planFileId) ? S.cfg.planFileId : "";
   const sheets = S.wb ? planSheets(S.wb) : [];
   fillSelect($("sSheet"), sheets.length ? "– bitte wählen –" : "zuerst Modellplan wählen", sheets); $("sSheet").value = sheets.includes(S.cfg.sheet) ? S.cfg.sheet : "";
+  { const more = sheets.filter(n => n !== S.cfg.sheet); S.cfg.sheets = (S.cfg.sheets || []).filter(n => more.includes(n));
+    $("sSheets").textContent = S.cfg.sheets.length ? S.cfg.sheets.join(" · ") : (more.length ? "– keine –" : "kein weiteres Blatt mit einer Spalte «Dateiname …»");
+    $("sSheetsBtn").disabled = !S.can.einstellungen || !more.length;
+    $("sSheetsBtn").onclick = async () => { const sel = await pickItems("Weitere Blätter (z. B. Planliste)", more.map(n => ({ id: n, label: n })), S.cfg.sheets); if (sel) { try { S.cfg.sheets = sel; S.plan = PLAN.load(S.wb, S.cfg); renderSettings(); } catch (e) { fail(e); } } }; }
   const dues = S.plan ? S.plan.dateCols.map(d => d.title) : [];
   $("sDue").textContent = dues.length ? (dueCols().filter(Boolean).join(" · ") || "– bitte wählen –") : "zuerst Tabellenblatt wählen"; $("sDueBtn").disabled = !S.can.einstellungen || !dues.length;
   $("sDueBtn").onclick = async () => { const sel = await pickItems("Massgebende Termine (Spalten im Modellplan)", dues.map(d => ({ id: d, label: d })), dueCols()); if (sel && sel.length) { S.cfg.dueCols = sel; if (!sel.includes(S.cfg.dueCol)) S.cfg.dueCol = sel[0]; renderSettings(); } };
@@ -341,10 +346,10 @@ function renderProcSettings() {
   if (!S.cfg.stufen || !S.cfg.stufen.length) S.cfg.stufen = JSON.parse(JSON.stringify(PROC.DEFAULT_STAGES));
   S.cfg.kuerzel = S.cfg.kuerzel || {}; S.cfg.modell = S.cfg.modell || {};
   const dis = S.can.einstellungen ? "" : " disabled";
-  $("tStages").innerHTML = '<tr><th>Nr.</th><th>Bezeichnung</th><th>Personen aus Modellplan</th><th>Feste Personen</th><th>Frist (Tage)</th><th></th></tr>' + S.cfg.stufen.map((st, i) =>
+  $("tStages").innerHTML = '<tr><th>Nr.</th><th>Bezeichnung</th><th>Personen aus Modellplan</th><th>Feste Personen</th><th title="Für welche Dokumentarten gilt die Stufe? Modell = IFC, Plan = PDF/DWG, Liste = Excel/Word">Gilt für</th><th>Frist (Tage)</th><th></th></tr>' + S.cfg.stufen.map((st, i) =>
     '<tr><td>' + (i + 1) + '</td><td><input class="txt" data-i="' + i + '" data-f="name" value="' + esc(st.name) + '"' + dis + '></td><td><select data-i="' + i + '" data-f="rolle"' + dis + '>' +
     colOpts(st.rolle).map(o => '<option value="' + o[0] + '"' + (st.rolle === o[0] ? " selected" : "") + '>' + o[1] + '</option>').join("") +
-    '</select></td><td>' + esc(personNames(st.personen)) + ' <button class="sm" data-pick="stage" data-i="' + i + '"' + dis + '>ändern</button></td><td><input class="txt" style="width:70px" type="number" min="1" data-i="' + i + '" data-f="frist" value="' + esc(st.frist || 7) + '"' + dis + '></td><td>' +
+    '</select></td><td>' + esc(personNames(st.personen)) + ' <button class="sm" data-pick="stage" data-i="' + i + '"' + dis + '>ändern</button></td><td>' + esc(st.arten && st.arten.length ? st.arten.join(", ") : "alle") + ' <button class="sm" data-pick="art" data-i="' + i + '"' + dis + '>ändern</button></td><td><input class="txt" style="width:70px" type="number" min="1" data-i="' + i + '" data-f="frist" value="' + esc(st.frist || 7) + '"' + dis + '></td><td>' +
     (S.cfg.stufen.length > 1 ? '<button class="sm" data-del="' + i + '"' + dis + '>entfernen</button>' : "") + '</td></tr>').join("");
   const ks = allKuerzel();
   $("tKuerzel").innerHTML = '<tr><th>Kürzel</th><th>Projektmitglied</th></tr>' + (ks.map(k => '<tr><td>' + esc(k) + (S.cfg.kuerzelName && S.cfg.kuerzelName[k] ? ' <span class="mut small">· laut Liste: ' + esc(S.cfg.kuerzelName[k]) + '</span>' : '') + '</td><td><select data-k="' + esc(k) + '"' + dis + '><option value="">– nicht zugeordnet –</option>' +
@@ -377,6 +382,7 @@ $("tab-set").addEventListener("change", e => {
 $("tab-set").addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.pick === "stage") { const st = S.cfg.stufen[+t.dataset.i], sel = await pickPersons("Feste Personen: " + st.name, st.personen); if (sel) { st.personen = sel; renderProcSettings(); } }
+  if (t.dataset.pick === "art") { const st = S.cfg.stufen[+t.dataset.i], sel = await pickItems("«" + st.name + "» gilt für (nichts gewählt = alle)", PLAN.ARTEN.map(a => ({ id: a, label: a + ({ Modell: " (IFC)", Plan: " (PDF, DWG, DXF …)", Liste: " (Excel, Word, CSV)", Dokument: " (übrige Dateien)" }[a]) })), st.arten || []); if (sel) { st.arten = sel.length === PLAN.ARTEN.length ? [] : sel; renderProcSettings(); } }
   if (t.dataset.del !== undefined) { S.cfg.stufen.splice(+t.dataset.del, 1); renderProcSettings(); }
 });
 $("bAddStage").onclick = () => {
@@ -403,13 +409,13 @@ async function loadWorkbook() {
   const f = S.files.find(x => x.id === S.cfg.planFileId); if (!f) return;
   S.wb = XLSX.read(await TC.downloadBytes(f.id), { type: "array", cellDates: true });
   const sheets = planSheets(S.wb);
-  if (!sheets.length) throw new Error("In «" + f.name + "» wurde kein Blatt mit der Spalte «Dateiname Modell» gefunden.");
+  if (!sheets.length) throw new Error("In «" + f.name + "» wurde kein Blatt mit einer Spalte «Dateiname …» gefunden.");
   if (!sheets.includes(S.cfg.sheet)) S.cfg.sheet = sheets[0];
-  S.plan = parsePlan(S.wb, S.cfg.sheet);
+  S.plan = PLAN.load(S.wb, S.cfg);
   if (!S.plan.dateCols.some(d => d.title === S.cfg.dueCol)) S.cfg.dueCol = defaultDue(S.plan);
 }
-$("sFile").onchange = async () => { try { S.cfg.planFileId = $("sFile").value; S.cfg.sheet = ""; S.cfg.dueCol = ""; await loadWorkbook(); renderSettings(); } catch (e) { fail(e); } };
-$("sSheet").onchange = () => { try { S.cfg.sheet = $("sSheet").value; S.plan = parsePlan(S.wb, S.cfg.sheet); S.cfg.dueCol = defaultDue(S.plan); renderSettings(); } catch (e) { fail(e); } };
+$("sFile").onchange = async () => { try { S.cfg.planFileId = $("sFile").value; S.cfg.sheet = ""; S.cfg.sheets = []; S.cfg.dueCol = ""; await loadWorkbook(); renderSettings(); } catch (e) { fail(e); } };
+$("sSheet").onchange = () => { try { S.cfg.sheet = $("sSheet").value; S.cfg.sheets = (S.cfg.sheets || []).filter(n => n !== S.cfg.sheet); S.plan = PLAN.load(S.wb, S.cfg); S.cfg.dueCol = defaultDue(S.plan); renderSettings(); } catch (e) { fail(e); } };
 $("fDue").onchange = () => { S.cfg.dueCol = $("fDue").value; match(); for (const r of S.rows) { const c = r.proc.status === "released" && PROC.lastCopy(r); if (c) r.proc.copied = c.ts; revInfo(r); } renderFilters(); renderPlan(); renderLists(); };
 async function saveSettings() {
   const msg = $("saveMsg");
@@ -523,7 +529,7 @@ $("tDup").addEventListener("click", async e => {
 /* ---- Freigegebene Modelle in den Zielordner kopieren ---- */
 $("bCopy").onclick = async () => {
   try {
-    const rel = S.rows.filter(r => r.file && r.proc.status === "released"), ziel = (TC.folders || []).find(f => f.id === S.cfg.zielOrdnerId);
+    const rel = S.rows.filter(r => r.file && !r.mit && r.proc.status === "released"), ziel = (TC.folders || []).find(f => f.id === S.cfg.zielOrdnerId);
     if (!ziel) return fail(new Error("Der Zielordner wurde nicht gefunden. Bitte unter «Einstellungen» neu wählen."));
     if (!rel.length) { $("copyMsg").textContent = "Es ist noch kein Modell freigegeben."; return; }
     const todo = rel.filter(r => !r.proc.copied), done = rel.filter(r => r.proc.copied);
@@ -578,7 +584,7 @@ async function start() {
   } catch (e) { fail(e); $("sub").textContent = "Keine Verbindung"; }
 }
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
-["fObj", "fFach", "fStat"].forEach(id => $(id).onchange = renderPlan);
+["fObj", "fFach", "fStat", "fArt"].forEach(id => $(id).onchange = renderPlan);
 let deb = null; $("fQ").oninput = () => { clearTimeout(deb); deb = setTimeout(renderPlan, 150); };
 /* ---- Modelldetail: Prozess, Prüfungen ---- */
 let detailRow = null;
@@ -587,7 +593,7 @@ async function renderDetail(msg) {
   const row = detailRow, p = row.proc = PROC.state(S.cfg, row), cur = p.stages[Math.min(p.index, p.stages.length - 1)], me = myId();
   await Promise.all(p.stages.flatMap(st => Object.values(st.votes).map(v => PROC.content(v))));
   let h = '<div class="top"><h2 style="margin:0">' + esc(row.datei) + '</h2><button class="sm" id="dClose">Schliessen</button></div>' +
-    '<p class="mut small">' + esc(row.objekt + " · " + row.modell + " · " + row.bauteil) + ' · Ordner ' + esc(row.file.path || "/") + ' · aktuelle Version vom ' + fmtDate(row.file.modifiedOn) + ' · <a href="#" id="d3d">im 3D-Viewer öffnen</a></p>';
+    '<p class="mut small">' + esc(row.objekt + " · " + row.modell + " · " + row.bauteil) + ' · Ordner ' + esc(row.file.path || "/") + ' · aktuelle Version vom ' + fmtDate(row.file.modifiedOn) + ' · <a href="#" id="d3d">' + (row.art === "Modell" ? "im 3D-Viewer öffnen" : "Datei öffnen") + '</a>' + (row.begleit && row.begleit.length ? ' · Begleitdateien: ' + esc(row.begleit.map(f => f.name).join(", ")) : '') + '</p>';
   if (msg) h += '<div class="hint">' + esc(msg) + '</div>';
   h += PROC.stepsHtml(p, fmtDate);
   if (p.status === "released") h += '<div class="hint"><b>Freigegeben.</b> Alle Stufen sind für diese Version abgeschlossen.</div>';
@@ -622,11 +628,11 @@ async function renderDetail(msg) {
 async function openDetail(row) { detailRow = row; $("dlgBody").textContent = "Lade…"; if (!$("dlg").open) $("dlg").showModal(); try { await renderDetail(); } catch (e) { $("dlgBody").textContent = "Fehler: " + e.message; } }
 async function afterChange(text, notified) {
   /* Zuerst sofort die Ansicht nachführen; Benachrichtigungen folgen danach */
-  detailRow.proc = PROC.state(S.cfg, detailRow); revInfo(detailRow);
+  detailRow.proc = PROC.state(S.cfg, detailRow); revInfo(detailRow); PLAN.linkProc(S.rows);
   renderPlan(); renderMine(); await renderDetail(text + (notified ? "" : " Benachrichtigungen werden erstellt…"));
   if (notified) return;
   const row = detailRow, n = await PROC.notifyNext(S.cfg, row);
-  row.proc = PROC.state(S.cfg, row); revInfo(row); renderPlan(); renderMine();
+  row.proc = PROC.state(S.cfg, row); revInfo(row); PLAN.linkProc(S.rows); renderPlan(); renderMine();
   if (detailRow === row && $("dlg").open) await renderDetail(text + PROC.notifyText(n));
 }
 $("dlg").addEventListener("click", async e => {
@@ -693,6 +699,13 @@ function toast(text) {
   t.textContent = text; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 6000);
 }
 async function open3d(file) {
+  /* Pläne und Listen: kein 3D-Viewer – Datei in einem neuen Fenster öffnen */
+  if (PLAN.ext(file.name) !== "ifc") {
+    const w = window.open("", "_blank");
+    try { const url = await TC.downloadUrl(file.id, file.versionId); if (w) w.location = url; else location.href = url; }
+    catch (e) { if (w) w.close(); fail(new Error("«" + file.name + "» konnte nicht geöffnet werden: " + ((e && e.message) || e))); }
+    return;
+  }
   /* Im eigenen Fenster, das aus dem 3D-Viewer geöffnet wurde: Modell zum laufenden Viewer hinzufügen */
   if (TC.isPopout) {
     try { await TC.api.viewer.toggleModel(file.id, true, true); toast("«" + file.name + "» wurde im 3D-Viewer eingeblendet."); return; }
@@ -728,7 +741,7 @@ function setMode(m) { S.mode = m; try { localStorage.setItem("fgMode", m); } cat
 /* Modelle aus einer anderen Ansicht in der Liste zeigen */
 function pickRows(label, rows) {
   S.pick = { label, ns: new Set(rows.map(r => r.n)) }; S.lief = ""; S.phase = "";
-  ["fObj", "fFach", "fStat", "fQ"].forEach(id => $(id).value = ""); S.mode = "list"; showTab("plan"); renderPlan();
+  ["fObj", "fFach", "fStat", "fArt", "fQ"].forEach(id => $(id).value = ""); S.mode = "list"; showTab("plan"); renderPlan();
 }
 $("bPick").onclick = () => { S.pick = null; renderPlan(); };
 $("modeSeg").onchange = () => setMode($("modeSeg").value);
@@ -871,7 +884,7 @@ $("mTerm").addEventListener("click", e => {
 function renderPers() {
   const P = {}, get = u => P[u] || (P[u] = { open: [], late: 0, v: { ok: 0, okb: 0, nok: 0 }, last: null });
   for (const r of S.rows) {
-    if (!r.file) continue; const p = r.proc;
+    if (!r.file || r.mit) continue; const p = r.proc;
     for (const st of p.stages) for (const u of st.persons) get(u);
     if (p.status === "running") { const cur = p.stages[p.index]; for (const u of cur.persons) if (!cur.votes[u]) { get(u).open.push(r); if (PROC.isLate(r)) get(u).late++; } }
   }

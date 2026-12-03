@@ -15,7 +15,7 @@
 <div id="mList">
   <div class="kpirow"><div class="kpis" id="kpis"></div><div class="kpis right" id="phases" aria-label="Modelle je Phase – Klick filtert die Liste"></div></div>
   <div class="filters">
-    <select id="fObj" aria-label="Objekt"></select><select id="fFach" aria-label="Fachbereich"></select><select id="fStat" aria-label="Status"></select><select id="fDue" aria-label="Massgebender Termin" hidden></select>
+    <select id="fArt" aria-label="Dokumentart" hidden></select><select id="fObj" aria-label="Objekt"></select><select id="fFach" aria-label="Fachbereich"></select><select id="fStat" aria-label="Status"></select><select id="fDue" aria-label="Massgebender Termin" hidden></select>
     <input type="search" id="fQ" placeholder="Suche (Dateiname, Kürzel …)" aria-label="Suche">
     <span class="mut small" id="count"></span><button id="bPick" class="sm" hidden></button>
     <button id="bCopy" class="sm" hidden>Freigegebene Modelle kopieren…</button><span class="mut small" id="copyMsg"></span>
@@ -35,6 +35,7 @@
   <h2>Modellplan und Termine</h2>
   <label class="f">Modellplan (Excel-Datei im Projekt)<select id="sFile"></select></label>
   <label class="f">Tabellenblatt<select id="sSheet"></select></label>
+  <p><b>Weitere Blätter (z. B. Planliste):</b> <span id="sSheets"></span> <button class="sm" id="sSheetsBtn">wählen…</button><br><span class="mut small">Im Plan dürfen neben Modellen (IFC) auch 2D-Pläne und Listen stehen – mit vollem Dateinamen samt Endung, im gleichen oder in einem weiteren Blatt. Jedes Blatt braucht eine Spalte, deren Titel mit «Dateiname» beginnt.</span></p>
   <p><b>Massgebende Termine (Spalten im Modellplan):</b> <span id="sDue"></span> <button class="sm" id="sDueBtn">wählen…</button><br><span class="mut small">Mehrere Spalten sind möglich. In der Übersicht erscheint jede als eigene Spalte; über «Termin» wählst du dort, welche für «überfällig» und «bald fällig» gilt.</span></p>
 </div>
 <div class="sc" data-c="files">
@@ -89,7 +90,7 @@
 </div>
   <div class="foot"><button id="bPrev">‹ Zurück</button><button id="bSave" class="pri">Speichern und weiter ›</button><button id="bSaveOnly">Speichern</button><span class="mut small" id="setStep"></span><span class="mut small" id="saveMsg"></span></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_Freigabe/config.json». Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 42 · 03.12.2026 20:47</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 43 · 03.12.2026 20:59</span></p>
 </div></div>
 </section>
 </main>

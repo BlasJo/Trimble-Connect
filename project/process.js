@@ -177,7 +177,9 @@ const PROC = {
     const set = fassung ? [fassung] : row.fassungen;
     res.versionId = fassung || row.fassung;
     const evs = this.eventsOf(row).filter(e => set.includes(e.versionId));
-    const stages = this.stages(cfg);
+    /* Nur die Stufen, die für diese Dokumentart gelten (ohne Angabe: alle) */
+    const stages = this.stages(cfg).filter(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell"));
+    if (!stages.length) return res;
     res.status = "released"; res.index = stages.length;
     for (let i = 0; i < stages.length; i++) {
       const st = stages[i], persons = this.persons(cfg, row, st);
@@ -370,7 +372,13 @@ const PROC = {
     if (row.file.parentId === t.id) throw new Error("Quelle und Ziel sind derselbe Ordner.");
     const parentId = t.id || await this.ensureFolder(cfg, t.path);
     const r = await TC.rest("files", { method: "POST", body: { parentId, parentType: "FOLDER", fromFileVersionId: row.file.versionId, mergeExisting: true } });
-    await this.write({ fileId: row.key, versionId: row.fassung, stage: "copy", type: "copy" }, { datei: row.datei, ziel: parentId, zielPfad: t.path, kopie: r && (r.id || (r[0] && r[0].id)) });
+    /* Begleitdateien (gleicher Plan in anderem Format) gehen mit */
+    const mit = [];
+    for (const f of row.begleit || []) {
+      const bt = this.copyTarget(cfg, f.parentId, f.path); if (!bt || f.parentId === bt.id) continue;
+      await TC.rest("files", { method: "POST", body: { parentId: bt.id || await this.ensureFolder(cfg, bt.path), parentType: "FOLDER", fromFileVersionId: f.versionId, mergeExisting: true } }); mit.push(f.name);
+    }
+    await this.write({ fileId: row.key, versionId: row.fassung, stage: "copy", type: "copy" }, { datei: row.datei, ziel: parentId, zielPfad: t.path, kopie: r && (r.id || (r[0] && r[0].id)), begleitdateien: mit });
     return r;
   },
   /* Verspätet: die laufende Stufe dauert länger als ihre Frist (Beginn = Abschluss der vorherigen Stufe bzw. Hochladen der Datei) */
