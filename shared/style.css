@@ -84,3 +84,4 @@ input.txt{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radiu
 .kpis.right{justify-content:flex-end}
 button.kb{border:1px solid transparent;color:var(--ink);text-align:left;padding:6px 12px}
 button.kb:hover:not(:disabled){border-color:var(--acc)}button.kb.on{border-color:var(--acc);background:#e6eef6}
+img.logo{height:34px;width:auto;margin-left:10px}.panel img.logo{height:24px;margin:0}

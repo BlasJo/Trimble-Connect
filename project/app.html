@@ -3,7 +3,7 @@
 <title>Freigabe – Übersicht</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main class="wide">
 <div class="top">
   <div><h1>Freigabe · Übersicht nach Modellplan</h1><span class="mut small" id="sub">Verbinde mit Trimble Connect…</span></div>
-  <div class="btns" style="margin:0"><button id="bRefresh" disabled>Aktualisieren</button><button id="bPop" disabled>In eigenem Fenster öffnen</button></div>
+  <div class="btns" style="margin:0;align-items:center"><button id="bRefresh" disabled>Aktualisieren</button><button id="bPop" disabled>In eigenem Fenster öffnen</button><img class="logo" src="../logo.png" alt="B+S Ingenieure und Planer" onerror="this.remove()"></div>
 </div>
 <div class="warn" id="err" hidden></div>
 <div class="tabs" role="tablist">
@@ -49,7 +49,7 @@
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tRights" style="min-width:0"></table></div>
   <div class="btns"><button id="bSave" class="pri">Speichern</button><span class="mut small" id="saveMsg"></span></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_Freigabe/config.json». Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 13 · 03.12.2026</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 14 · 03.12.2026</span></p>
 </section>
 </main>
 <dialog id="dlg"><div id="dlgBody"></div></dialog>

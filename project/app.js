@@ -300,7 +300,7 @@ async function refresh() {
 async function start() {
   try {
     await TC.connect();
-    if (!TC.isPopout) { TC.servePopout(); $("bPop").disabled = false; try { await TC.api.ui.setMenu({ title: "Freigabe", icon: new URL("../icon.png", location.href).href, command: "freigabe_main" }); } catch (e) { /* optional */ } }
+    if (!TC.isPopout) { TC.servePopout(); $("bPop").disabled = false; try { await TC.api.ui.setMenu({ title: "Freigabe", icon: new URL("../icon-freigabe.png", location.href).href, command: "freigabe_main" }); } catch (e) { /* optional */ } }
     else $("bPop").hidden = true;
     await TC.getProject(); TC.user = await TC.api.user.getUser(); await TC.getToken();
     await refresh();
