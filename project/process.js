@@ -222,7 +222,7 @@ const PROC = {
         if (!opt.askBcf) return { saved: false, message: "Das BCF-Fenster ist hier nicht verfügbar." };
         const t = await opt.askBcf({
           title: (val === "nok" ? "Nicht i.O.: " : "Bemerkungen: ") + row.datei + " (" + st.name + ")",
-          description: comment + "\n\nModell: " + row.datei + "\nStufe: " + st.name + "\nErgebnis: " + this.VOTES[val] + "\nGeprüft von: " + this.nameOf(me),
+          description: comment,
           assignedTo: this.emailOf(before.stages[0].persons[0]), dueDays: 7,
           intro: (val === "nok" ? "Das Modell wird zurückgewiesen." : "Das Modell geht mit Bemerkungen weiter.") + " Die Bemerkungen gehen als BCF-Thema an die Modellierenden. Bitte prüfen und bei Bedarf ergänzen."
         });
