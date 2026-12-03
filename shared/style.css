@@ -85,7 +85,9 @@ input.txt{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radiu
 .ctx button{display:block;width:100%;text-align:left;border:0;border-radius:4px;color:var(--ink);padding:7px 10px}.ctx button:hover:not(:disabled){background:var(--pan)}
 /* Übersicht: Phasen rechts, anklickbar */
 .kpirow{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;align-items:flex-start}
-.kpis.right{justify-content:flex-end}
+.kpis.right{justify-content:flex-end;gap:5px;max-width:560px;margin-left:auto}
+.kpis.right .kpi{display:inline-flex;align-items:baseline;gap:6px;padding:3px 9px}.kpis.right .kpi b{font-size:14px;display:inline}
+button.kb[data-zero]:not(.on){opacity:.55}
 button.kb{border:1px solid transparent;color:var(--ink);text-align:left;padding:6px 12px}
 button.kb:hover:not(:disabled){border-color:var(--acc)}button.kb.on{border-color:var(--acc);background:#e6eef6}
 img.logo{height:34px;width:auto;max-width:220px;object-fit:contain;margin-left:10px}.panel img.logo{height:26px;margin:0 0 0 auto}

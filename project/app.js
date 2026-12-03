@@ -54,15 +54,15 @@ function phaseOf(r) {
 }
 function renderPlan() {
   const q = $("fQ").value.trim().toLowerCase(), o = $("fObj").value, f = $("fFach").value, st = $("fStat").value;
-  const rows = S.rows.filter(r => (!o || r.objekt === o) && (!f || r.fach === f) && (!st || r.status === st || r.proc.status === st || (st === "mine" && waitsForMe(r))) && (!S.phase || phaseOf(r).includes(S.phase)) &&
+  const rows = S.rows.filter(r => (!o || r.objekt === o) && (!f || r.fach === f) && (!st || r.status === st || r.proc.status === st || (st === "mine" && waitsForMe(r))) && (!S.phase || phaseOf(r).includes(S.phase)) && (!S.lief || r.status === S.lief) &&
     (!q || [r.datei, r.modell, r.bauteil, r.z, r.ing, r.buero, r.objekt].join(" ").toLowerCase().includes(q)));
   const cnt = k => S.rows.filter(r => r.status === k).length;
-  $("kpis").innerHTML = [["Modelle im Plan", S.rows.length], ["geliefert", cnt("geliefert")], ["überfällig", cnt("ueberfaellig")], ["bald fällig (" + SOON_DAYS + " Tage)", cnt("bald")], ["nicht geliefert", cnt("offen")]]
-    .map(k => '<div class="kpi"><b>' + k[1] + '</b><span class="small mut">' + esc(k[0]) + '</span></div>').join("");
+  $("kpis").innerHTML = [["Modelle im Plan", S.rows.length, ""], ["geliefert", cnt("geliefert"), "geliefert"], ["überfällig", cnt("ueberfaellig"), "ueberfaellig"], ["bald fällig (" + SOON_DAYS + " Tage)", cnt("bald"), "bald"], ["nicht geliefert", cnt("offen"), "offen"]]
+    .map(k => { const on = k[2] ? S.lief === k[2] : !S.lief && !S.phase; return '<button class="kpi kb' + (on ? " on" : "") + '" data-lief="' + k[2] + '" aria-pressed="' + on + '" title="' + (k[2] ? "Liste nach «" + esc(k[0]) + "» filtern" : "Alle Modelle anzeigen (Kachel-Filter aufheben)") + '"><b>' + k[1] + '</b><span class="small mut">' + esc(k[0]) + '</span></button>'; }).join("");
   /* Rechts: Modelle je Phase der Freigabe; Klick filtert die Liste, erneuter Klick hebt den Filter auf */
   const stages = PROC.stages(S.cfg), pc = k => S.rows.filter(r => phaseOf(r).includes(k)).length;
   const ph = stages.map(s => ["s:" + s.key, "in " + s.name, ""]).concat([["released", "freigegeben", "ok"], ["rejected", "zurückgewiesen", "bad"], ["unassigned", "niemand zugewiesen", "wait"], ["late", "verspätet in Prüfung", "bad"]]);
-  $("phases").innerHTML = ph.map(k => { const n = pc(k[0]); return '<button class="kpi kb' + (S.phase === k[0] ? " on" : "") + '" data-phase="' + esc(k[0]) + '" aria-pressed="' + (S.phase === k[0]) + '"' + (n || S.phase === k[0] ? "" : " disabled") + '><b' + (k[2] && n ? ' style="color:var(--' + k[2] + ')"' : '') + '>' + n + '</b><span class="small mut">' + esc(k[1]) + '</span></button>'; }).join("");
+  $("phases").innerHTML = ph.map(k => { const n = pc(k[0]); return '<button class="kpi kb' + (S.phase === k[0] ? " on" : "") + '" data-phase="' + esc(k[0]) + '" aria-pressed="' + (S.phase === k[0]) + '"' + (n ? "" : " data-zero") + '><b' + (k[2] && n ? ' style="color:var(--' + k[2] + ')"' : '') + '>' + n + '</b><span class="small mut">' + esc(k[1]) + '</span></button>'; }).join("");
   $("count").textContent = rows.length + " von " + S.rows.length + " angezeigt";
   let html = '<tr><th>Modell (Dateiname gemäss Modellplan)</th><th>Fachbereich</th><th>Fachmodell</th><th>Bauteil</th><th>Z</th><th>ING</th><th>' + esc(S.cfg.dueCol || "Termin") + '</th><th>Lieferung</th><th>Freigabe</th><th></th></tr>', last = null;
   for (const r of rows) {
@@ -275,6 +275,7 @@ $("bTags").onclick = async () => {
 };
 
 /* ---- Übersicht: Klick auf eine Phase filtert die Liste ---- */
+$("kpis").addEventListener("click", e => { const b = e.target.closest("button[data-lief]"); if (!b) return; const k = b.dataset.lief; if (!k) { S.lief = ""; S.phase = ""; } else S.lief = S.lief === k ? "" : k; renderPlan(); });
 $("phases").addEventListener("click", e => { const b = e.target.closest("button[data-phase]"); if (!b) return; S.phase = S.phase === b.dataset.phase ? "" : b.dataset.phase; renderPlan(); });
 
 /* ---- Doppelablagen löschen (nur mit Berechtigung, immer mit Rückfrage) ---- */
