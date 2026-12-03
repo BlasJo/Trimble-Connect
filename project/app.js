@@ -207,7 +207,7 @@ function renderSettings() {
     $(id + "File").onchange = async () => {
       const list = [...$(id + "File").files]; $(id + "File").value = ""; if (!list.length) return;
       const bad = list.filter(f => !f.name.toLowerCase().endsWith(ext)); if (bad.length) { toast("Nur " + ext + "-Dateien: «" + bad[0].name + "» passt nicht."); return; }
-      const msg = $("sUpMsg"), sub = id === "sIds" ? "IDS" : "SmartViews"; $(id + "Up").disabled = true;
+      const msg = $("sUpMsg"), sub = id === "sIds" ? "IDS" : "Farbansichten"; $(id + "Up").disabled = true;
       try {
         const folder = await uploadFolder(["Prüfdateien", sub]), path = TC.DATA_FOLDER + "/Prüfdateien/" + sub + "/";
         for (let i = 0; i < list.length; i++) {
@@ -407,11 +407,11 @@ async function uploadFolder(names) {
 }
 /* Prüfdatei im Tabellen-Editor öffnen; file = null legt eine neue an */
 async function openCheckFile(kind, file) {
-  const key = kind === "ids" ? "idsFileIds" : "svFileIds", sub = kind === "ids" ? "IDS" : "SmartViews";
+  const key = kind === "ids" ? "idsFileIds" : "svFileIds", sub = kind === "ids" ? "IDS" : "Farbansichten";
   try {
     let orig = file;
     const text = file ? new TextDecoder("utf-8").decode(await TC.downloadBytes(file.id)) : (kind === "ids" ? EDIT.NEW_IDS : EDIT.NEW_SV);
-    EDIT.open({ kind, name: file ? file.name : (kind === "ids" ? "Neue_Pruefvorgabe.ids" : "Neue_SmartViews.bcsv"), text, canSave: S.can.einstellungen, user: nameOf(PROC.realId || myId()),
+    EDIT.open({ kind, name: file ? file.name : (kind === "ids" ? "Neue_Pruefvorgabe.ids" : "Neue_Farbansichten.bcsv"), text, canSave: S.can.einstellungen, user: nameOf(PROC.realId || myId()),
       save: async (name, out) => {
         const same = orig && orig.name.toLowerCase() === name.toLowerCase();
         const folder = orig ? orig.parentId : await uploadFolder(["Prüfdateien", sub]), path = orig ? orig.path : TC.DATA_FOLDER + "/Prüfdateien/" + sub + "/";
@@ -462,7 +462,7 @@ const SETCH = [
   ["stufen", "Prüfstufen", () => [!!(S.cfg.stufen && S.cfg.stufen.length && S.cfg.stufen.every(x => String(x.name).trim())), (S.cfg.stufen || []).length + " Stufen"]],
   ["kuerzel", "Kürzel", () => { const k = allKuerzel(), n = k.filter(x => (S.cfg.kuerzel || {})[x]).length; return [k.length > 0 && n === k.length, k.length ? n + " von " + k.length + " zugeordnet" : "keine Kürzel in den gewählten Spalten"]; }],
   ["zuw", "Prüfende (Listen)", () => { const l = PROC.zuwLists(S.cfg), n = l.filter(x => Object.values(x.map).some(m => Object.values(m).some(y => y && y.length))).length; return [n > 0, l.length + " Liste(n)" + (n ? "" : " · noch keine Zuweisung")]; }],
-  ["files", "Prüfdateien", () => { const a = (S.cfg.svFileIds || []).length, b = (S.cfg.idsFileIds || []).length; return [a + b > 0, a + " SmartView-Datei(en) · " + b + " IDS"]; }],
+  ["files", "Prüfdateien", () => { const a = (S.cfg.svFileIds || []).length, b = (S.cfg.idsFileIds || []).length; return [a + b > 0, a + " Farbansicht-Datei(en) · " + b + " IDS"]; }],
   ["bereit", "Bereitstellung und Status", () => [!!S.cfg.zielOrdnerId, (S.cfg.zielOrdnerId ? "Zielordner gewählt" : "kein Zielordner") + " · Kennung " + (S.cfg.tags ? "an" : "aus")]],
   ["rechte", "Berechtigungen", () => { const r = PROC.rightOf(S.cfg, "superadmin"), n = r.personen.length + r.gruppen.length; return [true, r.modus === "auswahl" ? n + " Super Admin (Auswahl)" : "Super Admin: " + (r.modus === "alle" ? "alle" : "Administratoren")]; }],
   ["logo", "Logo und Testmodus", () => [true, (S.cfg.logo ? "eigenes Logo" : "Standard-Logo") + " · Testmodus " + ((S.cfg.test || {}).an ? "an" : "aus")]]

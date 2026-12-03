@@ -1,4 +1,4 @@
-/* BIMcollab SmartViews (.bcsv) lesen und auf ein gelesenes IFC-Modell (MODEL) anwenden */
+/* BIMcollab SmartViews (.bcsv) lesen – in der Oberfläche «Farbansichten» genannt und auf ein gelesenes IFC-Modell (MODEL) anwenden */
 "use strict";
 const SV = {
   PALETTE: ["#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD", "#8C564B", "#E377C2", "#17BECF", "#BCBD22", "#393B79", "#AD494A", "#637939", "#7B4173", "#E6550D", "#3182BD", "#31A354", "#756BB1", "#DE9ED6", "#843C39", "#5254A3"],
@@ -8,12 +8,12 @@ const SV = {
   parse(text) {
     const body = String(text).replace(/^﻿/, "").replace(/<\?xml[^?]*\?>/g, "");
     const doc = new DOMParser().parseFromString("<root>" + body + "</root>", "application/xml");
-    if (doc.querySelector("parsererror")) throw new Error("Die SmartView-Datei ist kein gültiges XML.");
+    if (doc.querySelector("parsererror")) throw new Error("Die Farbansicht-Datei ist kein gültiges XML.");
     const kids = (n, tag) => [...n.children].filter(c => c.tagName.toUpperCase() === tag);
     const txt = (n, tag) => { const c = n && kids(n, tag)[0]; return c ? c.textContent.trim() : ""; };
     const sets = [];
     for (const s of doc.querySelectorAll("SMARTVIEWSET")) {
-      const set = { title: txt(s, "TITLE") || "SmartViews", description: txt(s, "DESCRIPTION"), views: [] };
+      const set = { title: txt(s, "TITLE") || "Farbansichten", description: txt(s, "DESCRIPTION"), views: [] };
       for (const v of s.querySelectorAll("SMARTVIEW")) {
         const view = { title: txt(v, "TITLE") || "(ohne Titel)", description: txt(v, "DESCRIPTION"), rules: [] };
         for (const r of v.querySelectorAll("RULE")) {
@@ -30,7 +30,7 @@ const SV = {
       }
       sets.push(set);
     }
-    if (!sets.length || !sets.some(s => s.views.length)) throw new Error("In der Datei wurden keine SmartViews gefunden.");
+    if (!sets.length || !sets.some(s => s.views.length)) throw new Error("In der Datei wurden keine Farbansichten gefunden.");
     return sets;
   },
 
@@ -89,7 +89,7 @@ const SV = {
   hex(c) { const h = n => Math.max(0, Math.min(255, Math.round(n ?? 0))).toString(16).padStart(2, "0"); return "#" + h(c.r) + h(c.g) + h(c.b); },
   rgb(hex, a) { return { r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3, 5), 16), b: parseInt(hex.slice(5, 7), 16), a: a ?? 255 }; },
 
-  /* SmartView auswerten.
+  /* Farbansicht auswerten.
      Ergebnis: shown (Set der Bauteile), groups [{label, color{r,g,b,a}, els[], kind}], unsupported [Texte] */
   evaluate(view, elements) {
     const shown = new Set(), color = new Map(), label = new Map(), transparent = new Set(), unsupported = new Set(), missing = new Set();

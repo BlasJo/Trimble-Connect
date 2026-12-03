@@ -1,5 +1,5 @@
 /* IFC-Modell vollständig auswerten (web-ifc): Bauteile mit Attributen, Merkmalen (inkl. Typ-Merkmale und Mengen),
-   Materialien, Klassifikationen und übergeordneten Bauteilen. Grundlage für SmartViews und IDS-Prüfung. */
+   Materialien, Klassifikationen und übergeordneten Bauteilen. Grundlage für Farbansichten und IDS-Prüfung. */
 "use strict";
 const MODEL = {
   api: null, modelID: null, schema: "", elements: [], byGuid: new Map(), byId: new Map(),

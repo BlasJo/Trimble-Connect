@@ -1,4 +1,4 @@
-/* Prüfdateien ansehen und bearbeiten: SmartViews (.bcsv) und IDS (.ids) als Tabellen-Editor.
+/* Prüfdateien ansehen und bearbeiten: Farbansichten (.bcsv) und IDS (.ids) als Tabellen-Editor.
    Gearbeitet wird direkt auf dem XML der Datei; was der Editor nicht kennt, bleibt beim Speichern unverändert erhalten. */
 "use strict";
 const EDIT = {
@@ -29,7 +29,7 @@ const EDIT = {
       this.doc = new DOMParser().parseFromString("<root>" + body + "</root>", "application/xml");
     } else this.doc = new DOMParser().parseFromString(String(opt.text).replace(/^﻿/, ""), "application/xml");
     if (this.doc.querySelector("parsererror")) throw new Error("«" + opt.name + "» ist kein gültiges XML und kann nicht geöffnet werden.");
-    if (opt.kind === "sv" && !this.doc.querySelector("SMARTVIEWSETS")) throw new Error("In «" + opt.name + "» wurden keine SmartViewSets gefunden.");
+    if (opt.kind === "sv" && !this.doc.querySelector("SMARTVIEWSETS")) throw new Error("In «" + opt.name + "» wurden keine Sets gefunden.");
     if (opt.kind === "ids" && !this.specsRoot()) throw new Error("In «" + opt.name + "» wurde kein Abschnitt «specifications» gefunden.");
     let d = document.getElementById("edDlg"); if (d) d.remove();
     d = document.createElement("dialog"); d.id = "edDlg"; d.className = "eddlg";
@@ -69,7 +69,7 @@ const EDIT = {
     this.$("edSave").disabled = !this.o.canSave;
   },
 
-  /* ---------- SmartViews ---------- */
+  /* ---------- Farbansichten ---------- */
   path(el, p, create) {
     let cur = el;
     for (const tag of p.split("/")) { let n = this.kids(cur, tag)[0]; if (!n) { if (!create) return null; n = this.doc.createElement(tag); cur.appendChild(n); } cur = n; }

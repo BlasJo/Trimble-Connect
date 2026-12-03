@@ -1,4 +1,4 @@
-/* Prüf-Panel im 3D-Viewer: Auftrag (Freigabe), SmartViews, IDS-Prüfung */
+/* Prüf-Panel im 3D-Viewer: Auftrag (Freigabe), Farbansichten, IDS-Prüfung */
 "use strict";
 {
 const $ = id => document.getElementById(id), esc = s => TC.esc(s);
@@ -223,19 +223,19 @@ async function loadDefaults(kind, ids, rebuild) {
   renderSrc(kind); rebuild();
 }
 
-/* ---------- SmartViews ---------- */
-/* Alle geladenen Dateien zusammen: Sätze mit ihren SmartViews, wie in BIMcollab Zoom */
+/* ---------- Farbansichten ---------- */
+/* Alle geladenen Dateien zusammen: Sätze mit ihren Farbansichten, wie in BIMcollab Zoom */
 function svLoad() {
   V.svViews = []; V.svRes = null; $("svLegend").innerHTML = "";
   for (const f of SRC.sv.files) for (const set of f.data) for (const view of set.views) V.svViews.push({ view, set, file: f.name });
   const has = V.svViews.length > 0;
   $("svList").hidden = !has; $("svSplit").hidden = !has; $("svAll").disabled = !has;
-  if (!has) { $("svMsg").textContent = "Datei hinzufügen. Ein Klick auf eine SmartView färbt das Modell ein."; return; }
+  if (!has) { $("svMsg").textContent = "Datei hinzufügen. Ein Klick auf eine Farbansicht färbt das Modell ein."; return; }
   svRenderList();
 }
 function svRenderList() {
   const sets = new Set(V.svViews.map(x => x.set)).size;
-  $("svMsg").textContent = V.svViews.length + " SmartViews in " + sets + (sets === 1 ? " Satz" : " Sätzen") + ". Anklicken färbt das Modell ein.";
+  $("svMsg").textContent = V.svViews.length + " Farbansichten in " + sets + (sets === 1 ? " Satz" : " Sätzen") + ". Anklicken färbt das Modell ein.";
   const groups = []; for (const [i, x] of V.svViews.entries()) { let g = groups[groups.length - 1]; if (!g || g.set !== x.set) groups.push(g = { set: x.set, file: x.file, items: [] }); g.items.push([i, x]); }
   const closed = groups.length > 3;
   $("svFind").hidden = V.svViews.length < 12; $("svFind").value = "";
@@ -244,13 +244,13 @@ function svRenderList() {
   $("svList").innerHTML = h;
   layoutSv();
 }
-/* Höhe der beiden Bereiche: Liste der SmartViews oben (verschiebbar), Farbliste unten füllt den Rest */
+/* Höhe der beiden Bereiche: Liste der Farbansichten oben (verschiebbar), Farbliste unten füllt den Rest */
 function layoutSv() {
   const tab = $("tab-sv"); if (tab.hidden) return;
   tab.style.height = Math.max(320, window.innerHeight - tab.getBoundingClientRect().top - 8) + "px";
   const list = $("svList"), room = tab.clientHeight - (list.offsetTop - tab.offsetTop) - 12, max = Math.max(80, room - 90);
   let h = V.svH; if (!h) { try { h = +localStorage.getItem("svH2") || 0; } catch (e) { h = 0; } }
-  if (!h) h = Math.round(room / 2); // Standard: oben die SmartViews, unten das Ergebnis, je zur Hälfte
+  if (!h) h = Math.round(room / 2); // Standard: oben die Farbansichten, unten das Ergebnis, je zur Hälfte
   list.style.height = Math.max(60, Math.min(h, max)) + "px";
 }
 window.addEventListener("resize", layoutSv);
@@ -272,16 +272,16 @@ async function svPaint() {
 async function svApply(i) {
   const view = V.svViews[i] && V.svViews[i].view; if (!view) return;
   await ensureModel(); markView(i);
-  status("SmartView «" + view.title + "» wird angewendet…");
+  status("Farbansicht «" + view.title + "» wird angewendet…");
   const r = SV.evaluate(view, MODEL.elements); V.svRes = r; V.svView = view;
   await svPaint();
   svCount(i, r); svLegend();
-  status("SmartView «" + view.title + "» angewendet.");
+  status("Farbansicht «" + view.title + "» angewendet.");
 }
 function svLegend() {
   const r = V.svRes, view = V.svView;
   $("svLegend").innerHTML = '<h2>' + esc(view.title) + '</h2>' + (r.unsupported.length ? '<div class="warn small">Nicht unterstützt und darum übersprungen: ' + esc(r.unsupported.join(", ")) + '</div>' : '') +
-    (!r.shown.size ? '<p><span class="pill p-none">keine Elemente</span> <span class="small mut">Diese SmartView trifft im gewählten Modell auf kein Bauteil zu.</span></p>' : '') +
+    (!r.shown.size ? '<p><span class="pill p-none">keine Elemente</span> <span class="small mut">Diese Farbansicht trifft im gewählten Modell auf kein Bauteil zu.</span></p>' : '') +
     '<p class="small mut" style="margin:2px 0">' + r.shown.size + ' Bauteile' + (r.missing ? ' · <b style="color:var(--bad)">' + r.missing + ' ohne Wert</b>' : ' · alle mit Wert') + ' · Klick wählt aus, Rechtsklick isoliert.' +
     (V.isolated !== null && V.isolated !== undefined ? ' <button class="sm" id="svUndo">Isolierung aufheben</button>' : '') + '</p>' +
     '<div class="lst">' + r.groups.map((g, k) => '<button class="it' + (V.isolated === k ? " on" : "") + '" data-g="' + k + '"><span class="sw" style="background:' + (g.color ? SV.hex(g.color) : "#fff") + ';opacity:' + (g.color && g.color.a < 255 ? .45 : 1) + '"></span><span class="n">' + esc(g.label) + '</span><span class="c">' + g.els.length + '</span></button>').join("") + '</div>';
@@ -331,7 +331,7 @@ $("svAll").onclick = async () => {
   try {
     await ensureModel(); const set = { views: V.svViews.map(x => x.view) }; let bad = 0;
     for (let i = 0; i < set.views.length; i++) { const r = SV.evaluate(set.views[i], MODEL.elements); svCount(i, r); if (r.missing) bad++; if (i % 3 === 2) await new Promise(x => setTimeout(x, 0)); }
-    status(set.views.length + " SmartViews ausgewertet: " + (set.views.length - bad) + " vollständig, " + bad + " mit fehlenden Werten.");
+    status(set.views.length + " Farbansichten ausgewertet: " + (set.views.length - bad) + " vollständig, " + bad + " mit fehlenden Werten.");
   } catch (e) { fail(e); }
 };
 
@@ -371,7 +371,7 @@ $("idsRun").onclick = async () => {
       els = els.filter(el => vis.has(V.runtime[el.i])); note = " (nur sichtbare)";
       if (!els.length) throw new Error("Es ist kein Bauteil dieses Modells sichtbar.");
     }
-    if (V.painted) { await resetColors(); markView(null); V.isolated = null; V.painted = false; $("svLegend").innerHTML = ""; V.svRes = null; } // Einfärbung der SmartView nicht in die IDS-Prüfung mitnehmen
+    if (V.painted) { await resetColors(); markView(null); V.isolated = null; V.painted = false; $("svLegend").innerHTML = ""; V.svRes = null; } // Einfärbung der Farbansicht nicht in die IDS-Prüfung mitnehmen
     status("IDS-Prüfung läuft…"); bar(0);
     V.res = await IDS.run(V.ids, els, { strict: false, strictTypes: $("oTypes").checked, onProgress: (d, n) => { bar(d / n); status("IDS-Prüfung läuft… " + d + " / " + n + " Anforderungen"); } });
     V.res.note = note; V.res.checked = els; V.failIndex = null; V.open = -1; V.sum = null;
@@ -548,7 +548,7 @@ async function start() {
     try {
       V.ctx = await PLAN.loadContext(); TC.applyLogo(V.ctx.cfg);
       V.accept = (await TC.readJson("ids-ausnahmen.json")) || {};
-    } catch (e) { V.ctx = { files: [], cfg: {}, plan: null, rows: [] }; fail(new Error("Der Freigabestand konnte nicht geladen werden (" + e.message + "). SmartViews und IDS-Prüfung funktionieren mit Dateien vom Computer trotzdem.")); }
+    } catch (e) { V.ctx = { files: [], cfg: {}, plan: null, rows: [] }; fail(new Error("Der Freigabestand konnte nicht geladen werden (" + e.message + "). Farbansichten und IDS-Prüfung funktionieren mit Dateien vom Computer trotzdem.")); }
     await PROC.loadRights(V.ctx.cfg);
     if (!PROC.can.nutzen) { document.querySelector("main").innerHTML = '<h1>Prüfung</h1><div class="warn">Du hast keine Berechtigung für diese Extension. Bitte wende dich an die Projektadministration.</div>'; return; }
     matchRow(); await renderJob();
