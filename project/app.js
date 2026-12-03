@@ -193,6 +193,7 @@ function pickItems(title, items, current) {
   });
 }
 function renderRights() {
+  setTimeout(renderSetNav, 0);
   const dis = S.can.einstellungen ? "" : " disabled";
   $("tRights").innerHTML = '<tr><th>Berechtigung</th><th>Wer</th><th>Auswahl</th></tr>' + Object.entries(PROC.RIGHTS).map(([key, def]) => {
     const r = PROC.rightOf(S.cfg, key), names = r.gruppen.map(g => "Gruppe " + ((PROC.groups.find(x => x.id === g) || {}).name || "?")).concat(r.personen.map(nameOf));
@@ -350,17 +351,49 @@ async function loadWorkbook() {
 $("sFile").onchange = async () => { try { S.cfg.planFileId = $("sFile").value; S.cfg.sheet = ""; S.cfg.dueCol = ""; await loadWorkbook(); renderSettings(); } catch (e) { fail(e); } };
 $("sSheet").onchange = () => { try { S.cfg.sheet = $("sSheet").value; S.plan = parsePlan(S.wb, S.cfg.sheet); S.cfg.dueCol = defaultDue(S.plan); renderSettings(); } catch (e) { fail(e); } };
 $("fDue").onchange = () => { S.cfg.dueCol = $("fDue").value; match(); for (const r of S.rows) { const c = r.proc.status === "released" && PROC.lastCopy(r); if (c) r.proc.copied = c.ts; } renderFilters(); renderPlan(); renderLists(); };
-$("bSave").onclick = async () => {
+async function saveSettings() {
   const msg = $("saveMsg");
-  if (!S.cfg.planFileId || !S.plan) { msg.textContent = "Bitte zuerst einen Modellplan wählen."; return; }
+  if (!S.cfg.planFileId || !S.plan) { msg.textContent = "Bitte zuerst einen Modellplan wählen."; S.setCh = "plan"; renderSetNav(); return; }
   try {
     msg.textContent = "Speichere…";
-    if (S.cfg.stufen.some(st => !String(st.name).trim())) { msg.textContent = "Jede Stufe braucht eine Bezeichnung."; return; }
+    if (S.cfg.stufen.some(st => !String(st.name).trim())) { msg.textContent = "Jede Stufe braucht eine Bezeichnung."; S.setCh = "stufen"; renderSetNav(); return; }
     await TC.writeJson("config.json", cfgForSave());
     await PROC.loadRights(S.cfg);
-    msg.textContent = "Gespeichert."; show(); showTab("plan");
+    show(); showTab("set"); msg.textContent = "Gespeichert."; return true;
   } catch (e) { msg.textContent = ""; fail(e); }
+}
+/* ---- Einstellungen als geführte Einrichtung: links die Kapitel, rechts das gewählte ---- */
+const SETCH = [
+  ["plan", "Modellplan und Termine", () => [!!(S.cfg.planFileId && S.cfg.sheet && S.cfg.dueCol), S.plan ? S.plan.items.length + " Modelle · " + dueCols().filter(Boolean).length + " Termin(e)" : "Datei, Blatt, Terminspalten"]],
+  ["stufen", "Prüfstufen", () => [!!(S.cfg.stufen && S.cfg.stufen.length && S.cfg.stufen.every(x => String(x.name).trim())), (S.cfg.stufen || []).length + " Stufen"]],
+  ["kuerzel", "Kürzel", () => { const k = allKuerzel(), n = k.filter(x => (S.cfg.kuerzel || {})[x]).length; return [k.length > 0 && n === k.length, k.length ? n + " von " + k.length + " zugeordnet" : "keine Kürzel in den gewählten Spalten"]; }],
+  ["zuw", "Prüfende (Listen)", () => { const l = PROC.zuwLists(S.cfg), n = l.filter(x => Object.values(x.map).some(m => Object.values(m).some(y => y && y.length))).length; return [n > 0, l.length + " Liste(n)" + (n ? "" : " · noch keine Zuweisung")]; }],
+  ["files", "Prüfdateien", () => { const a = (S.cfg.svFileIds || []).length, b = (S.cfg.idsFileIds || []).length; return [a + b > 0, a + " SmartView-Datei(en) · " + b + " IDS"]; }],
+  ["bereit", "Bereitstellung und Status", () => [!!S.cfg.zielOrdnerId, (S.cfg.zielOrdnerId ? "Zielordner gewählt" : "kein Zielordner") + " · Kennung " + (S.cfg.tags ? "an" : "aus")]],
+  ["rechte", "Berechtigungen", () => { const r = PROC.rightOf(S.cfg, "superadmin"), n = r.personen.length + r.gruppen.length; return [true, r.modus === "auswahl" ? n + " Super Admin (Auswahl)" : "Super Admin: " + (r.modus === "alle" ? "alle" : "Administratoren")]; }],
+  ["logo", "Logo und Testmodus", () => [true, (S.cfg.logo ? "eigenes Logo" : "Standard-Logo") + " · Testmodus " + ((S.cfg.test || {}).an ? "an" : "aus")]]
+];
+function renderSetNav() {
+  if (!SETCH.some(c => c[0] === S.setCh)) S.setCh = "plan";
+  const i = SETCH.findIndex(c => c[0] === S.setCh);
+  $("setNav").innerHTML = SETCH.map((c, n) => { let st = [false, ""]; try { st = c[2](); } catch (e) { /* Kapitel noch nicht bereit */ }
+    return '<button class="card' + (n === i ? " on" : "") + '" data-ch="' + c[0] + '" aria-current="' + (n === i) + '"><span class="num' + (n === i ? " cur" : st[0] ? " ok" : "") + '">' + (st[0] && n !== i ? "✓" : n + 1) + '</span><span><b>' + esc(c[1]) + '</b><br><span class="mut small">' + esc(st[1]) + '</span></span><span class="mut">›</span></button>'; }).join("");
+  for (const d of document.querySelectorAll("#setBody .sc")) d.hidden = !window.SET_ALL && d.dataset.c !== S.setCh; // SET_ALL: nur für automatische Tests
+  $("bPrev").disabled = i === 0; $("bSave").textContent = i === SETCH.length - 1 ? "Speichern und zur Übersicht" : "Speichern und weiter ›";
+  $("setStep").textContent = "Schritt " + (i + 1) + " von " + SETCH.length;
+  $("bSave").disabled = $("bSaveOnly").disabled = !S.can.einstellungen;
+}
+$("setNav").addEventListener("click", e => { const b = e.target.closest("button[data-ch]"); if (b) { S.setCh = b.dataset.ch; renderSetNav(); } });
+$("bPrev").onclick = () => { const i = SETCH.findIndex(c => c[0] === S.setCh); if (i > 0) { S.setCh = SETCH[i - 1][0]; renderSetNav(); } };
+$("bSaveOnly").onclick = () => saveSettings();
+$("bSave").onclick = async () => {
+  if (!await saveSettings()) return;
+  const i = SETCH.findIndex(c => c[0] === S.setCh);
+  if (i < SETCH.length - 1) { S.setCh = SETCH[i + 1][0]; renderSetNav(); } else showTab("plan");
 };
+/* Die Kapitel-Kurzinfos nach jeder Änderung nachführen */
+$("tab-set").addEventListener("change", () => setTimeout(renderSetNav, 0));
+$("tab-set").addEventListener("click", e => { if (!e.target.closest("#setNav")) setTimeout(renderSetNav, 0); });
 
 /* ---- Ablagen zuordnen: je Quellordner die Zielablage (Vorgabe: gleiche Struktur unter dem Zielordner) ---- */
 $("bMap").onclick = () => {
