@@ -25,29 +25,48 @@ const waitsForMe = row => !row.mit && row.proc.status === "running" && row.proc.
 function dueCols() { const l = (S.cfg.dueCols || []).filter(c => S.plan && S.plan.dateCols.some(d => d.title === c)); if (S.cfg.dueCol && !l.includes(S.cfg.dueCol)) l.unshift(S.cfg.dueCol); return l.length ? l : [S.cfg.dueCol || ""]; }
 /* Revisionen: gezählt werden die Fassungen einer Datei, die in die Prüfung gingen (ältere aus dem Protokoll, dazu die aktuelle) */
 function revInfo(r) {
-  r.rev = 0; r.rel = null; r.cp = null; if (!r.file) return;
+  r.rev = 0; r.rel = null; r.cp = null; r.oldRevs = []; if (!r.file) return;
   const first = new Map();
   for (const e of PROC.eventsOf(r)) if (["vote", "close", "copy"].includes(e.type) && !r.fassungen.includes(e.versionId) && (!first.has(e.versionId) || e.ts < first.get(e.versionId))) first.set(e.versionId, e.ts);
-  const old = [...first.keys()].sort((a, b) => first.get(a) - first.get(b)), revOf = f => r.fassungen.includes(f) ? old.length + 1 : old.indexOf(f) + 1;
-  r.rev = old.length + 1;
+  const old = [...first.keys()].sort((a, b) => first.get(a) - first.get(b)); r.oldRevs = old;
+  /* Mit Versionsnummer von Trimble Connect; ohne sie zählt die Reihenfolge der geprüften Fassungen */
+  const tc = typeof r.file.revision === "number", map = S.revMap[r.file.id];
+  const revOf = f => r.fassungen.includes(f) ? (tc ? r.file.revision : old.length + 1) : tc ? ((map && map[f]) || null) : old.indexOf(f) + 1;
+  r.rev = tc ? r.file.revision : old.length + 1;
   const doneOf = p => Math.max(0, ...p.stages.map(s => s.doneTs || 0));
   if (r.proc.status === "released") r.rel = { rev: r.rev, ts: doneOf(r.proc), cur: true };
   else for (const f of old.slice().reverse()) { const p = PROC.state(S.cfg, r, f); if (p.status === "released") { r.rel = { rev: revOf(f), ts: doneOf(p), cur: false, f }; break; } }
   const cps = PROC.eventsOf(r).filter(e => e.type === "copy").sort((a, b) => a.ts - b.ts), c = cps[cps.length - 1];
   if (c) r.cp = { rev: revOf(c.versionId), ts: c.ts, f: c.versionId };
 }
+/* Versionsnummern früherer Fassungen bei Trimble Connect nachschlagen (nur für Dateien mit geprüften Vorversionen) */
+S.revMap = {};
+async function loadRevs() {
+  const need = S.rows.filter(r => r.file && !r.mit && typeof r.file.revision === "number" && r.oldRevs && r.oldRevs.length && !S.revMap[r.file.id]);
+  if (!need.length) return;
+  await Promise.all(need.map(async r => {
+    try {
+      const res = await TC.rest("files/" + encodeURIComponent(r.file.id) + "/versions"), list = Array.isArray(res) ? res : (res && (res.versions || res.items)) || [], m = {};
+      for (const v of list) { const n = typeof v.revision === "number" ? v.revision : parseInt(v.revision, 10); if (!n) continue; for (const k of [v.versionId, v.hash, v.md5]) if (k) m[k] = n; }
+      S.revMap[r.file.id] = m;
+    } catch (e) { S.revMap[r.file.id] = {}; }
+    revInfo(r);
+  }));
+  renderPlan();
+}
+const revTxt = n => n ? "Rev. " + n : "frühere Version";
 const ICO_UN = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h4l1.6 1.8h7.4A1.5 1.5 0 0 1 18 7.3v7.2a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 14.5z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 11h6m-2.4-2.6L12.7 11l-2.6 2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 /* Spalte «Freigegebener Stand»: welche Revision ist freigegeben, seit wann, und liegt sie beim Unternehmer? */
 function relCell(r) {
   if (!r.file) return "";
   const rel = r.rel, d6 = t => fmtDate(t).slice(0, 6);
   if (!rel) return '<span class="mut">– noch nichts freigegeben –</span>';
-  let h = '<b>Rev. ' + rel.rev + '</b> · ' + fmtDate(rel.ts) + ' · <span style="color:var(--ok);font-weight:600">' + (rel.cur ? "gültig" : "noch gültig") + '</span>';
+  let h = '<b>' + revTxt(rel.rev) + '</b> · ' + fmtDate(rel.ts) + ' · <span style="color:var(--ok);font-weight:600">' + (rel.cur ? "gültig" : "noch gültig") + '</span>';
   if (!S.cfg.zielOrdnerId) return h;
   const cp = r.cp, there = cp && (rel.cur ? r.fassungen.includes(cp.f) : cp.f === rel.f), can = S.can.kopieren && rel.cur;
-  if (there) { const t = "Rev. " + rel.rev + " liegt seit " + fmtDate(cp.ts) + " im Zielordner." + (can ? " Klick kopiert erneut (legt eine neue Version an)." : ""); h += can ? '<button class="un ok" data-copy1="' + r.n + '" title="' + t + '">' + ICO_UN + 'bereitgestellt ' + d6(cp.ts) + '</button>' : '<span class="un ok" title="' + t + '">' + ICO_UN + 'bereitgestellt ' + d6(cp.ts) + '</span>'; }
-  else if (rel.cur) { const txt = (cp ? "UN hat Rev. " + cp.rev + " · " : "") + (can ? "bereitstellen" : "noch nicht bereitgestellt"), t = (cp ? "Im Zielordner liegt noch Rev. " + cp.rev + " vom " + fmtDate(cp.ts) + ". " : "Noch nicht im Zielordner. ") + (can ? "Klick kopiert Rev. " + rel.rev + " in den Zielordner." : ""); h += can ? '<button class="un old" data-copy1="' + r.n + '" title="' + t + '">' + ICO_UN + txt + '</button>' : '<span class="un old" title="' + t + '">' + ICO_UN + txt + '</span>'; }
-  else h += '<span class="un old" title="Diese Revision wurde nie in den Zielordner kopiert.">' + ICO_UN + (cp ? "UN hat Rev. " + cp.rev : "nicht bereitgestellt") + '</span>';
+  if (there) { const t = revTxt(rel.rev) + " liegt seit " + fmtDate(cp.ts) + " im Zielordner." + (can ? " Klick kopiert erneut (legt eine neue Version an)." : ""); h += can ? '<button class="un ok" data-copy1="' + r.n + '" title="' + t + '">' + ICO_UN + 'bereitgestellt ' + d6(cp.ts) + '</button>' : '<span class="un ok" title="' + t + '">' + ICO_UN + 'bereitgestellt ' + d6(cp.ts) + '</span>'; }
+  else if (rel.cur) { const txt = (cp ? "UN hat " + revTxt(cp.rev) + " · " : "") + (can ? "bereitstellen" : "noch nicht bereitgestellt"), t = (cp ? "Im Zielordner liegt noch " + revTxt(cp.rev) + " vom " + fmtDate(cp.ts) + ". " : "Noch nicht im Zielordner. ") + (can ? "Klick kopiert " + revTxt(rel.rev) + " in den Zielordner." : ""); h += can ? '<button class="un old" data-copy1="' + r.n + '" title="' + t + '">' + ICO_UN + txt + '</button>' : '<span class="un old" title="' + t + '">' + ICO_UN + txt + '</span>'; }
+  else h += '<span class="un old" title="Diese Revision wurde nie in den Zielordner kopiert.">' + ICO_UN + (cp ? "UN hat " + revTxt(cp.rev) : "nicht bereitgestellt") + '</span>';
   return h;
 }
 function procPill(p, row) {
@@ -101,7 +120,7 @@ function renderPlan() {
     if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="' + (10 + dueCols().length) + '">' + esc(r.objekt) + '</td></tr>'; }
     const s = STATUS[r.status];
     html += '<tr><td>' + (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="' + (r.art === "Modell" ? "Im 3D-Viewer öffnen" : "Datei öffnen (neues Fenster)") + '">' + esc(r.datei) + '</a>' : esc(r.datei)) + (r.art !== "Modell" ? ' <span class="pill p-none">' + esc(r.art) + '</span>' : '') + '</td><td>' + esc(r.fach) + '</td><td>' + esc(r.modell) + '</td><td>' + esc(r.bauteil) + '</td><td>' + esc(r.z) + '</td><td>' + esc(r.ing) +
-      '</td>' + dueCols().map(c => '<td class="nw">' + (c === S.cfg.dueCol ? fmtDate(r.due) : '<span class="mut">' + fmtDate((r.dates || {})[c]) + '</span>') + '</td>').join("") + '<td class="nw"><span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.file ? ' <span class="pill p-n" title="Revision ' + r.rev + ', hochgeladen am ' + fmtDate(r.file.modifiedOn) + '">Rev. ' + r.rev + ' · ' + fmtDate(r.file.modifiedOn).slice(0, 6) + '</span>' : '') + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Fassung vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : '') +
+      '</td>' + dueCols().map(c => '<td class="nw">' + (c === S.cfg.dueCol ? fmtDate(r.due) : '<span class="mut">' + fmtDate((r.dates || {})[c]) + '</span>') + '</td>').join("") + '<td class="nw"><span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.file ? ' <span class="pill p-n" title="' + (typeof r.file.revision === "number" ? "Version " + r.rev + " in Trimble Connect" : "Revision " + r.rev) + ', hochgeladen am ' + fmtDate(r.file.modifiedOn) + '">Rev. ' + r.rev + ' · ' + fmtDate(r.file.modifiedOn).slice(0, 6) + '</span>' : '') + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Fassung vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : '') +
       '</td><td class="nw">' + (r.mit ? (r.file ? procPill(r.proc, r) + ' ' : '') + '<span class="mut small" title="Gleicher Plan in anderem Format. Geprüft wird «' + esc(r.mit.datei) + '»; diese Datei übernimmt den Stand und wird mitkopiert.">Begleitdatei zu ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : procPill(r.proc, r) + (r.begleit && r.begleit.length ? ' <span class="mut small" title="' + esc("Begleitdateien: " + r.begleit.map(f => f.name).join(", ")) + '">+ ' + esc([...new Set(r.begleit.map(f => PLAN.ext(f.name).toUpperCase()))].join(", ")) + '</span>' : '')) + '</td><td class="nw">' + (r.mit ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : relCell(r)) + '</td><td class="nw">' + ((r.mit ? r.mit.file : r.file) ? '<button class="sm det" data-n="' + (r.mit || r).n + '">' + (waitsForMe(r) ? "Prüfen" : "Details") + '</button>' : "") + '</td></tr>';
   }
   if (!rows.length) html += '<tr><td colspan="' + (10 + dueCols().length) + '" class="mut">Keine Modelle für diese Auswahl.</td></tr>';
@@ -581,7 +600,7 @@ function show() {
   $("err").hidden = true;
   if (!S.plan) { $("sub").textContent = TC.project.name + " · noch kein Modellplan gewählt"; $("tPlan").innerHTML = '<tr><td class="mut">Bitte unter «Einstellungen» den Modellplan wählen und speichern.</td></tr>'; $("kpis").innerHTML = ""; renderLists(); showTab("set"); return; }
   match(); for (const r of S.rows) { const c = r.proc.status === "released" && PROC.lastCopy(r); if (c) r.proc.copied = c.ts; revInfo(r); }
-  renderFilters(); renderPlan(); renderLists(); renderTestBar();
+  renderFilters(); renderPlan(); renderLists(); renderTestBar(); loadRevs();
   $("bCopy").hidden = !(S.can.kopieren && S.cfg.zielOrdnerId);
   if (S.cfg.tags && S.can.verwalten && !TC.isPopout) PROC.syncTags(S.cfg, S.rows).then(t => { if (t) fail(new Error(t.trim())); });
   const f = S.files.find(x => x.id === S.cfg.planFileId);
@@ -594,7 +613,7 @@ async function refresh() {
     S.files = await TC.listAllFiles((folders, files) => { $("sub").textContent = "Lese Dateien im Projekt… " + folders + " Ordner, " + files + " Dateien"; });
     const cfg = await TC.readJson("config.json"); if (cfg) S.cfg = cfg; TC.applyLogo(S.cfg);
     await PROC.loadMembers(); S.members = PROC.members; S.isAdmin = PROC.isAdmin; await PROC.loadGroups(); await PROC.loadRights(S.cfg);
-    if (!S.can.nutzen) { S.noAccess = true; document.querySelector("main").innerHTML = '<h1>Freigabe</h1><div class="warn">Du hast keine Berechtigung für diese Extension. Bitte wende dich an die Projektadministration.</div>'; return; }
+    if (!S.can.nutzen) { S.noAccess = true; document.querySelector("main").innerHTML = '<h1>Prüfung &amp; Freigabe</h1><div class="warn">Du hast keine Berechtigung für diese Extension. Bitte wende dich an die Projektadministration.</div>'; return; }
     await PROC.load();
     if (S.cfg.planFileId && !S.files.some(f => f.id === S.cfg.planFileId)) throw new Error("Der gespeicherte Modellplan wurde im Projekt nicht mehr gefunden. Bitte unter «Einstellungen» neu wählen.");
     await loadWorkbook();
@@ -605,7 +624,7 @@ async function refresh() {
 async function start() {
   try {
     await TC.connect();
-    if (!TC.isPopout) { TC.servePopout(); $("bPop").disabled = false; try { await TC.api.ui.setMenu({ title: "Freigabe", icon: new URL("../icon-freigabe.png", location.href).href, command: "freigabe_main" }); } catch (e) { /* optional */ } }
+    if (!TC.isPopout) { TC.servePopout(); $("bPop").disabled = false; try { await TC.api.ui.setMenu({ title: "Prüfung & Freigabe", icon: new URL("../icon-freigabe.png", location.href).href, command: "freigabe_main" }); } catch (e) { /* optional */ } }
     else $("bPop").hidden = true;
     await TC.getProject(); TC.user = await TC.api.user.getUser(); await TC.getToken();
     await refresh();

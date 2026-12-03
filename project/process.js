@@ -221,7 +221,7 @@ const PROC = {
     if (st.status === "running" && st.index > 0 && !st.stages[st.index].notify) {
       const s = st.stages[st.index]; stage = s.key; targets = s.persons; days = s.frist;
       title = s.name + ": " + row.datei;
-      text = "Das Modell «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»). Bitte in Trimble Connect unter «Freigabe» das Modell öffnen, prüfen und das Ergebnis melden.";
+      text = "Das Modell «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»). Bitte in Trimble Connect unter «Prüfung & Freigabe» das Modell öffnen, prüfen und das Ergebnis melden.";
     } else if (st.status === "rejected" && !st.rejectNotify) {
       const s = st.stages[st.index], lines = [];
       for (const v of Object.values(s.votes)) { const c = await this.content(v); lines.push("- " + nameOf(v.user) + ": " + this.VOTES[v.value] + (c.kommentar ? " – " + c.kommentar : "")); }

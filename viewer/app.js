@@ -105,7 +105,7 @@ function matchRow() {
   const name = (f && f.name) || V.model.name;
   V.key = PROC.nameKey(name); V.fassung = (f && (f.hash || f.versionId)) || V.versionId || "unbekannt";
   const row = V.ctx.rows.find(r => f && r.keys.includes(f.id)) || V.ctx.rows.find(r => r.datei.toLowerCase() === String(name).toLowerCase());
-  if (!row) { V.rowNote = V.ctx.plan ? "Dieses Modell steht nicht im Modellplan. Prüfungen sind möglich, eine Freigabe nicht." : "Es ist noch kein Modellplan eingerichtet (Projekt-Extension «Freigabe» → Einstellungen)."; return; }
+  if (!row) { V.rowNote = V.ctx.plan ? "Dieses Modell steht nicht im Modellplan. Prüfungen sind möglich, eine Freigabe nicht." : "Es ist noch kein Modellplan eingerichtet (Projekt-Extension «Prüfung &amp; Freigabe» → Einstellungen)."; return; }
   V.row = row; V.key = row.key;
   const same = f && row.file && (f.id === row.file.id || (f.hash && f.hash === row.file.hash));
   if (!same) V.rowNote = "Achtung: Im Viewer ist nicht die massgebende Fassung dieses Modells geöffnet (massgebend: Ordner " + ((row.file && row.file.path) || "/") + "). Eine Freigabe-Prüfung kann nur für die massgebende Fassung gemeldet werden.";
@@ -129,7 +129,7 @@ async function renderJob(msg) {
   h += PROC.stepsHtml(p);
   if (p.status === "released") h += '<div class="hint"><b>Freigegeben.</b> Alle Stufen sind für diese Fassung abgeschlossen.</div>';
   if (p.status === "rejected") h += '<div class="warn"><b>Zurückgewiesen in «' + esc(cur.name) + '».</b> Die Prüfung beginnt neu, sobald eine neue Version hochgeladen ist.</div>';
-  if (p.status === "unassigned") h += '<div class="warn"><b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b> Zuweisung in der Extension «Freigabe».</div>';
+  if (p.status === "unassigned") h += '<div class="warn"><b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b> Zuweisung in der Extension «Prüfung &amp; Freigabe».</div>';
   if (cur && p.status !== "released") {
     h += '<h2>' + esc(cur.name) + '</h2>' + (cur.persons.map(u => { const v = cur.votes[u], c = v && v.content && v.content.kommentar;
       return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b></span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + '</div>'; }).join("") || '<p class="mut">Niemand zugewiesen.</p>');
@@ -528,7 +528,7 @@ $("idsSave").onclick = async e => {
     const R = V.res, s = sum(); if (!V.key) throw new Error("Das Modell konnte keiner Datei im Projekt zugeordnet werden.");
     await PROC.saveCheck(V.key, V.fassung, { pass: s.pass, fail: s.fail, na: s.na + s.acc }, { datei: V.model.name, ids: V.idsName, bauteile: R.elements, bauteileMitFehlern: s.failedElements, zugelassen: s.acc, nurSichtbare: !!R.note, datentypGenau: $("oTypes").checked,
       nichtBestanden: s.valid.slice(0, 300).map(r => ({ anforderung: r.spec.name, passend: r.applicable, fehlerhaft: r.failEls.length })) });
-    status("Ergebnis gespeichert. Es erscheint beim Modell in der Extension «Freigabe»."); renderJob();
+    status("Ergebnis gespeichert. Es erscheint beim Modell in der Extension «Prüfung & Freigabe»."); renderJob();
   } catch (err) { fail(err); }
   b.disabled = false;
 };
