@@ -1,99 +1,36 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Freigabe – Verbindungstest</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main>
-<h1>Freigabe · Verbindungstest (Etappe 1)</h1>
-<p class="small"><b id="ver">Version 5 · 03.12.2026</b></p>
-<p class="mut small">Diese Seite prüft, ob die Extension mit Trimble Connect arbeiten kann. Die Tests oben laufen automatisch und verändern nichts im Projekt.</p>
-<div id="auto"></div>
-<div id="lists"></div>
-
-<h2>Tests mit Wirkung im Projekt (nur per Klick)</h2>
-<div class="btns">
-  <button id="bTodo" disabled>Test-ToDo für mich anlegen</button>
-  <button id="bWrite" disabled>Testdatei in Ordner «00_Freigabe» schreiben</button>
-  <button id="bPop" disabled>In eigenem Fenster öffnen</button>
+<title>Freigabe – Übersicht</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main class="wide">
+<div class="top">
+  <div><h1>Freigabe · Übersicht nach Modellplan</h1><span class="mut small" id="sub">Verbinde mit Trimble Connect…</span></div>
+  <div class="btns" style="margin:0"><button id="bRefresh" disabled>Aktualisieren</button><button id="bPop" disabled>In eigenem Fenster öffnen</button></div>
 </div>
-<p class="mut small">Das ToDo wird dir selbst zugewiesen. Bitte prüfe danach, ob du eine E-Mail von Trimble bekommst. Die Testdatei legt den Ordner «00_Freigabe» an, falls er fehlt.</p>
-<div id="manual"></div>
-
-<h2>Bericht</h2>
-<div class="btns"><button id="bCopy" class="pri">Bericht kopieren</button></div>
-<textarea id="reportText" hidden rows="8" style="width:100%"></textarea>
+<div class="warn" id="err" hidden></div>
+<div class="tabs" role="tablist">
+  <button data-tab="plan" class="on">Übersicht</button><button data-tab="extra">Nicht im Modellplan <span id="nExtra"></span></button>
+  <button data-tab="dup">Doppelablagen <span id="nDup"></span></button><button data-tab="set">Einstellungen</button>
+</div>
+<section id="tab-plan">
+  <div class="kpis" id="kpis"></div>
+  <div class="filters">
+    <select id="fObj" aria-label="Objekt"></select><select id="fFach" aria-label="Fachbereich"></select><select id="fStat" aria-label="Status"></select>
+    <input type="search" id="fQ" placeholder="Suche (Dateiname, Kürzel …)" aria-label="Suche">
+    <span class="mut small" id="count"></span>
+  </div>
+  <div class="tblwrap"><table id="tPlan"></table></div>
+</section>
+<section id="tab-extra" hidden><p class="mut small">IFC-Dateien im Projekt, deren Name nicht im Modellplan steht.</p><div class="tblwrap"><table id="tExtra"></table></div></section>
+<section id="tab-dup" hidden><p class="mut small">IFC-Dateien mit gleichem Namen in mehreren Ordnern. Es wird nichts gelöscht; die Liste dient nur der Kontrolle.</p><div class="tblwrap"><table id="tDup"></table></div></section>
+<section id="tab-set" hidden>
+  <label class="f">Modellplan (Excel-Datei im Projekt)<select id="sFile"></select></label>
+  <label class="f">Tabellenblatt<select id="sSheet"></select></label>
+  <label class="f">Massgebender Termin (Spalte im Modellplan)<select id="sDue"></select></label>
+  <div class="btns"><button id="bSave" class="pri">Speichern</button><span class="mut small" id="saveMsg"></span></div>
+  <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_Freigabe/config.json». Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 6 · 03.12.2026</span></p>
+</section>
 </main>
 <script src="../vendor/trimbleconnect.workspace.api.js"></script>
-<script>document.write('<script src="../shared/tc.js?v=' + V + '"><\/script>');</script>
-<script>
-{
-const $ = id => document.getElementById(id), auto = $("auto"), manual = $("manual");
-let rootId = null, members = [];
-const table = (title, head, rows) => '<h2>' + TC.esc(title) + '</h2><div class="box"><table><tr>' + head.map(h => '<th>' + TC.esc(h) + '</th>').join('') + '</tr>' +
-  rows.map(r => '<tr>' + r.map(c => '<td>' + TC.esc(c) + '</td>').join('') + '</tr>').join('') + '</table></div>';
-
-async function run() {
-  if (!await TC.test(auto, "conn", "Verbindung zur Workspace API", async () => { await TC.connect(); return "verbunden"; })) return;
-  TC.servePopout();
-  await TC.test(auto, "menu", "Menüeintrag setzen", async () => {
-    await TC.api.ui.setMenu({ title: "Freigabe", icon: new URL("../icon.png", location.href).href, command: "freigabe_main" });
-    return "Menü «Freigabe» gesetzt";
-  });
-  await TC.test(auto, "proj", "Projekt lesen", async () => { const p = await TC.getProject(); return p.name + " · ID " + p.id + " · Region " + p.location; });
-  await TC.test(auto, "user", "Angemeldete Person lesen", async () => {
-    TC.user = await TC.api.user.getUser(); return [TC.user.firstName, TC.user.lastName].filter(Boolean).join(" ") + " · " + TC.user.email + " · ID " + TC.user.id;
-  });
-  if (!await TC.test(auto, "tok", "Zugriffstoken (bitte in Trimble Connect bestätigen, falls gefragt)", async () => { const t = await TC.getToken(); return "erhalten (" + t.length + " Zeichen)"; })) return;
-  const restOk = await TC.test(auto, "rest", "REST-API erreichbar (Projekt lesen)", async () => {
-    const p = await TC.rest("projects/" + TC.project.id); rootId = p.rootId; return (await TC.getBase()) + " · Stammordner " + rootId;
-  });
-  if (!restOk) return;
-  await TC.test(auto, "me", "Eigene Benutzer-ID über REST", async () => {
-    const me = await TC.rest("projects/" + TC.project.id + "/users/me"); if (me && me.id) TC.user = Object.assign({}, TC.user, { id: me.id }); return "ID " + (me && me.id) + " · Rolle " + (me && me.role);
-  });
-  await TC.test(auto, "files", "Dateiliste des Stammordners", async () => {
-    const items = await TC.rest("folders/" + rootId + "/items");
-    $("lists").insertAdjacentHTML("beforeend", table("Stammordner", ["Name", "Typ", "Grösse", "Geändert"], items.map(i => [i.name, i.type, i.size || "", (i.modifiedOn || "").slice(0, 10)])));
-    return items.length + " Einträge";
-  });
-  await TC.test(auto, "mem", "Projektmitglieder lesen (REST)", async () => {
-    members = await TC.rest("projects/" + TC.project.id + "/users", { headers: { Range: "items=0-199" } }) || [];
-    $("lists").insertAdjacentHTML("beforeend", table("Projektmitglieder", ["Name", "E-Mail", "Rolle", "Status", "ID"], members.map(m => [(m.firstName || "") + " " + (m.lastName || ""), m.email, m.role, m.status, m.id])));
-    return members.length + " Personen";
-  });
-  ["bTodo", "bWrite", "bPop"].forEach(b => $(b).disabled = false);
-}
-
-$("bTodo").onclick = () => TC.test(manual, "todo", "Test-ToDo anlegen", async () => {
-  const d = new Date(Date.now() + 7 * 864e5), iso = d.toISOString();
-  const formats = [["ohne Millisekunden", iso.slice(0, 19) + "Z"], ["mit +0000", iso.slice(0, 19) + "+0000"], ["nur Datum", iso.slice(0, 10)], ["ohne Frist", null]];
-  let last = null;
-  for (const [label, due] of formats) {
-    const body = { projectId: TC.project.id, title: "Test Freigabe-Extension", description: "Automatisch angelegtes Test-ToDo der Freigabe-Extension (Etappe 1). Kann gelöscht werden.", priority: "NORMAL", assignees: [{ id: TC.user.id, type: "USER" }] };
-    if (due) body.dueDate = due;
-    try {
-      const t = await TC.rest("todos", { method: "POST", body });
-      return "angelegt: " + (t.label || t.id) + " · Datumsformat: " + label + (due ? " (" + due + ")" : "") + " · Frist laut Trimble: " + (t.dueDate || "keine") + " · zugewiesen an " + ((t.assignees || []).map(a => a.email || a.name || a.id).join(", ") || "niemand (bitte melden)");
-    } catch (e) { last = e; if (!/date/i.test(e.message)) throw e; }
-  }
-  throw last;
-});
-
-$("bWrite").onclick = () => TC.test(manual, "write", "Testdatei schreiben und wieder lesen", async () => {
-  const items = await TC.rest("folders/" + rootId + "/items");
-  let f = items.find(i => i.type === "FOLDER" && i.name === "00_Freigabe");
-  if (!f) f = await TC.rest("folders", { method: "POST", body: { name: "00_Freigabe", parentId: rootId } });
-  const name = "test_" + new Date().toISOString().replace(/[:.]/g, "-") + ".json", content = JSON.stringify({ test: true, von: TC.user.email, zeit: new Date().toISOString() });
-  const up = await TC.uploadText(f.id, name, content);
-  const fileId = up.fileId || (up.file && up.file.id);
-  if (!fileId) return "geschrieben, Status " + up.status + " (keine Datei-ID in der Antwort: " + JSON.stringify(up).slice(0, 200) + ")";
-  const back = await (await fetch(await TC.downloadUrl(fileId))).text();
-  if (back !== content) throw new Error("Inhalt weicht ab: " + back.slice(0, 100));
-  return "00_Freigabe/" + name + " geschrieben und identisch zurückgelesen";
-});
-
-$("bPop").onclick = () => TC.test(manual, "pop", "Eigenes Fenster öffnen", async () => {
-  if (!TC.openPopout("project")) throw new Error("Fenster wurde blockiert (Popup-Blocker oder von Trimble nicht erlaubt).");
-  return "Fenster geöffnet. Bitte dort «Verbindung testen» klicken.";
-});
-$("bCopy").onclick = e => TC.copyReport(e.currentTarget);
-run();
-}
-</script></body></html>
+<script src="../vendor/xlsx.full.min.js"></script>
+<script>document.write('<script src="../shared/tc.js?v=' + V + '"><\/script><script src="app.js?v=' + V + '"><\/script>');</script>
+</body></html>

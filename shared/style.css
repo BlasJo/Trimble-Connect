@@ -16,3 +16,21 @@ button:focus-visible,select:focus-visible{outline:2px solid #ffb400;outline-offs
 table{border-collapse:collapse;width:100%;font-size:12.5px}td,th{text-align:left;padding:4px 6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere;vertical-align:top}
 .box{background:var(--pan);border-radius:6px;padding:8px 10px;margin:8px 0;max-height:260px;overflow:auto}
 .warn{background:#fff4d6;border:1px solid #e3c341;border-radius:6px;padding:8px 10px;margin:8px 0}
+/* Übersicht */
+.top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+.tabs{display:flex;flex-wrap:wrap;gap:2px;border-bottom:1px solid var(--line);margin:10px 0}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--mut);padding:8px 12px;background:none}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--acc);font-weight:600}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;align-items:center}
+.filters input[type=search]{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:5px;min-width:180px}
+.filters select{border-color:var(--line);color:var(--ink)}
+.kpis{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.kpi{background:var(--pan);border-radius:6px;padding:6px 12px}.kpi b{font-size:18px;display:block}
+.pill{display:inline-block;border-radius:99px;padding:1px 9px;font-size:12px;font-weight:600;white-space:nowrap}
+.p-ok{background:#dff1e4;color:var(--ok)}.p-bad{background:#fbe1df;color:var(--bad)}.p-wait{background:#fff0c2;color:var(--wait)}.p-n{background:var(--pan);color:var(--mut)}
+.wide{max-width:none}.tblwrap{overflow:auto;max-height:calc(100vh - 290px);min-height:220px;border:1px solid var(--line);border-radius:6px}
+.tblwrap table{font-size:13px}.tblwrap th{position:sticky;top:0;background:var(--pan);z-index:1;white-space:nowrap}
+.tblwrap td.nw{white-space:nowrap}tr.grp td{background:#eef2f6;font-weight:600}
+label.f{display:grid;gap:3px;margin:8px 0;max-width:520px}label.f select{width:100%}
+.hint{background:var(--pan);border-radius:6px;padding:10px 12px;margin:10px 0}
+.tblwrap td,.tblwrap th{overflow-wrap:normal;word-break:normal}.tblwrap table{min-width:1080px}
