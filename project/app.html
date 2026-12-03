@@ -13,7 +13,7 @@
 <section id="tab-plan">
   <div class="kpirow"><div class="kpis" id="kpis"></div><div class="kpis right" id="phases" aria-label="Modelle je Phase – Klick filtert die Liste"></div></div>
   <div class="filters">
-    <select id="fObj" aria-label="Objekt"></select><select id="fFach" aria-label="Fachbereich"></select><select id="fStat" aria-label="Status"></select>
+    <select id="fObj" aria-label="Objekt"></select><select id="fFach" aria-label="Fachbereich"></select><select id="fStat" aria-label="Status"></select><select id="fDue" aria-label="Massgebender Termin" hidden></select>
     <input type="search" id="fQ" placeholder="Suche (Dateiname, Kürzel …)" aria-label="Suche">
     <span class="mut small" id="count"></span>
     <button id="bCopy" class="sm" hidden>Freigegebene Modelle kopieren…</button><span class="mut small" id="copyMsg"></span>
@@ -26,7 +26,7 @@
 <section id="tab-set" hidden>
   <label class="f">Modellplan (Excel-Datei im Projekt)<select id="sFile"></select></label>
   <label class="f">Tabellenblatt<select id="sSheet"></select></label>
-  <label class="f">Massgebender Termin (Spalte im Modellplan)<select id="sDue"></select></label>
+  <p><b>Massgebende Termine (Spalten im Modellplan):</b> <span id="sDue"></span> <button class="sm" id="sDueBtn">wählen…</button><br><span class="mut small">Mehrere Spalten sind möglich. In der Übersicht erscheint jede als eigene Spalte; über «Termin» wählst du dort, welche für «überfällig» und «bald fällig» gilt.</span></p>
   <h2>Prüfdateien (Vorgabe für das Panel «Prüfung» im 3D-Viewer)</h2>
   <p class="mut small">Die Dateien müssen im Projekt abgelegt sein, z. B. im Ordner «00_Freigabe». Es können mehrere Dateien gewählt werden; im Viewer lassen sich jederzeit weitere hinzufügen oder entfernen.</p>
   <p><b>IDS-Dateien (.ids):</b> <span id="sIds"></span> <button class="sm" id="sIdsBtn">wählen…</button></p>
@@ -57,7 +57,7 @@
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tRights" style="min-width:0"></table></div>
   <div class="btns"><button id="bSave" class="pri">Speichern</button><span class="mut small" id="saveMsg"></span></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_Freigabe/config.json». Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 34 · 03.12.2026 15:44</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 35 · 03.12.2026 15:49</span></p>
 </section>
 </main>
 <dialog id="dlg"><div id="dlgBody"></div></dialog>

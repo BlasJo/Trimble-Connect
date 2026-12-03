@@ -10,7 +10,7 @@ const BCFUI = {
     const type = BCF.pick(ext.topic_type, /issue|fehler|fault|problem|mangel/i), stat = BCF.pick(ext.topic_status, /^(open|offen|new|neu)/i), prio = BCF.pick(ext.priority, /normal|mittel|medium/i);
     const due = new Date(Date.now() + (d.dueDays || 7) * 864e5).toISOString().slice(0, 10);
     const people = (d.people || []).filter(p => p.email);
-    dlg.innerHTML = '<form method="dialog"><h2 style="margin-top:0">BCF-BCF erstellen</h2>' + (d.intro ? '<p class="mut small">' + esc(d.intro) + '</p>' : '') +
+    dlg.innerHTML = '<form method="dialog"><h2 style="margin-top:0">BCF erstellen</h2>' + (d.intro ? '<p class="mut small">' + esc(d.intro) + '</p>' : '') +
       '<label class="f">Titel<input class="txt" id="bcT" maxlength="250"></label>' +
       '<label class="f">Beschreibung<textarea id="bcD" rows="9"></textarea></label>' +
       '<div class="grid2"><label class="f">Zugewiesen an<select id="bcA"><option value="">– niemand –</option>' + people.map(p => '<option value="' + esc(p.email) + '"' + (p.email === d.assignedTo ? " selected" : "") + '>' + esc(p.name) + '</option>').join("") + '</select></label>' +

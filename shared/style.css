@@ -109,3 +109,4 @@ img.logo{height:34px;width:auto;max-width:220px;object-fit:contain;margin-left:1
 a{color:var(--red-dark)}a.open3d{color:var(--acc)}
 button.lk{border:0;background:none;padding:0 2px;color:var(--red-dark);text-decoration:underline;font-size:inherit;cursor:pointer}
 .pp span{white-space:normal}
+button.ico{border:0;background:none;padding:2px 4px;color:var(--ok);vertical-align:middle;line-height:0;border-radius:4px}button.ico:hover:not(:disabled){background:var(--pan);color:var(--ink)}
