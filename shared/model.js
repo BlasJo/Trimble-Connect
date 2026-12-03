@@ -68,6 +68,8 @@ const MODEL = {
     rel(WebIFC.IFCRELCONTAINEDINSPATIALSTRUCTURE, parent("IFCRELCONTAINEDINSPATIALSTRUCTURE", "RelatingStructure", "RelatedElements"));
     rel(WebIFC.IFCRELVOIDSELEMENT, parent("IFCRELVOIDSELEMENT", "RelatingBuildingElement", "RelatedOpeningElement"));
     rel(WebIFC.IFCRELFILLSELEMENT, parent("IFCRELFILLSELEMENT", "RelatingOpeningElement", "RelatedBuildingElement"));
+    /* Bauteile, die andere enthalten (Gelände, Geschosse, Baugruppen): blendet man sie aus, verschwinden im Viewer auch ihre Teile */
+    this.containers = new Set(); for (const l of this._parent.values()) for (const p of l) this.containers.add(p.id);
     return { schema: this.schema, elements: this.elements.length };
   },
 

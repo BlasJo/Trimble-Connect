@@ -88,7 +88,8 @@ function toUuid(g) {
 /* ---------- Viewer: Farben und Auswahl ---------- */
 async function resetColors() { await TC.api.viewer.setObjectState(undefined, { color: "reset", visible: "reset" }); }
 async function paint(els, color) { for (const part of chunk(rtOf(els), 4000)) await TC.api.viewer.setObjectState(sel(part), { color }); }
-async function hide(els) { for (const part of chunk(rtOf(els), 4000)) await TC.api.viewer.setObjectState(sel(part), { visible: false }); }
+/* Ausblenden: übergeordnete Bauteile (Gelände, Geschosse, Baugruppen) bleiben stehen, sonst verschwinden im Viewer auch ihre Teile */
+async function hide(els) { els = els.filter(e => !MODEL.containers.has((typeof e === "number" ? MODEL.elements[e] : e).id)); for (const part of chunk(rtOf(els), 4000)) await TC.api.viewer.setObjectState(sel(part), { visible: false }); }
 async function select(els) {
   const ids = rtOf(els);
   await TC.api.viewer.setSelection(sel(ids.slice(0, 20000)), "set");
@@ -241,7 +242,7 @@ async function svPaint() {
   await TC.api.viewer.setObjectState(undefined, { color: "reset", visible: "reset" });
   if (r.shown.size < MODEL.elements.length) await hide(MODEL.elements.filter(el => !r.shown.has(el)));
   for (const g of r.groups) if (g.color) await paint(g.els, g.color);
-  V.isolated = null;
+  V.isolated = null; V.painted = true;
 }
 async function svApply(i) {
   const set = V.svSets[+$("svSet").value || 0], view = set && set.views[i]; if (!view) return;
@@ -261,9 +262,13 @@ function svLegend() {
 }
 function svCount(i, r) { const c = $("svc" + i); if (c) c.innerHTML = r.missing ? '<span class="pill p-bad">' + r.missing + ' ohne Wert</span>' : '<span class="pill p-ok">vollständig</span>'; }
 async function svIsolate(k) {
-  const g = V.svRes.groups[k], keep = new Set(g.els);
-  for (const part of chunk(rtOf(g.els), 4000)) await TC.api.viewer.setObjectState(sel(part), { visible: true });
-  await hide(MODEL.elements.filter(el => !keep.has(el)));
+  const g = V.svRes.groups[k], keep = new Set(g.els), ids = rtOf(g.els);
+  let ok = false;
+  try { ok = (await TC.api.viewer.isolateEntities([{ modelId: V.read, entityIds: ids }])) !== false; } catch (e) { ok = false; } // eigene Funktion des Viewers («nur Auswahl zeigen»)
+  if (!ok) { // Ersatzweg: erst alle anderen ausblenden, dann die Gruppe sicher einblenden
+    await hide(MODEL.elements.filter(el => !keep.has(el)));
+    for (const part of chunk(ids, 4000)) await TC.api.viewer.setObjectState(sel(part), { visible: true });
+  }
   V.isolated = k; svLegend(); status(g.els.length + " Bauteile isoliert: " + g.label);
 }
 async function svUnisolate() { if (!V.svRes) return; await svPaint(); svLegend(); status("Isolierung aufgehoben."); }
@@ -331,6 +336,7 @@ $("idsRun").onclick = async () => {
       els = els.filter(el => vis.has(V.runtime[el.i])); note = " (nur sichtbare)";
       if (!els.length) throw new Error("Es ist kein Bauteil dieses Modells sichtbar.");
     }
+    if (V.painted) { await resetColors(); markView(null); V.isolated = null; V.painted = false; $("svLegend").innerHTML = ""; V.svRes = null; } // Einfärbung der SmartView nicht in die IDS-Prüfung mitnehmen
     status("IDS-Prüfung läuft…"); bar(0);
     V.res = await IDS.run(V.ids, els, { strict: false, strictTypes: $("oTypes").checked, onProgress: (d, n) => { bar(d / n); status("IDS-Prüfung läuft… " + d + " / " + n + " Anforderungen"); } });
     V.res.note = note; V.res.checked = els; V.failIndex = null; V.open = -1; V.sum = null;
