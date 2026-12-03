@@ -1,0 +1,9 @@
+{
+  "title": "Freigabe",
+  "description": "Geführter Freigabeprozess für Modelle (Etappe 1: Verbindungstest)",
+  "icon": "https://blasjo.github.io/Trimble-Connect/icon.png",
+  "url": "https://blasjo.github.io/Trimble-Connect/project/index.html",
+  "infoUrl": "https://blasjo.github.io/Trimble-Connect/index.html",
+  "extensionType": ["project"],
+  "enabled": true
+}

@@ -1,0 +1,132 @@
+/* Gemeinsame Basis: Verbindung zu Trimble Connect, Token, REST, Testprotokoll, Fenster-Relais */
+"use strict";
+const TC = {
+  api: null, token: null, project: null, user: null, base: null,
+  handlers: [], tokenWaiters: [], log: [],
+  REGIONS: { northamerica: "app", europe: "app21", asia: "app31", australia: "app32" },
+
+  esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); },
+  on(fn) { this.handlers.push(fn); },
+
+  async connect() {
+    if (window.parent === window && !window.opener) throw new Error("Diese Seite läuft nicht in Trimble Connect. Bitte als Extension im Projekt öffnen.");
+    this.api = await TrimbleConnectWorkspace.connect(window.parent, (event, args) => {
+      const data = args && args.data;
+      if (event === "extension.accessToken" && data && data !== "pending" && data !== "denied") {
+        this.token = data; this.tokenWaiters.splice(0).forEach(r => r(data));
+      }
+      this.handlers.forEach(h => { try { h(event, data); } catch (e) { console.error(e); } });
+    }, 30000);
+    return this.api;
+  },
+
+  async getToken() {
+    if (this.token) return this.token;
+    const waiter = new Promise((res, rej) => { this.tokenWaiters.push(res); setTimeout(() => rej(new Error("Keine Freigabe des Zugriffs innert 2 Minuten.")), 120000); });
+    const r = await this.api.extension.requestPermission("accesstoken");
+    if (r === "denied") throw new Error("Zugriff wurde abgelehnt.");
+    if (r && r !== "pending") { this.token = r; return r; }
+    return waiter;
+  },
+
+  async getProject() {
+    const p = this.api.project;
+    this.project = await (p.getProject ? p.getProject() : p.getCurrentProject());
+    return this.project;
+  },
+
+  async getBase() {
+    if (this.base) return this.base;
+    const loc = String((this.project || await this.getProject()).location || "").toLowerCase();
+    let host = this.REGIONS[loc];
+    if (!host) {
+      try {
+        const regs = await (await fetch("https://app.connect.trimble.com/tc/api/2.0/regions")).json();
+        const hit = regs.find(x => String(x.location).toLowerCase() === loc);
+        if (hit && hit["tc-api"]) { this.base = String(hit["tc-api"]).replace(/^\/\//, "https://").replace(/\/?$/, "/"); return this.base; }
+      } catch (e) { /* unten Standard */ }
+      host = "app21";
+    }
+    this.base = "https://" + host + ".connect.trimble.com/tc/api/2.0/";
+    return this.base;
+  },
+
+  async rest(path, opt = {}) {
+    const token = await this.getToken(), base = await this.getBase();
+    const headers = Object.assign({ Authorization: "Bearer " + token }, opt.body ? { "Content-Type": "application/json" } : {}, opt.headers || {});
+    const res = await fetch(base + path.replace(/^\//, ""), { method: opt.method || "GET", headers, body: opt.body ? JSON.stringify(opt.body) : undefined });
+    const text = await res.text();
+    if (!res.ok) throw new Error("HTTP " + res.status + " bei " + (opt.method || "GET") + " " + path + ": " + text.slice(0, 300));
+    try { return text ? JSON.parse(text) : null; } catch (e) { return text; }
+  },
+
+  /* Kleine Textdatei in einen Ordner schreiben (3 Schritte gemäss REST-API) */
+  async uploadText(folderId, name, content) {
+    const up = await this.rest("files/fs/upload?parentId=" + encodeURIComponent(folderId) + "&parentType=FOLDER", { method: "POST", body: { name } });
+    const url = up && up.contents && up.contents[0] && up.contents[0].url;
+    if (!url) throw new Error("Keine Upload-Adresse erhalten: " + JSON.stringify(up).slice(0, 300));
+    const put = await fetch(url, { method: "PUT", body: new Blob([content]) });
+    if (!put.ok) throw new Error("Upload HTTP " + put.status);
+    return this.rest("files/fs/upload?uploadId=" + encodeURIComponent(up.uploadId) + "&wait=true");
+  },
+
+  async downloadUrl(fileId, versionId) {
+    const r = await this.rest("files/fs/" + encodeURIComponent(fileId) + "/downloadurl" + (versionId ? "?versionId=" + encodeURIComponent(versionId) : ""));
+    return r.url;
+  },
+
+  /* ---- Testzeilen ---- */
+  row(list, id, title) {
+    let el = document.getElementById("t-" + id);
+    if (!el) {
+      el = document.createElement("div"); el.id = "t-" + id; el.className = "row";
+      el.innerHTML = '<span class="dot"></span><b></b><span class="det"></span>';
+      list.appendChild(el);
+    }
+    el.querySelector("b").textContent = title;
+    return el;
+  },
+  async test(list, id, title, fn) {
+    const el = this.row(list, id, title), det = el.querySelector(".det");
+    el.className = "row run"; det.textContent = "läuft…";
+    try {
+      const out = await fn();
+      el.className = "row ok"; det.textContent = out == null ? "" : String(out);
+      this.log.push("OK     " + title + (out ? " | " + String(out).replace(/\n/g, " / ") : ""));
+      return true;
+    } catch (e) {
+      el.className = "row bad"; det.textContent = (e && e.message) || String(e);
+      this.log.push("FEHLER " + title + " | " + ((e && e.message) || e));
+      return false;
+    }
+  },
+  report() {
+    return ["Freigabe-Extension Testbericht", new Date().toLocaleString("de-CH"), location.pathname, navigator.userAgent, ""].concat(this.log).join("\n");
+  },
+  async copyReport(btn) {
+    const txt = this.report();
+    try { await navigator.clipboard.writeText(txt); btn.textContent = "Kopiert"; }
+    catch (e) { const ta = document.getElementById("reportText"); ta.hidden = false; ta.value = txt; ta.select(); btn.textContent = "Text unten markieren und kopieren"; }
+  },
+
+  /* ---- Eigenes Fenster: das Fenster ruft über postMessage Funktionen der Workspace API auf ---- */
+  popout: null,
+  openPopout(kind) {
+    const url = new URL("../popout.html?kind=" + kind, location.href).href;
+    this.popout = window.open(url, "freigabe-" + kind, "popup,width=560,height=720");
+    return !!this.popout;
+  },
+  servePopout() {
+    window.addEventListener("message", async ev => {
+      if (ev.origin !== location.origin || !ev.data || ev.data.src !== "freigabe-popout") return;
+      const { id, path, args } = ev.data, reply = m => ev.source.postMessage(Object.assign({ src: "freigabe-host", id }, m), location.origin);
+      try {
+        const parts = String(path).split("."); let obj = this.api;
+        if (parts.length !== 2 || !["project", "user", "viewer", "extension"].includes(parts[0])) throw new Error("Nicht erlaubt: " + path);
+        obj = obj[parts[0]];
+        reply({ ok: true, result: await obj[parts[1]].apply(obj, args || []) });
+      } catch (e) { reply({ ok: false, error: (e && e.message) || String(e) }); }
+    });
+    this.on((event, data) => { if (this.popout && !this.popout.closed) this.popout.postMessage({ src: "freigabe-host", event, data }, location.origin); });
+  }
+};
