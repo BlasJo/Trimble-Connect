@@ -181,7 +181,7 @@ $("job").addEventListener("click", async e => {
 const SRC = { sv: { sel: "svFile", inp: "svLocal", box: "svFiles", ext: ".bcsv", parse: t => SV.parse(t), files: [] }, ids: { sel: "idsFile", inp: "idsLocal", box: "idsFiles", ext: ".ids", parse: t => IDS.parse(t), files: [] } };
 function renderSrc(kind) {
   const c = SRC[kind], avail = V.ctx ? V.ctx.files.filter(f => f.name.toLowerCase().endsWith(c.ext) && !c.files.some(x => x.id === f.id)) : [];
-  $(c.sel).innerHTML = '<option value="">＋ Datei hinzufügen…</option>' + avail.map(f => '<option value="' + esc(f.id) + '">' + esc((f.path || "") + f.name) + '</option>').join("") + '<option value="@pick">Vom Computer wählen… (mehrere möglich)</option>';
+  $(c.sel).innerHTML = '<option value="">Datei hinzufügen</option>' + avail.map(f => '<option value="' + esc(f.id) + '">' + esc((f.path || "") + f.name) + '</option>').join("") + '<option value="@pick">Vom Computer wählen (mehrere möglich)</option>';
   const n = c.files.length, open = c.open === undefined ? n <= 3 : c.open;
   $(c.box).innerHTML = !n ? "" : '<details' + (open ? " open" : "") + '><summary>' + n + (n === 1 ? " Datei" : " Dateien") + ' geladen</summary>' +
     c.files.map((f, i) => '<div class="fr"><span title="' + esc(f.name) + '">' + esc(f.name) + '</span><button class="x" data-rm="' + i + '" title="Entfernen" aria-label="' + esc(f.name) + ' entfernen">×</button></div>').join("") +
@@ -240,15 +240,15 @@ function svRenderList() {
 function layoutSv() {
   const tab = $("tab-sv"); if (tab.hidden) return;
   tab.style.height = Math.max(320, window.innerHeight - tab.getBoundingClientRect().top - 8) + "px";
-  const list = $("svList"), max = Math.max(80, tab.clientHeight - (list.offsetTop - tab.offsetTop) - 130);
-  let h = V.svH; if (!h) { try { h = +localStorage.getItem("svH") || 0; } catch (e) { h = 0; } }
-  if (!h) h = Math.round(max * 0.45);
+  const list = $("svList"), room = tab.clientHeight - (list.offsetTop - tab.offsetTop) - 12, max = Math.max(80, room - 90);
+  let h = V.svH; if (!h) { try { h = +localStorage.getItem("svH2") || 0; } catch (e) { h = 0; } }
+  if (!h) h = Math.round(room / 2); // Standard: oben die SmartViews, unten das Ergebnis, je zur Hälfte
   list.style.height = Math.max(60, Math.min(h, max)) + "px";
 }
 window.addEventListener("resize", layoutSv);
 {
   const sp = $("svSplit"); let startY = 0, startH = 0;
-  const setH = h => { V.svH = Math.max(60, h); try { localStorage.setItem("svH", String(V.svH)); } catch (e) { /* ohne Speichern */ } layoutSv(); };
+  const setH = h => { V.svH = Math.max(60, h); try { localStorage.setItem("svH2", String(V.svH)); } catch (e) { /* ohne Speichern */ } layoutSv(); };
   sp.addEventListener("pointerdown", e => { startY = e.clientY; startH = $("svList").offsetHeight; sp.setPointerCapture(e.pointerId); e.preventDefault(); });
   sp.addEventListener("pointermove", e => { if (sp.hasPointerCapture(e.pointerId)) setH(startH + e.clientY - startY); });
   sp.addEventListener("keydown", e => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); setH($("svList").offsetHeight + (e.key === "ArrowDown" ? 30 : -30)); } });
@@ -538,7 +538,7 @@ async function start() {
     wireSrc("sv", svLoad); wireSrc("ids", idsLoad); renderSrc("sv"); renderSrc("ids");
     await loadModels();
     try {
-      V.ctx = await PLAN.loadContext();
+      V.ctx = await PLAN.loadContext(); TC.applyLogo(V.ctx.cfg);
       V.accept = (await TC.readJson("ids-ausnahmen.json")) || {};
     } catch (e) { V.ctx = { files: [], cfg: {}, plan: null, rows: [] }; fail(new Error("Der Freigabestand konnte nicht geladen werden (" + e.message + "). SmartViews und IDS-Prüfung funktionieren mit Dateien vom Computer trotzdem.")); }
     await PROC.loadRights(V.ctx.cfg);

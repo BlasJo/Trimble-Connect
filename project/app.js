@@ -106,6 +106,22 @@ function renderSettings() {
   fillSelect($("sSheet"), sheets.length ? "– bitte wählen –" : "zuerst Modellplan wählen", sheets); $("sSheet").value = sheets.includes(S.cfg.sheet) ? S.cfg.sheet : "";
   const dues = S.plan ? S.plan.dateCols.map(d => d.title) : [];
   fillSelect($("sDue"), dues.length ? "– bitte wählen –" : "zuerst Tabellenblatt wählen", dues); $("sDue").value = dues.includes(S.cfg.dueCol) ? S.cfg.dueCol : "";
+  const logoDraw = () => { $("sLogo").src = S.cfg.logo || "../logo.png"; $("sLogoStd").disabled = !S.can.einstellungen || !S.cfg.logo; TC.applyLogo(S.cfg); };
+  logoDraw(); $("sLogoBtn").disabled = !S.can.einstellungen;
+  $("sLogoBtn").onclick = () => $("sLogoFile").click();
+  $("sLogoStd").onclick = () => { S.cfg.logo = ""; logoDraw(); };
+  $("sLogoFile").onchange = async () => {
+    const f = $("sLogoFile").files[0]; $("sLogoFile").value = ""; if (!f) return;
+    try {
+      /* Bild verkleinert in den Einstellungen ablegen, damit die Datei klein bleibt */
+      const url = URL.createObjectURL(f), im = new Image();
+      await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error("Das Bild konnte nicht gelesen werden.")); im.src = url; });
+      const k = Math.min(1, 160 / (im.naturalHeight || 160), 640 / (im.naturalWidth || 640)), c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round((im.naturalWidth || 320) * k)); c.height = Math.max(1, Math.round((im.naturalHeight || 160) * k));
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      S.cfg.logo = c.toDataURL("image/png"); logoDraw(); $("saveMsg").textContent = "Logo gewählt – bitte unten «Speichern» klicken.";
+    } catch (e) { toast(e.message); }
+  };
   for (const [id, ext, key, old] of [["sIds", ".ids", "idsFileIds", "idsFileId"], ["sSv", ".bcsv", "svFileIds", "svFileId"]]) {
     const fl = S.files.filter(f => f.name.toLowerCase().endsWith(ext));
     if (!S.cfg[key]) S.cfg[key] = S.cfg[old] ? [S.cfg[old]] : [];
@@ -196,7 +212,7 @@ $("bAddStage").onclick = () => {
 };
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, kuerzel: S.cfg.kuerzel, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, kuerzel: S.cfg.kuerzel, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -326,7 +342,7 @@ async function refresh() {
   try {
     $("sub").textContent = "Lese Dateien im Projekt…";
     S.files = await TC.listAllFiles((folders, files) => { $("sub").textContent = "Lese Dateien im Projekt… " + folders + " Ordner, " + files + " Dateien"; });
-    const cfg = await TC.readJson("config.json"); if (cfg) S.cfg = cfg;
+    const cfg = await TC.readJson("config.json"); if (cfg) S.cfg = cfg; TC.applyLogo(S.cfg);
     await PROC.loadMembers(); S.members = PROC.members; S.isAdmin = PROC.isAdmin; await PROC.loadGroups(); await PROC.loadRights(S.cfg);
     if (!S.can.nutzen) { S.noAccess = true; document.querySelector("main").innerHTML = '<h1>Freigabe</h1><div class="warn">Du hast keine Berechtigung für diese Extension. Bitte wende dich an die Projektadministration.</div>'; return; }
     await PROC.load();

@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Prüfung</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main class="panel">
-<div class="top" style="align-items:center"><h1>Prüfung</h1><img class="logo" src="../logo.png" alt="B+S Ingenieure und Planer" onerror="this.remove()"><span><button class="sm" id="bList">Prüfliste öffnen</button> <span class="mut small" id="ver">Version 25 · 03.12.2026 14:38</span></span></div>
+<div class="top" style="align-items:center;flex-wrap:nowrap"><h1>Prüfung</h1><img class="logo" src="../logo.png" alt="Logo" onerror="this.remove()"></div>
+<div class="top" style="align-items:center;margin:4px 0"><button class="sm" id="bList">Prüfliste öffnen</button><span><span class="mut small" id="ver">Version 26 · 03.12.2026 14:50</span></span></div>
 <label class="f">Modell<select id="model"><option>Lade…</option></select></label>
 <div class="small mut" id="status">Verbinde…</div>
 <div class="bar" id="bar" hidden><i></i></div>
@@ -13,14 +14,20 @@
   <button role="tab" data-tab="ids">IDS-Prüfung</button>
 </div>
 
-<section id="tab-job"><div id="job" class="small mut">Lade Freigabestand…</div></section>
-
-<section id="tab-sv" class="split" hidden>
+<section id="tab-job"><div id="job" class="small mut">Lade Freigabestand…</div>
+  <h2>Prüfdateien</h2>
+  <p class="small mut" style="margin:2px 0">Diese Dateien gelten für die Register «SmartViews» und «IDS-Prüfung».</p>
   <label class="f">SmartView-Dateien (.bcsv)<select id="svFile"></select></label>
   <div class="chips" id="svFiles"></div>
   <input type="file" id="svLocal" accept=".bcsv,.xml" multiple hidden>
+  <label class="f">IDS-Dateien (.ids)<select id="idsFile"></select></label>
+  <div class="chips" id="idsFiles"></div>
+  <input type="file" id="idsLocal" accept=".ids,.xml" multiple hidden>
+</section>
+
+<section id="tab-sv" class="split" hidden>
   <div class="btns"><button id="svReset" class="sm">Farben zurücksetzen</button><button id="svAll" class="sm" disabled>Alle auswerten</button></div>
-  <div id="svMsg" class="small mut">Datei hinzufügen. Ein Klick auf eine SmartView färbt das Modell ein.</div>
+  <div id="svMsg" class="small mut">Noch keine SmartView-Datei geladen. Dateien im Register «Auftrag» unter «Prüfdateien» hinzufügen.</div>
   <input id="svFind" type="search" placeholder="SmartView suchen…" aria-label="SmartView suchen" hidden>
   <div id="svList" class="lst" hidden></div>
   <div id="svSplit" role="separator" aria-orientation="horizontal" tabindex="0" title="Ziehen, um die Höhe der Bereiche zu ändern" hidden></div>
@@ -28,13 +35,10 @@
 </section>
 
 <section id="tab-ids" hidden>
-  <label class="f">IDS-Dateien (.ids)<select id="idsFile"></select></label>
-  <div class="chips" id="idsFiles"></div>
-  <input type="file" id="idsLocal" accept=".ids,.xml" multiple hidden>
   <div class="chk small"><input type="checkbox" id="oVisible"><label for="oVisible">Nur sichtbare Bauteile prüfen</label></div>
   <div class="chk small"><input type="checkbox" id="oTypes" checked><label for="oTypes">Datentyp genau prüfen (z. B. IFCTEXT statt IFCLABEL gilt als Fehler)</label></div>
   <div class="btns"><button id="idsRun" class="pri" disabled>Prüfung starten</button></div>
-  <div id="idsMsg" class="small mut">IDS-Datei hinzufügen und Prüfung starten.</div>
+  <div id="idsMsg" class="small mut">Noch keine IDS-Datei geladen. Dateien im Register «Auftrag» unter «Prüfdateien» hinzufügen.</div>
   <div id="idsOut" hidden>
     <div class="kpis s" id="idsKpi"></div>
     <div class="btns">

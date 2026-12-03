@@ -212,5 +212,8 @@ const TC = {
       } catch (e) { reply({ ok: false, error: (e && e.message) || String(e) }); }
     });
     this.on((event, data) => { if (this.popout && !this.popout.closed) this.popout.postMessage({ src: "freigabe-host", event, data }, location.origin); });
-  }
+  },
+
+  /* Eigenes Logo aus den Einstellungen anzeigen (sonst bleibt das Standard-Logo) */
+  applyLogo(cfg) { for (const im of document.querySelectorAll("img.logo")) im.src = (cfg && cfg.logo) || im.dataset.std || (im.dataset.std = im.getAttribute("src")); }
 };
