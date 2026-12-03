@@ -6,6 +6,7 @@
   <div class="btns" style="margin:0 0 0 auto;align-items:center"><button id="bRefresh" disabled>Aktualisieren</button><button id="bPop" disabled>In eigenem Fenster öffnen</button><img class="logo" src="../logo.png" alt="Logo" onerror="this.remove()"></div>
 </div>
 <div class="warn" id="err" hidden></div>
+<div class="warn" id="testBar" hidden></div>
 <div class="tabs" role="tablist">
   <button data-tab="plan" class="on">Übersicht</button><button data-tab="mine">Meine Aufgaben <span id="nMine"></span></button><button data-tab="extra">Nicht im Modellplan <span id="nExtra"></span></button>
   <button data-tab="dup">Doppelablagen <span id="nDup"></span></button><button data-tab="set">Einstellungen</button>
@@ -52,12 +53,17 @@
   <div class="chk"><input type="checkbox" id="sTags"><label for="sTags">Prüfstatus als Tag an der Modelldatei setzen (im Explorer in der Spalte «Kennungen» sichtbar, mit der Bezeichnung der laufenden Stufe, z. B. «Eigenprüfung», sowie «Freigegeben» und «Abgelehnt»)</label></div>
   <p class="mut small">Einen Status erhalten nur Modelle, die im Modellplan stehen und geliefert sind. Nach dem Einschalten bitte «Speichern» klicken; danach wird der Status bei jeder Prüfung und beim Öffnen der Übersicht nachgeführt.</p>
   <div class="btns"><button id="bTags">Status jetzt abgleichen</button><span class="small" id="tagMsg"></span></div>
+  <h2>Testmodus</h2>
+  <p class="mut small">Zum Ausprobieren des Ablaufs ohne echte Konten: Lege fiktive Personen an und weise sie wie Projektmitglieder den Stufen, Kürzeln oder Listen zu. Wer «Super Admin» ist, kann dann oben auf der Seite «handeln als …» wählen und in ihrem Namen prüfen. Diese Einträge sind im Protokoll als Test erkennbar. Im echten Betrieb den Testmodus ausschalten.</p>
+  <div class="chk"><input type="checkbox" id="tsOn"><label for="tsOn">Testmodus einschalten</label></div>
+  <div id="tsList" style="margin:6px 0"></div>
+  <div class="btns"><input class="txt" id="tsName" placeholder="Name der Testperson, z. B. Test Prüfer 1" aria-label="Name der Testperson" style="min-width:260px"><button class="sm" id="tsAdd">Testperson hinzufügen</button></div>
   <h2>Berechtigungen</h2>
   <p class="mut small">Rollen und Gruppen stammen aus der Benutzerverwaltung von Trimble Connect. Projekt-Administratoren dürfen immer alles. Wichtig: Der Menüpunkt selbst wird von Trimble Connect allen angezeigt; wer keine Berechtigung hat, sieht nur einen Hinweis. Wer die Daten gar nicht lesen darf, wird zusätzlich über die Ordnerrechte von «00_Freigabe» gesteuert.</p>
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tRights" style="min-width:0"></table></div>
   <div class="btns"><button id="bSave" class="pri">Speichern</button><span class="mut small" id="saveMsg"></span></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_Freigabe/config.json». Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 37 · 03.12.2026 16:17</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 38 · 03.12.2026 20:15</span></p>
 </section>
 </main>
 <dialog id="dlg"><div id="dlgBody"></div></dialog>

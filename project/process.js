@@ -29,8 +29,25 @@ const PROC = {
     if (!this._groupUsers[id]) { try { this._groupUsers[id] = (await TC.rest("groups/" + encodeURIComponent(id) + "/users") || []).map(u => u.id); } catch (e) { this._groupUsers[id] = []; } }
     return this._groupUsers[id];
   },
+  /* ---- Testmodus: fiktive Personen aus den Einstellungen als Mitglieder führen; ein Super Admin kann in ihrem Namen handeln ---- */
+  realId: null,
+  isTest(id) { return /^T\d+$/.test(String(id)); },
+  applyTest(cfg) {
+    if (!this.realId) this.realId = TC.user.id;
+    for (let i = this.members.length - 1; i >= 0; i--) if (this.members[i].test) this.members.splice(i, 1);
+    const t = cfg.test || {}; if (t.an) for (const p of t.personen || []) this.members.push({ id: p.id, firstName: "", lastName: p.name + " (Test)", email: "", test: true });
+    if (!t.an || !this.members.some(m => m.id === TC.user.id)) TC.user.id = this.realId; // Testperson gibt es nicht mehr: wieder als man selbst
+  },
+  actAs(id) { TC.user.id = id && this.isTest(id) && this.can.superadmin ? id : this.realId; },
+  /* Auswahl «handeln als» (nur für Super Admins, nur bei eingeschaltetem Testmodus) */
+  testBar(cfg) {
+    const t = cfg.test || {}; if (!t.an || !this.can.superadmin || !(t.personen || []).length) return "";
+    const esc = x => String(x).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    return '<b>Testmodus</b> · handeln als <select id="actAs" aria-label="Handeln als"><option value="">ich selbst</option>' + t.personen.map(p => '<option value="' + esc(p.id) + '"' + (TC.user.id === p.id ? " selected" : "") + '>' + esc(p.name) + ' (Test)</option>').join("") + '</select> <span class="small">Aufgaben und BCF-Zuweisungen an Testpersonen entfallen.</span>';
+  },
   async loadRights(cfg) {
-    const me = TC.user.id;
+    this.applyTest(cfg);
+    const me = this.realId;
     for (const key of Object.keys(this.RIGHTS)) {
       const r = this.rightOf(cfg, key); let ok = r.modus === "alle" || (this.isAdmin && (key !== "superadmin" || r.modus === "admin")); // Super Admin gilt nur für ausdrücklich Gewählte
       if (!ok && r.modus === "auswahl") { ok = r.personen.includes(me); for (const g of r.gruppen) if (!ok) ok = (await this.groupUsers(g)).includes(me); }
@@ -65,7 +82,7 @@ const PROC = {
   async write(ev, content) {
     const f = await this.getFolder(true), now = new Date();
     const name = [this.stamp(now), ev.fileId, ev.versionId, ev.stage, ev.type, ev.value || "x", TC.user.id, "json"].join(".");
-    const up = await TC.uploadText(f.id, name, JSON.stringify(Object.assign({ zeit: now.toISOString(), von: TC.user.email }, content || {}), null, 1));
+    const up = await TC.uploadText(f.id, name, JSON.stringify(Object.assign({ zeit: now.toISOString(), von: TC.user.email }, this.realId && TC.user.id !== this.realId ? { test: true, ausgefuehrtVon: this.nameOf(this.realId) } : {}, content || {}), null, 1));
     const e = { ts: now.getTime(), fileId: ev.fileId, versionId: ev.versionId, stage: ev.stage, type: ev.type, value: ev.value || "x", user: TC.user.id, itemId: up && (up.fileId || (up.file && up.file.id)), name, content: content || {} };
     this.events.push(e);
     return e;
@@ -211,7 +228,7 @@ const PROC = {
       text = "Das Modell «" + row.datei + "» wurde in der Stufe «" + s.name + "» zurückgewiesen. Bitte überarbeiten und als neue Version hochladen; die Prüfung beginnt dann wieder bei der ersten Stufe.\n\nPrüfungen:\n" + lines.join("\n");
     }
     if (!stage) return { sent: 0, errors };
-    for (const u of targets) { try { const t = await this.todo(title, text, u, days); todos[u] = t.id; } catch (e) { errors.push(nameOf(u) + ": " + e.message); } }
+    for (const u of targets) { if (this.isTest(u)) continue; try { const t = await this.todo(title, text, u, days); todos[u] = t.id; } catch (e) { errors.push(nameOf(u) + ": " + e.message); } }
     await this.write({ fileId, versionId, stage, type: "notify" }, { todos, datei: row.datei });
     return { sent: Object.keys(todos).length, errors, stage };
   },

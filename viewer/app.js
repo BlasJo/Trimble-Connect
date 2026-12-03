@@ -111,7 +111,9 @@ function matchRow() {
   if (!same) V.rowNote = "Achtung: Im Viewer ist nicht die massgebende Fassung dieses Modells geöffnet (massgebend: Ordner " + ((row.file && row.file.path) || "/") + "). Eine Freigabe-Prüfung kann nur für die massgebende Fassung gemeldet werden.";
   else { V.fassung = row.fassung; if (f && V.versionId && f.versionId && V.versionId !== f.versionId) V.rowNote = "Achtung: Im Viewer ist eine ältere Version dieser Datei geöffnet. Bitte die neueste Version laden, bevor du die Prüfung meldest."; }
 }
+$("testBar").addEventListener("change", e => { if (e.target.id !== "actAs") return; PROC.actAs(e.target.value); renderJob(); });
 async function renderJob(msg) {
+  if (V.ctx) { const tb = PROC.testBar(V.ctx.cfg); $("testBar").hidden = !tb; if ($("testBar").dataset.h !== tb) { $("testBar").innerHTML = tb; $("testBar").dataset.h = tb; } }
   const box = $("job");
   if (!V.model) { box.innerHTML = "Kein IFC-Modell eingeblendet."; return; }
   if (!V.ctx) { box.innerHTML = "Lade Freigabestand…"; return; }
