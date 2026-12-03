@@ -99,3 +99,4 @@ img.logo{height:34px;width:auto;margin-left:10px}.panel img.logo{height:24px;mar
 #svList .grp{display:block;width:100%;text-align:left;border:0;border-radius:0;background:#eef2f6;font-weight:600;font-size:12.5px;padding:5px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #svList .tw{display:inline-block;transition:transform .1s}#svList .sg.closed .tw{transform:rotate(-90deg)}
 #svList:not(.find) .sg.closed .it{display:none}
+.pill.p-none{background:#e6e9ed;color:#5b6570}

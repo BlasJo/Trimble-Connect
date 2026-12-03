@@ -273,11 +273,12 @@ async function svApply(i) {
 function svLegend() {
   const r = V.svRes, view = V.svView;
   $("svLegend").innerHTML = '<h2>' + esc(view.title) + '</h2>' + (r.unsupported.length ? '<div class="warn small">Nicht unterstützt und darum übersprungen: ' + esc(r.unsupported.join(", ")) + '</div>' : '') +
+    (!r.shown.size ? '<p><span class="pill p-none">keine Elemente</span> <span class="small mut">Diese SmartView trifft im gewählten Modell auf kein Bauteil zu.</span></p>' : '') +
     '<p class="small mut" style="margin:2px 0">' + r.shown.size + ' Bauteile' + (r.missing ? ' · <b style="color:var(--bad)">' + r.missing + ' ohne Wert</b>' : ' · alle mit Wert') + ' · Klick wählt aus, Rechtsklick isoliert.' +
     (V.isolated !== null && V.isolated !== undefined ? ' <button class="sm" id="svUndo">Isolierung aufheben</button>' : '') + '</p>' +
     '<div class="lst">' + r.groups.map((g, k) => '<button class="it' + (V.isolated === k ? " on" : "") + '" data-g="' + k + '"><span class="sw" style="background:' + (g.color ? SV.hex(g.color) : "#fff") + ';opacity:' + (g.color && g.color.a < 255 ? .45 : 1) + '"></span><span class="n">' + esc(g.label) + '</span><span class="c">' + g.els.length + '</span></button>').join("") + '</div>';
 }
-function svCount(i, r) { const c = $("svc" + i); if (c) c.innerHTML = r.missing ? '<span class="pill p-bad">' + r.missing + ' ohne Wert</span>' : '<span class="pill p-ok">vollständig</span>'; }
+function svCount(i, r) { const c = $("svc" + i); if (c) c.innerHTML = !r.shown.size ? '<span class="pill p-none">keine Elemente</span>' : r.missing ? '<span class="pill p-bad">' + r.missing + ' ohne Wert</span>' : '<span class="pill p-ok">vollständig</span>'; }
 async function svIsolate(k) {
   const g = V.svRes.groups[k], keep = new Set(g.els), ids = rtOf(g.els);
   let ok = false;
