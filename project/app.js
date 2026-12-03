@@ -3,11 +3,11 @@
 {
 const $ = id => document.getElementById(id), esc = s => TC.esc(s);
 const S = { cfg: {}, files: [], wb: null, plan: null, rows: [], extra: [], dups: [], sameContent: [], noHash: false, members: [], isAdmin: false };
-const nameOf = id => { const m = S.members.find(x => x.id === id); return m ? ([m.firstName, m.lastName].filter(Boolean).join(" ") || m.email || id) : "Unbekannt (" + id + ")"; };
+const nameOf = id => PROC.nameOf(id);
 const fmtTime = t => t ? new Date(t).toLocaleString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 const myId = () => TC.user && TC.user.id;
-const shortName = id => { const m = S.members.find(x => x.id === id); return m && m.lastName ? ((m.firstName ? m.firstName[0] + ". " : "") + m.lastName) : nameOf(id); };
-const emailOf = id => (S.members.find(x => x.id === id) || {}).email || "";
+const shortName = id => PROC.shortName(id);
+const emailOf = id => PROC.emailOf(id);
 const DAY = 864e5, SOON_DAYS = 14;
 const fmtDate = d => d ? new Date(d).toLocaleDateString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
 const norm = h => String(h ?? "").split("\n")[0].trim().toLowerCase();
@@ -15,57 +15,9 @@ const isIfc = f => /\.ifc$/i.test(f.name) && !f.path.startsWith(TC.DATA_FOLDER +
 
 function fail(e) { const el = $("err"); el.hidden = false; el.textContent = (e && e.message) || String(e); console.error(e); }
 
-/* ---- Modellplan lesen ---- */
-function parsePlan(wb, sheetName) {
-  const ws = wb.Sheets[sheetName]; if (!ws) throw new Error("Tabellenblatt «" + sheetName + "» fehlt im Modellplan.");
-  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
-  const hi = rows.findIndex(r => r && r.some(c => norm(c).startsWith("dateiname modell")));
-  if (hi < 0) throw new Error("Im Blatt «" + sheetName + "» wurde keine Spalte «Dateiname Modell» gefunden.");
-  const head = rows[hi].map(norm), col = pred => head.findIndex(pred);
-  const c = {
-    objekt: col(h => h === "objekt"), fach: col(h => h.startsWith("fachbereich")), modell: col(h => h.startsWith("fachmodell")),
-    bauteil: col(h => h === "bauteil"), datei: col(h => h.startsWith("dateiname modell")), buero: col(h => h === "büro" || h === "buero"),
-    z: col(h => h === "z"), ing: col(h => h === "ing")
-  };
-  const data = rows.slice(hi + 1).filter(r => r && typeof r[c.datei] === "string" && r[c.datei].trim().length > 5 && r[c.objekt]);
-  const dateCols = head.map((h, i) => ({ i, title: String(rows[hi][i] ?? "").replace(/\s+/g, " ").trim() }))
-    .filter(x => x.title && data.some(r => r[x.i] instanceof Date));
-  return {
-    dateCols,
-    items: data.map((r, n) => ({
-      n, objekt: String(r[c.objekt] ?? ""), fach: String(r[c.fach] ?? ""), modell: String(r[c.modell] ?? ""), bauteil: String(r[c.bauteil] ?? ""),
-      datei: r[c.datei].trim(), buero: String(r[c.buero] ?? ""), z: String(r[c.z] ?? ""), ing: String(r[c.ing] ?? ""),
-      dates: Object.fromEntries(dateCols.map(d => [d.title, r[d.i] instanceof Date ? r[d.i].getTime() : null]))
-    }))
-  };
-}
-const planSheets = wb => wb.SheetNames.filter(n => { try { parsePlan(wb, n); return true; } catch (e) { return false; } });
-const defaultDue = plan => (plan.dateCols.find(d => /geplante modellauslieferung/i.test(d.title)) || plan.dateCols[0] || {}).title || "";
-
-/* ---- Abgleich Modellplan <-> Dateien im Projekt ---- */
-function match() {
-  const ifc = S.files.filter(isIfc), byName = new Map();
-  for (const f of ifc) { const k = f.name.toLowerCase(); byName.has(k) ? byName.get(k).push(f) : byName.set(k, [f]); }
-  const planned = new Set(), today = new Date().setHours(0, 0, 0, 0), due = S.cfg.dueCol;
-  S.rows = S.plan.items.map(it => {
-    const k = it.datei.toLowerCase(), hits = (byName.get(k) || []).slice().sort((a, b) => String(b.modifiedOn).localeCompare(String(a.modifiedOn)));
-    planned.add(k);
-    const t = it.dates[due] ?? null, f = hits[0] || null;
-    const same = f ? hits.filter(h => h === f || (f.hash && h.hash === f.hash)) : [], other = hits.filter(h => !same.includes(h));
-    const key = PROC.nameKey(it.datei), fassung = f ? (f.hash || f.versionId) : null;
-    let status = "offen";
-    if (f) status = "geliefert"; else if (t !== null && t < today) status = "ueberfaellig"; else if (t !== null && t - today <= SOON_DAYS * DAY) status = "bald";
-    return Object.assign({}, it, { due: t, file: f, copies: hits.length, identical: Math.max(0, same.length - 1), others: other.length, status,
-      key, keys: [key].concat(hits.map(h => h.id)), fassung, fassungen: f ? [...new Set([fassung].concat(same.map(h => h.versionId)))] : [] });
-  });
-  for (const row of S.rows) row.proc = PROC.state(S.cfg, row);
-  S.extra = ifc.filter(f => !planned.has(f.name.toLowerCase()));
-  S.dups = [...byName.values()].filter(v => v.length > 1).map(v => v.slice().sort((a, b) => String(b.modifiedOn).localeCompare(String(a.modifiedOn))));
-  const byHash = new Map();
-  for (const f of ifc) if (f.hash) byHash.has(f.hash) ? byHash.get(f.hash).push(f) : byHash.set(f.hash, [f]);
-  S.sameContent = [...byHash.values()].map(v => v.filter((f, i) => v.findIndex(x => x.name.toLowerCase() === f.name.toLowerCase()) === i)).filter(v => v.length > 1);
-  S.noHash = ifc.length > 0 && ifc.every(f => !f.hash);
-}
+/* ---- Modellplan und Abgleich (gemeinsame Logik in shared/plan.js) ---- */
+const parsePlan = (wb, sheet) => PLAN.parse(wb, sheet), planSheets = wb => PLAN.sheets(wb), defaultDue = plan => PLAN.defaultDue(plan);
+function match() { Object.assign(S, PLAN.match(S.plan, S.files, S.cfg)); }
 const STATUS = { geliefert: ["geliefert", "p-ok"], ueberfaellig: ["überfällig", "p-bad"], bald: ["bald fällig", "p-wait"], offen: ["nicht geliefert", "p-n"] };
 const PFILTER = { mine: "Freigabe: bei mir offen", running: "Freigabe: in Prüfung", unassigned: "Freigabe: niemand zugewiesen", rejected: "Freigabe: zurückgewiesen", released: "Freigabe: freigegeben" };
 const waitsForMe = row => row.proc.status === "running" && row.proc.stages[row.proc.index].persons.includes(myId()) && !row.proc.stages[row.proc.index].votes[myId()];
@@ -142,6 +94,12 @@ function renderSettings() {
   fillSelect($("sSheet"), sheets.length ? "– bitte wählen –" : "zuerst Modellplan wählen", sheets); $("sSheet").value = sheets.includes(S.cfg.sheet) ? S.cfg.sheet : "";
   const dues = S.plan ? S.plan.dateCols.map(d => d.title) : [];
   fillSelect($("sDue"), dues.length ? "– bitte wählen –" : "zuerst Tabellenblatt wählen", dues); $("sDue").value = dues.includes(S.cfg.dueCol) ? S.cfg.dueCol : "";
+  for (const [id, ext, key] of [["sIds", ".ids", "idsFileId"], ["sSv", ".bcsv", "svFileId"]]) {
+    const fl = S.files.filter(f => f.name.toLowerCase().endsWith(ext));
+    fillSelect($(id), fl.length ? "– keine Vorgabe –" : "Keine " + ext + "-Datei im Projekt gefunden", fl.map(f => [f.id, (f.path || "/") + f.name]));
+    $(id).value = S.cfg[key] && fl.some(f => f.id === S.cfg[key]) ? S.cfg[key] : ""; $(id).disabled = !S.isAdmin;
+    $(id).onchange = () => { S.cfg[key] = $(id).value; };
+  }
   renderProcSettings();
 }
 const personNames = ids => (ids || []).map(nameOf).join(", ") || "–";
@@ -192,7 +150,7 @@ $("bAddStage").onclick = () => {
 };
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, stufen: S.cfg.stufen, kuerzel: S.cfg.kuerzel, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, idsFileId: S.cfg.idsFileId || "", svFileId: S.cfg.svFileId || "", stufen: S.cfg.stufen, kuerzel: S.cfg.kuerzel, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -233,8 +191,7 @@ async function refresh() {
     $("sub").textContent = "Lese Dateien im Projekt…";
     S.files = await TC.listAllFiles((folders, files) => { $("sub").textContent = "Lese Dateien im Projekt… " + folders + " Ordner, " + files + " Dateien"; });
     const cfg = await TC.readJson("config.json"); if (cfg) S.cfg = cfg;
-    try { S.members = await TC.rest("projects/" + TC.project.id + "/users", { headers: { Range: "items=0-499" } }) || []; } catch (e) { S.members = []; }
-    try { const me = await TC.rest("projects/" + TC.project.id + "/users/me"); S.isAdmin = !!me && me.role === "ADMIN"; if (me && me.id) TC.user.id = me.id; } catch (e) { S.isAdmin = false; }
+    await PROC.loadMembers(); S.members = PROC.members; S.isAdmin = PROC.isAdmin;
     await PROC.load();
     if (S.cfg.planFileId && !S.files.some(f => f.id === S.cfg.planFileId)) throw new Error("Der gespeicherte Modellplan wurde im Projekt nicht mehr gefunden. Bitte unter «Einstellungen» neu wählen.");
     await loadWorkbook();
@@ -280,17 +237,21 @@ async function renderDetail(msg) {
       Object.entries(PROC.VOTES).map(([k, t]) => '<label><input type="radio" name="vote" value="' + k + '"' + (mine && mine.value === k ? " checked" : "") + '> ' + t + '</label>').join("") +
       '</div><textarea id="dComment" placeholder="Bemerkungen / Befunde (Pflicht bei «mit Bemerkungen» und «nicht i.O.»)">' + esc(mine && mine.content && mine.content.kommentar || "") + '</textarea><div class="btns"><button class="pri" id="dVote">Votum abgeben</button><span class="mut small" id="dMsg"></span></div></div>';
   }
+  const chk = PROC.lastCheck(row.keys, row.fassungen);
+  if (chk) {
+    const c = await PROC.content(chk.event), list = (c && c.nichtBestanden) || [];
+    h += '<h2>IDS-Prüfung</h2><div class="vote"><span><b>' + esc(nameOf(chk.user)) + '</b> <span class="mut small">' + fmtTime(chk.ts) + (c && c.ids ? " · " + esc(c.ids) : "") + '</span></span><span class="pill ' + (chk.fail ? "p-bad" : "p-ok") + '">' + chk.pass + ' bestanden · ' + chk.fail + ' nicht bestanden</span>' +
+      '<span class="c">' + chk.na + ' nicht anwendbar' + (c && c.bauteile ? ' · ' + c.bauteileMitFehlern + ' von ' + c.bauteile + ' Bauteilen mit Fehlern' : '') + (list.length ? '\nNicht bestanden: ' + esc(list.slice(0, 12).map(x => x.anforderung + " (" + x.fehlerhaft + ")").join(", ")) + (list.length > 12 ? " … +" + (list.length - 12) : "") : '') + '</span></div>';
+  }
   const old = PROC.otherVersions(row);
   if (old.length) h += '<h2>Frühere Versionen</h2>' + old.map(vid => { const o = PROC.state(S.cfg, row, vid), last = o.stages[Math.min(o.index, o.stages.length - 1)];
     return '<div class="vote"><span>Fassung ' + esc(String(vid).slice(0, 10)) + '</span><span class="pill ' + (o.status === "rejected" ? "p-bad" : o.status === "released" ? "p-ok" : "p-n") + '">' + (o.status === "rejected" ? "zurückgewiesen in " + esc(last.name) : o.status === "released" ? "freigegeben" : "nicht abgeschlossen (" + esc(last.name) + ")") + '</span></div>'; }).join("");
   $("dlgBody").innerHTML = h;
 }
 async function openDetail(row) { detailRow = row; $("dlgBody").textContent = "Lade…"; if (!$("dlg").open) $("dlg").showModal(); try { await renderDetail(); } catch (e) { $("dlgBody").textContent = "Fehler: " + e.message; } }
-async function afterChange(text) {
-  const n = await PROC.notifyNext(S.cfg, detailRow, nameOf);
+async function afterChange(text, notified) {
   let msg = text;
-  if (n.sent) msg += n.stage === "rej" ? " Die Modellierenden wurden per ToDo über die Rückweisung informiert." : " " + n.sent + " ToDo(s) für die nächste Stufe angelegt.";
-  if (n.errors.length) msg += " Nicht benachrichtigt: " + n.errors.join("; ");
+  if (!notified) { const n = await PROC.notifyNext(S.cfg, detailRow); msg += PROC.notifyText(n); }
   detailRow.proc = PROC.state(S.cfg, detailRow);
   renderPlan(); renderMine(); await renderDetail(msg);
 }
@@ -305,25 +266,9 @@ $("dlg").addEventListener("click", async e => {
       if (!val) { msg.textContent = "Bitte ein Votum wählen."; return; }
       if (val !== "ok" && !com) { msg.textContent = "Bitte eine Bemerkung bzw. den Befund eintragen."; return; }
       t.disabled = true; msg.textContent = "Speichere…";
-      await PROC.load(); // neuesten Stand holen, bevor geschrieben wird
-      const before = PROC.state(S.cfg, row), st = before.stages[before.index];
-      if (before.status !== "running" || !st.persons.includes(myId())) { await renderDetail("Der Stand hat sich in der Zwischenzeit geändert; dein Votum wurde nicht gespeichert."); return; }
-      const content = { kommentar: com, datei: row.datei, stufe: st.name }, prev = st.votes[myId()];
-      let bcfMsg = "";
-      if (val === "nok") {
-        const old = prev && prev.content && prev.content.bcf;
-        if (old) { content.bcf = old; bcfMsg = " Das bestehende BCF-Thema bleibt bestehen."; }
-        else try {
-          msg.textContent = "Erstelle BCF-Thema…";
-          const t = await BCF.createTopic({ title: "Nicht i.O.: " + row.datei + " (" + st.name + ")", description: com + "\n\nModell: " + row.datei + "\nStufe: " + st.name + "\nGeprüft von: " + nameOf(myId()) + "\nErstellt durch die Freigabe-Extension.",
-            assignedTo: emailOf(before.stages[0].persons[0]), dueDate: new Date(Date.now() + 7 * 864e5).toISOString() });
-          content.bcf = { guid: t.guid, titel: t.title };
-          bcfMsg = " Ein BCF-Thema wurde erstellt" + (t._hinweis ? " (" + t._hinweis + ")" : "") + ".";
-        } catch (err) { bcfMsg = " Das BCF-Thema konnte nicht erstellt werden: " + ((err && err.message) || err); }
-      }
-      await PROC.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "vote", value: val }, content);
-      await PROC.closeOwnTodo(st);
-      return afterChange("Dein Votum ist gespeichert." + bcfMsg);
+      const r = await PROC.vote(S.cfg, row, val, com, {});
+      if (!r.saved) { await renderDetail(r.message); return; }
+      return afterChange(r.message, r.notified);
     }
     if (t.dataset.early) {
       t.disabled = true;

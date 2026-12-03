@@ -12,6 +12,17 @@ const PROC = {
   ],
   VOTES: { ok: "i.O.", okb: "i.O. mit Bemerkungen", nok: "nicht i.O." },
 
+  /* ---- Projektmitglieder ---- */
+  members: [], isAdmin: false,
+  async loadMembers() {
+    try { this.members = await TC.rest("projects/" + TC.project.id + "/users", { headers: { Range: "items=0-499" } }) || []; } catch (e) { this.members = []; }
+    TC.user = TC.user || {};
+    try { const me = await TC.rest("projects/" + TC.project.id + "/users/me"); this.isAdmin = !!me && me.role === "ADMIN"; if (me && me.id) TC.user.id = me.id; } catch (e) { this.isAdmin = false; }
+  },
+  nameOf(id) { const m = this.members.find(x => x.id === id); return m ? ([m.firstName, m.lastName].filter(Boolean).join(" ") || m.email || id) : "Unbekannt (" + id + ")"; },
+  shortName(id) { const m = this.members.find(x => x.id === id); return m && m.lastName ? ((m.firstName ? m.firstName[0] + ". " : "") + m.lastName) : this.nameOf(id); },
+  emailOf(id) { return (this.members.find(x => x.id === id) || {}).email || ""; },
+
   stamp(d) { return (d || new Date()).toISOString().replace(/[-:.]/g, ""); },
   parseName(item) {
     const p = String(item.name).split(".");
@@ -99,7 +110,7 @@ const PROC = {
   /* Frühere Versionen mit Ereignissen */
   otherVersions(row) {
     if (!row.file) return [];
-    return [...new Set(this.eventsOf(row).filter(e => !row.fassungen.includes(e.versionId)).map(e => e.versionId))];
+    return [...new Set(this.eventsOf(row).filter(e => (e.type === "vote" || e.type === "close") && !row.fassungen.includes(e.versionId)).map(e => e.versionId))];
   },
 
   /* ---- Benachrichtigung über Trimble-ToDos ---- */
@@ -108,7 +119,8 @@ const PROC = {
     return TC.rest("todos", { method: "POST", body: { projectId: TC.project.id, title, description, priority: "NORMAL", dueDate: this.dueDate(days), assignees: [{ id: userId, type: "USER" }] } });
   },
   /* Nach einer Stimmabgabe oder einem Abschluss: nächste Stufe bzw. Rückweisung melden (einmal je Version) */
-  async notifyNext(cfg, row, nameOf) {
+  async notifyNext(cfg, row) {
+    const nameOf = id => this.nameOf(id);
     const st = this.state(cfg, row), fileId = row.key, versionId = row.fassung, errors = [], todos = {};
     let stage = null, targets = [], title = "", text = "", days = 7;
     if (st.status === "running" && st.index > 0 && !st.stages[st.index].notify) {
@@ -127,9 +139,56 @@ const PROC = {
     await this.write({ fileId, versionId, stage, type: "notify" }, { todos, datei: row.datei });
     return { sent: Object.keys(todos).length, errors, stage };
   },
+  notifyText(n) {
+    let t = "";
+    if (n.sent) t += n.stage === "rej" ? " Die Modellierenden wurden per ToDo über die Rückweisung informiert." : " " + n.sent + " ToDo(s) für die nächste Stufe angelegt.";
+    if (n.errors && n.errors.length) t += " Nicht benachrichtigt: " + n.errors.join("; ");
+    return t;
+  },
+
+  /* Stimmabgabe: Votum speichern, bei «nicht i.O.» ein BCF-Thema anlegen, eigenes ToDo schliessen, nächste Stufe benachrichtigen.
+     opt.viewpoint: optionale Funktion, die nach dem Anlegen des Themas eine Ansicht (Kamera, Bauteile) anhängt. */
+  async vote(cfg, row, val, comment, opt) {
+    opt = opt || {};
+    await this.load(); // neuesten Stand holen, bevor geschrieben wird
+    const before = this.state(cfg, row), st = before.stages[before.index], me = TC.user.id;
+    if (before.status !== "running" || !st.persons.includes(me)) return { saved: false, message: "Der Stand hat sich in der Zwischenzeit geändert; dein Votum wurde nicht gespeichert." };
+    const content = { kommentar: comment, datei: row.datei, stufe: st.name }, prev = st.votes[me];
+    if (opt.extra) Object.assign(content, opt.extra);
+    let msg = "Dein Votum ist gespeichert.";
+    if (val === "nok") {
+      const old = prev && (await this.content(prev)).bcf;
+      if (old) { content.bcf = old; msg += " Das bestehende BCF-Thema bleibt bestehen."; }
+      else try {
+        const t = await BCF.createTopic({ title: "Nicht i.O.: " + row.datei + " (" + st.name + ")",
+          description: comment + "\n\nModell: " + row.datei + "\nStufe: " + st.name + "\nGeprüft von: " + this.nameOf(me) + "\nErstellt durch die Freigabe-Extension.",
+          assignedTo: this.emailOf(before.stages[0].persons[0]), dueDate: new Date(Date.now() + 7 * 864e5).toISOString() });
+        content.bcf = { guid: t.guid, titel: t.title };
+        msg += " Ein BCF-Thema wurde erstellt" + (t._hinweis ? " (" + t._hinweis + ")" : "");
+        if (opt.viewpoint) { try { await opt.viewpoint(t.guid); msg += " (mit Ansicht aus dem Viewer)"; } catch (e) { msg += " (ohne Ansicht: " + e.message.slice(0, 80) + ")"; } }
+        msg += ".";
+      } catch (err) { msg += " Das BCF-Thema konnte nicht erstellt werden: " + ((err && err.message) || err); }
+    }
+    await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "vote", value: val }, content);
+    await this.closeOwnTodo(st);
+    const n = await this.notifyNext(cfg, row);
+    return { saved: true, message: msg + this.notifyText(n), notified: true };
+  },
+
   /* Eigenes ToDo nach der Stimmabgabe abschliessen (wenn eines angelegt wurde) */
   async closeOwnTodo(stageState) {
     if (!stageState.notify) return;
     try { const c = await this.content(stageState.notify), id = c.todos && c.todos[TC.user.id]; if (id) await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); } catch (e) { console.warn("ToDo nicht geschlossen", e); }
+  },
+
+  /* ---- Prüfergebnisse (IDS) im Protokoll ---- */
+  async saveCheck(key, fassung, summary, content) {
+    return this.write({ fileId: key, versionId: fassung, stage: "ids", type: "ids", value: "p" + summary.pass + "f" + summary.fail + "n" + summary.na }, content);
+  },
+  /* Letztes gespeichertes Prüfergebnis einer Fassung: { ts, user, pass, fail, na, event } */
+  lastCheck(keys, fassungen) {
+    const evs = this.events.filter(e => e.type === "ids" && keys.includes(e.fileId) && fassungen.includes(e.versionId));
+    const e = evs[evs.length - 1], m = e && /^p(\d+)f(\d+)n(\d+)$/.exec(e.value);
+    return m ? { ts: e.ts, user: e.user, pass: +m[1], fail: +m[2], na: +m[3], event: e } : null;
   }
 };

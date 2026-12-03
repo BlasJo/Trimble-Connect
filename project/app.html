@@ -26,6 +26,10 @@
   <label class="f">Modellplan (Excel-Datei im Projekt)<select id="sFile"></select></label>
   <label class="f">Tabellenblatt<select id="sSheet"></select></label>
   <label class="f">Massgebender Termin (Spalte im Modellplan)<select id="sDue"></select></label>
+  <h2>Prüfdateien (Vorgabe für das Panel «Prüfung» im 3D-Viewer)</h2>
+  <p class="mut small">Die Dateien müssen im Projekt abgelegt sein, z. B. im Ordner «00_Freigabe». Im Viewer kann jederzeit eine andere Datei gewählt werden.</p>
+  <label class="f">IDS-Datei (.ids)<select id="sIds"></select></label>
+  <label class="f">SmartView-Datei (.bcsv)<select id="sSv"></select></label>
   <h2>Prüfstufen</h2>
   <p class="mut small">Die Stufen werden der Reihe nach durchlaufen. Eine Stufe ist abgeschlossen, wenn alle zugewiesenen Personen abgestimmt haben. Die Personen ergeben sich aus den Kürzeln im Modellplan (Spalte Z oder ING), aus den festen Personen der Stufe und aus den Zuweisungen je Objekt.</p>
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tStages"></table></div>
@@ -37,12 +41,12 @@
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tObjekt"></table></div>
   <div class="btns"><button id="bSave" class="pri">Speichern</button><span class="mut small" id="saveMsg"></span></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_Freigabe/config.json». Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 11 · 03.12.2026</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 12 · 03.12.2026</span></p>
 </section>
 </main>
 <dialog id="dlg"><div id="dlgBody"></div></dialog>
 <dialog id="pick"><form method="dialog"><h2 id="pickTitle" style="margin-top:0"></h2><div id="pickList" class="box" style="max-height:50vh"></div><div class="btns"><button value="ok" class="pri">Übernehmen</button><button value="cancel">Abbrechen</button></div></form></dialog>
 <script src="../vendor/trimbleconnect.workspace.api.js"></script>
 <script src="../vendor/xlsx.full.min.js"></script>
-<script>document.write('<script src="../shared/tc.js?v=' + V + '"><\/script><script src="../shared/bcf.js?v=' + V + '"><\/script><script src="process.js?v=' + V + '"><\/script><script src="app.js?v=' + V + '"><\/script>');</script>
+<script>document.write('<script src="../shared/tc.js?v=' + V + '"><\/script><script src="../shared/bcf.js?v=' + V + '"><\/script><script src="../shared/plan.js?v=' + V + '"><\/script><script src="process.js?v=' + V + '"><\/script><script src="app.js?v=' + V + '"><\/script>');</script>
 </body></html>

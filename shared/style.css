@@ -51,3 +51,19 @@ dialog::backdrop{background:rgba(20,30,40,.45)}
 button.sm{padding:3px 9px;font-size:12.5px}
 .chk{display:flex;gap:8px;align-items:center;padding:4px 0}
 input.txt{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:5px;width:100%}
+/* Prüf-Panel im 3D-Viewer (schmal) */
+.panel{padding:10px 12px;max-width:none}
+.panel h1{font-size:16px}.panel h2{font-size:14px;margin:14px 0 4px}
+.panel select,.panel input[type=search]{width:100%}
+.panel input[type=search]{font:inherit;padding:6px 9px;border:1px solid var(--line);border-radius:5px}
+.panel label.f{margin:6px 0;max-width:none}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--acc);width:0}
+.lst{border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:8px 0}
+.it{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 8px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line);cursor:pointer;background:#fff;width:100%;border-left:0;border-right:0;border-top:0;border-radius:0;text-align:left;color:var(--ink)}
+.it:last-child{border-bottom:0}.it:hover{background:var(--pan)}.it.on{background:#e6eef6}
+.it .n{overflow-wrap:anywhere}.it .c{color:var(--mut);font-size:12.5px;white-space:nowrap}
+.it .sub{grid-column:2/-1;color:var(--mut);font-size:12.5px;overflow-wrap:anywhere}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid rgba(0,0,0,.25);display:inline-block}
+.det2{padding:8px 10px;background:var(--pan);border-bottom:1px solid var(--line);font-size:12.5px}
+.det2 ul{margin:4px 0;padding-left:18px}.det2 a{color:var(--acc)}
+.kpis.s .kpi{padding:4px 9px}.kpis.s .kpi b{font-size:15px}

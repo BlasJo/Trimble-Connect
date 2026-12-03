@@ -57,5 +57,28 @@ const BCF = {
       t._hinweis = "ohne Zuweisung/Frist angelegt (" + e.message.slice(0, 120) + ")";
       return t;
     }
+  },
+
+  /* Ansicht (Kamera, ausgewählte Bauteile, Bild) an ein Thema hängen. Es wird schrittweise mit weniger Inhalt versucht. */
+  async addViewpoint(topicGuid, { camera, guids, snapshot }) {
+    const base = await this.getBase(), url = base + "/projects/" + encodeURIComponent(TC.project.id) + "/topics/" + encodeURIComponent(topicGuid) + "/viewpoints";
+    const full = {}, v = o => (o && isFinite(o.x) && isFinite(o.y) && isFinite(o.z) ? { x: o.x, y: o.y, z: o.z } : null);
+    if (camera) {
+      const pos = v(camera.position), look = v(camera.lookAt), up = v(camera.upDirection) || { x: 0, y: 0, z: 1 };
+      if (pos && look) {
+        const d = { x: look.x - pos.x, y: look.y - pos.y, z: look.z - pos.z }, len = Math.hypot(d.x, d.y, d.z) || 1;
+        full.perspective_camera = { camera_view_point: pos, camera_direction: { x: d.x / len, y: d.y / len, z: d.z / len }, camera_up_vector: up, field_of_view: camera.fieldOfView || 60, aspect_ratio: 1.5 };
+      }
+    }
+    if (guids && guids.length) full.components = { selection: guids.slice(0, 500).map(g => ({ ifc_guid: g })), visibility: { default_visibility: true, exceptions: [] } };
+    const m = /^data:image\/(png|jpe?g);base64,(.+)$/.exec(snapshot || "");
+    if (m) full.snapshot = { snapshot_type: m[1] === "png" ? "png" : "jpg", snapshot_data: m[2] };
+    const tries = [full];
+    if (full.perspective_camera) { const t = Object.assign({}, full); delete t.perspective_camera; tries.push(t); }
+    if (full.snapshot) tries.push({ snapshot: full.snapshot });
+    if (full.components) tries.push({ components: full.components });
+    let err = null;
+    for (const body of tries) { if (!Object.keys(body).length) continue; try { return await this.call(url, { method: "POST", body }); } catch (e) { err = e; } }
+    throw err || new Error("Keine Angaben für eine Ansicht vorhanden.");
   }
 };
