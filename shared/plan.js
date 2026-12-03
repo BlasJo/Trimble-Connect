@@ -19,11 +19,15 @@ const PLAN = {
     const data = rows.slice(hi + 1).filter(r => r && typeof r[c.datei] === "string" && r[c.datei].trim().length > 5 && r[c.objekt]);
     const dateCols = head.map((h, i) => ({ i, title: String(rows[hi][i] ?? "").replace(/\s+/g, " ").trim() }))
       .filter(x => x.title && data.some(r => r[x.i] instanceof Date));
+    /* Alle Spalten mit Text: daraus lassen sich in den Einstellungen die Prüfenden je Stufe ableiten */
+    const cols = head.map((h, i) => ({ i, title: String(rows[hi][i] ?? "").split("\n")[0].replace(/\s+/g, " ").trim() }))
+      .filter(x => x.title && x.i !== c.datei && data.some(r => typeof r[x.i] === "string" && r[x.i].trim()));
     return {
-      dateCols,
+      dateCols, cols: cols.map(x => x.title),
       items: data.map((r, n) => ({
         n, objekt: String(r[c.objekt] ?? ""), fach: String(r[c.fach] ?? ""), modell: String(r[c.modell] ?? ""), bauteil: String(r[c.bauteil] ?? ""),
         datei: r[c.datei].trim(), buero: String(r[c.buero] ?? ""), z: String(r[c.z] ?? ""), ing: String(r[c.ing] ?? ""),
+        raw: Object.fromEntries(cols.map(x => [x.title, typeof r[x.i] === "string" || typeof r[x.i] === "number" ? String(r[x.i]) : ""])),
         dates: Object.fromEntries(dateCols.map(d => [d.title, r[d.i] instanceof Date ? r[d.i].getTime() : null]))
       }))
     };

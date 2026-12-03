@@ -160,7 +160,7 @@ function renderRights() {
   const dis = S.can.einstellungen ? "" : " disabled";
   $("tRights").innerHTML = '<tr><th>Berechtigung</th><th>Wer</th><th>Auswahl</th></tr>' + Object.entries(PROC.RIGHTS).map(([key, def]) => {
     const r = PROC.rightOf(S.cfg, key), names = r.gruppen.map(g => "Gruppe " + ((PROC.groups.find(x => x.id === g) || {}).name || "?")).concat(r.personen.map(nameOf));
-    return '<tr><td>' + esc(def[0]) + '</td><td><select data-right="' + key + '"' + dis + '>' + [["alle", "Alle Projektmitglieder"], ["admin", "Nur Projekt-Administratoren"], ["auswahl", "Administratoren und Auswahl"]].map(o => '<option value="' + o[0] + '"' + (r.modus === o[0] ? " selected" : "") + '>' + o[1] + '</option>').join("") +
+    return '<tr><td>' + esc(def[0]) + '</td><td><select data-right="' + key + '"' + dis + '>' + [["alle", "Alle Projektmitglieder"], ["admin", "Nur Projekt-Administratoren"], ["auswahl", key === "superadmin" ? "Nur Auswahl" : "Administratoren und Auswahl"]].map(o => '<option value="' + o[0] + '"' + (r.modus === o[0] ? " selected" : "") + '>' + o[1] + '</option>').join("") +
       '</select></td><td>' + (r.modus === "auswahl" ? esc(names.join(", ") || "– niemand gewählt –") + ' <button class="sm" data-rpick="' + key + '"' + dis + '>ändern</button>' : '<span class="mut">–</span>') + '</td></tr>';
   }).join("");
 }
@@ -173,7 +173,7 @@ $("tRights").addEventListener("click", async e => {
   if (sel) setRight(k, { gruppen: sel.filter(x => x.startsWith("g:")).map(x => x.slice(2)), personen: sel.filter(x => x.startsWith("p:")).map(x => x.slice(2)) });
 });
 function allKuerzel() {
-  const set = new Set(); if (S.plan) for (const it of S.plan.items) for (const k of PROC.kuerzel(it.z).concat(PROC.kuerzel(it.ing))) set.add(k);
+  const set = new Set(); if (S.plan) for (const it of S.plan.items) for (const st of PROC.stages(S.cfg)) for (const k of PROC.kuerzel(PROC.stageText(it, st))) set.add(k);
   return [...set].sort((a, b) => a.localeCompare(b, "de"));
 }
 /* Kürzelliste (PDF) lesen: Zeilen der Form «Name Vorname  1234  Kürzel», auch mehrere Spalten nebeneinander */
@@ -213,23 +213,32 @@ async function applyKuerzelPdf(file) {
     msg.textContent = list.length + " Einträge gelesen · " + ok + " Kürzel zugeordnet" + (noMember.length ? " · nicht im Projekt: " + noMember.join(", ") : "") + (noList.length ? " · nicht in der Liste: " + noList.join(", ") : "") + ". Bitte unten «Speichern» klicken.";
   } catch (e) { msg.textContent = "Fehler: " + e.message; }
 }
+/* Auswahl «Personen aus Modellplan»: jede Textspalte des Modellplans oder keine (manuell) */
+function colOpts(cur) {
+  const val = t => (t.toLowerCase() === "z" ? "Z" : t.toLowerCase() === "ing" ? "ING" : "col:" + t);
+  const o = [["", "keine Spalte (manuell zuweisen)"]].concat(S.plan && S.plan.cols ? S.plan.cols.map(t => [val(t), "Spalte «" + t + "»"]) : [["Z", "Spalte «Z»"], ["ING", "Spalte «ING»"]]);
+  if (cur && !o.some(x => x[0] === cur)) o.push([cur, "Spalte «" + cur.replace(/^col:/, "") + "» (fehlt im Modellplan)"]);
+  return o;
+}
 function renderProcSettings() {
   $("bKList").disabled = !S.can.einstellungen || !S.plan; $("bKList").onclick = () => $("kListFile").click();
   $("kListFile").onchange = () => { const f = $("kListFile").files[0]; $("kListFile").value = ""; if (f) applyKuerzelPdf(f); };
   if (!S.cfg.stufen || !S.cfg.stufen.length) S.cfg.stufen = JSON.parse(JSON.stringify(PROC.DEFAULT_STAGES));
-  S.cfg.kuerzel = S.cfg.kuerzel || {}; S.cfg.objekt = S.cfg.objekt || {}; S.cfg.modell = S.cfg.modell || {};
+  S.cfg.kuerzel = S.cfg.kuerzel || {}; S.cfg.objekt = S.cfg.objekt || {}; S.cfg.fach = S.cfg.fach || {}; S.cfg.modell = S.cfg.modell || {};
   const dis = S.can.einstellungen ? "" : " disabled";
   $("tStages").innerHTML = '<tr><th>Nr.</th><th>Bezeichnung</th><th>Personen aus Modellplan</th><th>Feste Personen</th><th>Frist (Tage)</th><th></th></tr>' + S.cfg.stufen.map((st, i) =>
     '<tr><td>' + (i + 1) + '</td><td><input class="txt" data-i="' + i + '" data-f="name" value="' + esc(st.name) + '"' + dis + '></td><td><select data-i="' + i + '" data-f="rolle"' + dis + '>' +
-    [["", "keine"], ["Z", "Spalte Z (Modellierende)"], ["ING", "Spalte ING"]].map(o => '<option value="' + o[0] + '"' + (st.rolle === o[0] ? " selected" : "") + '>' + o[1] + '</option>').join("") +
+    colOpts(st.rolle).map(o => '<option value="' + o[0] + '"' + (st.rolle === o[0] ? " selected" : "") + '>' + o[1] + '</option>').join("") +
     '</select></td><td>' + esc(personNames(st.personen)) + ' <button class="sm" data-pick="stage" data-i="' + i + '"' + dis + '>ändern</button></td><td><input class="txt" style="width:70px" type="number" min="1" data-i="' + i + '" data-f="frist" value="' + esc(st.frist || 7) + '"' + dis + '></td><td>' +
     (S.cfg.stufen.length > 1 ? '<button class="sm" data-del="' + i + '"' + dis + '>entfernen</button>' : "") + '</td></tr>').join("");
   const ks = allKuerzel();
   $("tKuerzel").innerHTML = '<tr><th>Kürzel</th><th>Projektmitglied</th></tr>' + (ks.map(k => '<tr><td>' + esc(k) + (S.cfg.kuerzelName && S.cfg.kuerzelName[k] ? ' <span class="mut small">· laut Liste: ' + esc(S.cfg.kuerzelName[k]) + '</span>' : '') + '</td><td><select data-k="' + esc(k) + '"' + dis + '><option value="">– nicht zugeordnet –</option>' +
     S.members.map(m => '<option value="' + esc(m.id) + '"' + (S.cfg.kuerzel[k] === m.id ? " selected" : "") + '>' + esc(nameOf(m.id)) + '</option>').join("") + '</select></td></tr>').join("") || '<tr><td colspan="2" class="mut">Zuerst einen Modellplan wählen.</td></tr>');
   const objs = S.plan ? [...new Set(S.plan.items.map(i => i.objekt))] : [];
-  $("tObjekt").innerHTML = '<tr><th>Objekt</th>' + S.cfg.stufen.map(st => '<th>' + esc(st.name) + '</th>').join("") + '</tr>' + (objs.map(o => '<tr><td>' + esc(o) + '</td>' + S.cfg.stufen.map(st =>
-    '<td>' + esc(personNames((S.cfg.objekt[o] || {})[st.key])) + ' <button class="sm" data-pick="obj" data-o="' + esc(o) + '" data-s="' + esc(st.key) + '"' + dis + '>ändern</button></td>').join("") + '</tr>').join("") || '<tr><td class="mut">Zuerst einen Modellplan wählen.</td></tr>');
+  const cell = (o, f, st) => { const cur = f ? (S.cfg.fach[o + "|" + f] || {})[st.key] : (S.cfg.objekt[o] || {})[st.key]; return '<td>' + esc(personNames(cur)) + ' <button class="sm" data-pick="obj" data-o="' + esc(o) + '" data-fa="' + esc(f) + '" data-s="' + esc(st.key) + '"' + dis + '>ändern</button></td>'; };
+  $("tObjekt").innerHTML = '<tr><th>Objekt / Fachbereich</th>' + S.cfg.stufen.map(st => '<th>' + esc(st.name) + '</th>').join("") + '</tr>' + (objs.map(o =>
+    '<tr class="grp"><td>' + esc(o) + ' <span class="mut small">· alle Fachbereiche</span></td>' + S.cfg.stufen.map(st => cell(o, "", st)).join("") + '</tr>' +
+    [...new Set(S.plan.items.filter(i => i.objekt === o && i.fach).map(i => i.fach))].map(f => '<tr><td style="padding-left:22px">' + esc(f) + '</td>' + S.cfg.stufen.map(st => cell(o, f, st)).join("") + '</tr>').join("")).join("") || '<tr><td class="mut">Zuerst einen Modellplan wählen.</td></tr>');
   $("bSave").disabled = !S.can.einstellungen; $("bAddStage").disabled = !S.can.einstellungen; ["sFile", "sSheet", "sDue"].forEach(id => $(id).disabled = !S.can.einstellungen);
   if (!S.can.einstellungen) $("saveMsg").textContent = "Du hast keine Berechtigung, die Einstellungen zu ändern.";
   renderRights();
@@ -242,7 +251,7 @@ $("tab-set").addEventListener("change", e => {
 $("tab-set").addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.pick === "stage") { const st = S.cfg.stufen[+t.dataset.i], sel = await pickPersons("Feste Personen: " + st.name, st.personen); if (sel) { st.personen = sel; renderProcSettings(); } }
-  if (t.dataset.pick === "obj") { const o = t.dataset.o, k = t.dataset.s, sel = await pickPersons("Zusätzliche Prüfende: " + o, (S.cfg.objekt[o] || {})[k]); if (sel) { (S.cfg.objekt[o] = S.cfg.objekt[o] || {})[k] = sel; renderProcSettings(); } }
+  if (t.dataset.pick === "obj") { const o = t.dataset.o, f = t.dataset.fa, k = t.dataset.s, map = f ? S.cfg.fach : S.cfg.objekt, id = f ? o + "|" + f : o, sel = await pickPersons("Prüfende: " + o + (f ? " · " + f : ""), (map[id] || {})[k]); if (sel) { (map[id] = map[id] || {})[k] = sel; renderProcSettings(); } }
   if (t.dataset.del !== undefined) { S.cfg.stufen.splice(+t.dataset.del, 1); renderProcSettings(); }
 });
 $("bAddStage").onclick = () => {
@@ -251,7 +260,7 @@ $("bAddStage").onclick = () => {
 };
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, fach: S.cfg.fach || {}, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -420,9 +429,11 @@ async function renderDetail(msg) {
   p.stages.forEach((st, i) => {
     if (i > p.index && p.status !== "released") return;
     h += '<h2>' + (i + 1) + ' ' + esc(st.name) + (st.closedEarly ? ' <span class="pill p-wait">vorzeitig abgeschlossen</span>' : '') + '</h2>';
-    h += st.persons.map(u => { const v = st.votes[u], c = v && v.content && v.content.kommentar; return '<div class="vote"><span><b>' + esc(nameOf(u)) + '</b>' + (v ? ' <span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + '</span>' + votePill(v) + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.bcf ? '<span class="c">BCF-Thema: ' + esc(v.content.bcf.titel || v.content.bcf.guid || "erstellt") + '</span>' : '') + '</div>'; }).join("") || '<p class="mut small">Niemand zugewiesen.</p>';
+    h += st.persons.map(u => { const v = st.votes[u], c = v && v.content && v.content.kommentar; return '<div class="vote"><span><b>' + esc(nameOf(u)) + '</b>' + (v ? ' <span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + '</span><span>' + votePill(v) + (v && S.can.superadmin ? ' <button class="sm" data-undo="' + esc(st.key) + '" data-u="' + esc(u) + '" title="Diese Prüfung rückgängig machen">↶</button>' : '') + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.bcf ? '<span class="c">BCF-Thema: ' + esc(v.content.bcf.titel || v.content.bcf.guid || "erstellt") + '</span>' : '') + '</div>'; }).join("") || '<p class="mut small">Niemand zugewiesen.</p>';
     if (S.can.verwalten && !st.complete) h += '<div class="btns"><button class="sm" data-assign="' + esc(st.key) + '">Prüfende für dieses Modell ändern</button>' + (i === p.index && Object.keys(st.votes).length && Object.keys(st.votes).length < st.persons.length ? '<button class="sm" data-early="' + esc(st.key) + '">Stufe ohne fehlende Prüfungen abschliessen</button>' : '') + '</div>';
+    if (S.can.superadmin && (st.complete || Object.keys(st.votes).length)) h += '<div class="btns"><button class="sm" data-undo="' + esc(st.key) + '">Stufe «' + esc(st.name) + '» zurücksetzen</button></div>';
   });
+  if (S.can.superadmin && (p.status === "running" || p.status === "unassigned")) h += '<div class="form"><b>Super Admin</b><div class="btns"><button class="sm" data-skip="one">Stufe «' + esc(cur.name) + '» überspringen</button><button class="sm" data-skip="all">Modell direkt freigeben (alle Stufen überspringen)</button></div></div>';
   if (p.status === "running" && cur.persons.includes(me)) {
     const mine = cur.votes[me];
     h += '<div class="form"><b>Meine Prüfung · ' + esc(cur.name) + '</b>' + (mine ? ' <span class="mut small">(bereits gemeldet, änderbar bis alle geprüft haben)</span>' : '') + '<div style="margin-top:6px">' +
@@ -462,6 +473,23 @@ $("dlg").addEventListener("click", async e => {
       if (r.cancelled) { t.disabled = false; msg.textContent = r.message; return; }
       if (!r.saved) { await renderDetail(r.message); return; }
       return afterChange(r.message, r.notified);
+    }
+    if (t.dataset.skip) {
+      const p = row.proc, all = t.dataset.skip === "all", todo = p.stages.slice(p.index, all ? undefined : p.index + 1);
+      if (!await confirmDlg(all ? "Modell direkt freigeben?" : "Stufe überspringen?", esc((all ? "Alle offenen Stufen (" + todo.map(x => x.name).join(", ") + ") werden ohne Prüfung abgeschlossen." : "Die Stufe «" + todo[0].name + "» wird ohne Prüfung abgeschlossen.") + " Das wird im Protokoll mit deinem Namen festgehalten."))) return;
+      t.disabled = true;
+      for (const st of todo) await PROC.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "close" }, { datei: row.datei, grund: "Übersprungen durch Super Admin" });
+      row.proc = PROC.state(S.cfg, row); await PROC.syncTags(S.cfg, [row]);
+      return afterChange(all ? "Das Modell wurde direkt freigegeben." : "Die Stufe wurde übersprungen.");
+    }
+    if (t.dataset.undo) {
+      const p = row.proc, i = p.stages.findIndex(x => x.key === t.dataset.undo), u = t.dataset.u, later = p.stages.slice(i + 1).filter(x => x.complete || Object.keys(x.votes).length);
+      if (!await confirmDlg(u ? "Prüfung rückgängig machen?" : "Stufe zurücksetzen?", esc((u ? "Die Prüfung von " + nameOf(u) + " in «" + p.stages[i].name + "» wird aufgehoben." : "Alle Prüfungen der Stufe «" + p.stages[i].name + "» werden aufgehoben.") + (later.length ? " Auch die späteren Stufen (" + later.map(x => x.name).join(", ") + ") werden zurückgesetzt." : "") + " Bereits erstellte BCF-Themen und Aufgaben bleiben bestehen."))) return;
+      t.disabled = true;
+      await PROC.write({ fileId: row.key, versionId: row.fassung, stage: p.stages[i].key, type: "undo", value: u || "" }, { datei: row.datei });
+      for (const st of later) await PROC.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "undo" }, { datei: row.datei });
+      row.proc = PROC.state(S.cfg, row); await PROC.syncTags(S.cfg, [row]);
+      return afterChange(u ? "Die Prüfung wurde rückgängig gemacht." : "Die Stufe wurde zurückgesetzt.", true);
     }
     if (t.dataset.early) {
       t.disabled = true;

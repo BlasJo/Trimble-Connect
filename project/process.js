@@ -20,8 +20,9 @@ const PROC = {
     try { const me = await TC.rest("projects/" + TC.project.id + "/users/me"); this.isAdmin = !!me && me.role === "ADMIN"; if (me && me.id) TC.user.id = me.id; } catch (e) { this.isAdmin = false; }
   },
   /* ---- Berechtigungen: Projekt-Admins dürfen immer alles; sonst gemäss Einstellung (alle / nur Admins / gewählte Gruppen und Personen) ---- */
-  RIGHTS: { nutzen: ["Extension benutzen (Übersicht sehen, prüfen)", "alle"], verwalten: ["Prüfende zuweisen, Stufen vorzeitig abschliessen, IDS-Fehler zulassen", "admin"], kopieren: ["Freigegebene Modelle in den Zielordner kopieren", "admin"], loeschen: ["Doppelablagen löschen", "admin"], einstellungen: ["Einstellungen ändern", "admin"] },
-  groups: [], can: { nutzen: true, verwalten: false, kopieren: false, loeschen: false, einstellungen: false }, _groupUsers: {},
+  RIGHTS: { nutzen: ["Extension benutzen (Übersicht sehen, prüfen)", "alle"], verwalten: ["Prüfende zuweisen, Stufen vorzeitig abschliessen, IDS-Fehler zulassen", "admin"], kopieren: ["Freigegebene Modelle in den Zielordner kopieren", "admin"], loeschen: ["Doppelablagen löschen", "admin"], einstellungen: ["Einstellungen ändern", "admin"],
+    superadmin: ["Super Admin: Stufen überspringen, Modell direkt freigeben, Prüfungen und Stufen rückgängig machen", "auswahl"] },
+  groups: [], can: { nutzen: true, verwalten: false, kopieren: false, loeschen: false, einstellungen: false, superadmin: false }, _groupUsers: {},
   rightOf(cfg, key) { const r = (cfg.rechte || {})[key] || {}; return { modus: r.modus || this.RIGHTS[key][1], gruppen: r.gruppen || [], personen: r.personen || [] }; },
   async loadGroups() { try { this.groups = await TC.rest("groups?projectId=" + encodeURIComponent(TC.project.id)) || []; } catch (e) { this.groups = []; } return this.groups; },
   async groupUsers(id) {
@@ -31,7 +32,7 @@ const PROC = {
   async loadRights(cfg) {
     const me = TC.user.id;
     for (const key of Object.keys(this.RIGHTS)) {
-      const r = this.rightOf(cfg, key); let ok = this.isAdmin || r.modus === "alle";
+      const r = this.rightOf(cfg, key); let ok = r.modus === "alle" || (this.isAdmin && (key !== "superadmin" || r.modus === "admin")); // Super Admin gilt nur für ausdrücklich Gewählte
       if (!ok && r.modus === "auswahl") { ok = r.personen.includes(me); for (const g of r.gruppen) if (!ok) ok = (await this.groupUsers(g)).includes(me); }
       this.can[key] = ok;
     }
@@ -79,13 +80,19 @@ const PROC = {
   kuerzel(text) { return String(text || "").split(/[\/,;]+/).map(s => s.replace(/[()]/g, "").trim()).filter(s => /[A-Za-zÀ-ÿ]/.test(s)); },
   stages(cfg) { return cfg.stufen && cfg.stufen.length ? cfg.stufen : this.DEFAULT_STAGES; },
 
+  /* Text der Modellplan-Spalte, aus der eine Stufe ihre Prüfenden nimmt ("" = keine Spalte, nur manuelle Zuweisung) */
+  stageText(row, stage) {
+    const r = stage.rolle || "";
+    if (r === "Z") return row.z; if (r === "ING") return row.ing;
+    return r.startsWith("col:") ? ((row.raw || {})[r.slice(4)] || "") : "";
+  },
   /* Zugewiesene Personen einer Stufe für ein Modell */
   persons(cfg, row, stage) {
     const over = ((cfg.modell || {})[row.datei.toLowerCase()] || {})[stage.key];
     if (over && over.length) return [...new Set(over)];
     const out = [];
-    if (stage.rolle === "Z" || stage.rolle === "ING") for (const k of this.kuerzel(stage.rolle === "Z" ? row.z : row.ing)) { const id = (cfg.kuerzel || {})[k]; if (id) out.push(id); }
-    out.push(...(stage.personen || []), ...((((cfg.objekt || {})[row.objekt]) || {})[stage.key] || []));
+    for (const k of this.kuerzel(this.stageText(row, stage))) { const id = (cfg.kuerzel || {})[k]; if (id) out.push(id); }
+    out.push(...(stage.personen || []), ...((((cfg.objekt || {})[row.objekt]) || {})[stage.key] || []), ...((((cfg.fach || {})[row.objekt + "|" + row.fach]) || {})[stage.key] || []));
     return [...new Set(out)];
   },
 
@@ -131,15 +138,18 @@ const PROC = {
     res.status = "released"; res.index = stages.length;
     for (let i = 0; i < stages.length; i++) {
       const st = stages[i], persons = this.persons(cfg, row, st);
-      const votes = evs.filter(e => e.stage === st.key && e.type === "vote" && persons.includes(e.user));
-      const close = evs.find(e => e.stage === st.key && e.type === "close");
+      /* «undo»: Super Admin hat die Stufe (Wert x) oder die Prüfung einer Person (Wert = Benutzer) zurückgesetzt – Älteres zählt nicht mehr */
+      const undo = evs.filter(e => e.stage === st.key && e.type === "undo"), cut = Math.max(0, ...undo.filter(u => u.value === "x").map(u => u.ts));
+      const cutOf = u => Math.max(cut, ...undo.filter(x => x.value === u).map(x => x.ts));
+      const votes = evs.filter(e => e.stage === st.key && e.type === "vote" && persons.includes(e.user) && e.ts > cutOf(e.user));
+      const close = evs.find(e => e.stage === st.key && e.type === "close" && e.ts > cut);
       const first = persons.map(p => (votes.find(v => v.user === p) || {}).ts);
       let doneTs = persons.length && first.every(t => t !== undefined) ? Math.max(...first) : null;
       if (close && (doneTs === null || close.ts < doneTs)) doneTs = close.ts;
       const counted = {};
       for (const v of votes) if (doneTs === null || v.ts <= doneTs) counted[v.user] = v;
       const complete = doneTs !== null, result = Object.values(counted).some(v => v.value === "nok") ? "nok" : "ok";
-      res.stages.push({ key: st.key, name: st.name, frist: st.frist, persons, votes: counted, complete, result: complete ? result : null, doneTs, closedEarly: !!(close && close.ts === doneTs), notify: evs.find(e => e.stage === st.key && e.type === "notify") });
+      res.stages.push({ key: st.key, name: st.name, frist: st.frist, persons, votes: counted, complete, result: complete ? result : null, doneTs, closedEarly: !!(close && close.ts === doneTs), notify: evs.find(e => e.stage === st.key && e.type === "notify" && e.ts > cut) });
       if (!complete) { res.status = persons.length ? "running" : "unassigned"; res.index = i; break; }
       if (result === "nok") { res.status = "rejected"; res.index = i; break; }
     }
