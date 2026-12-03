@@ -26,9 +26,11 @@ document.querySelector(".tabs").addEventListener("click", e => {
 async function loadModels() {
   let list = []; try { list = await TC.api.viewer.getModels("loaded") || []; } catch (e) { list = []; }
   V.models = list.filter(m => /\.ifc$/i.test(m.name || ""));
-  const prev = $("model").value;
+  const prev = $("model").value, known = V.known || [];
+  const fresh = V.models.filter(m => !known.includes(m.id)); V.known = V.models.map(m => m.id);
   $("model").innerHTML = V.models.length ? V.models.map(m => '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>').join("") : '<option value="">Kein IFC-Modell eingeblendet</option>';
-  if (V.models.some(m => m.id === prev)) $("model").value = prev;
+  if (known.length && fresh.length) $("model").value = fresh[fresh.length - 1].id; // neu eingeblendetes Modell direkt wählen
+  else if (V.models.some(m => m.id === prev)) $("model").value = prev;
   await pickModel();
 }
 async function pickModel() {

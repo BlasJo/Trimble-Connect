@@ -427,7 +427,16 @@ document.addEventListener("click", e => {
   const a = e.target.closest("#tMine a.open3d"); if (a) { e.preventDefault(); const row = S.rows.find(x => String(x.n) === a.dataset.n); if (row && row.file) open3d(row.file); }
 });
 
+function toast(text) {
+  let t = document.getElementById("toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+  t.textContent = text; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 6000);
+}
 async function open3d(file) {
+  /* Im eigenen Fenster, das aus dem 3D-Viewer geöffnet wurde: Modell zum laufenden Viewer hinzufügen */
+  if (TC.isPopout) {
+    try { await TC.api.viewer.toggleModel(file.id, true, true); toast("«" + file.name + "» wurde im 3D-Viewer eingeblendet."); return; }
+    catch (e) { /* Fenster stammt nicht aus dem Viewer: unten wie gewohnt öffnen */ }
+  }
   try {
     const ok = await TC.api.extension.goTo("3dviewer", { projectId: TC.project.id, modelId: file.id, versionId: file.versionId });
     if (ok === false) throw new Error("Trimble Connect hat den 3D-Viewer nicht geöffnet.");
