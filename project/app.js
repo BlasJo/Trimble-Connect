@@ -176,7 +176,46 @@ function allKuerzel() {
   const set = new Set(); if (S.plan) for (const it of S.plan.items) for (const k of PROC.kuerzel(it.z).concat(PROC.kuerzel(it.ing))) set.add(k);
   return [...set].sort((a, b) => a.localeCompare(b, "de"));
 }
+/* Kürzelliste (PDF) lesen: Zeilen der Form «Name Vorname  1234  Kürzel», auch mehrere Spalten nebeneinander */
+async function readKuerzelPdf(file) {
+  if (!window.pdfjsLib) await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "../vendor/pdf.min.js"; sc.onload = ok; sc.onerror = () => no(new Error("Der PDF-Leser konnte nicht geladen werden.")); document.head.appendChild(sc); });
+  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker.min.js", location.href).href;
+  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, out = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const items = (await (await pdf.getPage(p)).getTextContent()).items.filter(i => i.str && i.str.trim()).map(i => ({ s: i.str.trim(), x: i.transform[4], y: i.transform[5] }));
+    items.sort((a, b) => b.y - a.y || a.x - b.x);
+    const lines = []; for (const it of items) { const l = lines[lines.length - 1]; if (l && Math.abs(l.y - it.y) < 3) l.it.push(it); else lines.push({ y: it.y, it: [it] }); }
+    for (const l of lines) {
+      const text = l.it.sort((a, b) => a.x - b.x).map(i => i.s).join(" ").replace(/\s+/g, " ");
+      for (const m of text.matchAll(/([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’.\- ]*?)\s+(\d{2,6})\s+([A-Za-zÀ-ÿ]{2,8})(?=\s|$)/g)) out.push({ name: m[1].trim(), kuerzel: m[3] });
+    }
+  }
+  return out;
+}
+/* Person der Liste unter den Projektmitgliedern suchen (Reihenfolge von Vor- und Nachname egal, zweite Vornamen egal) */
+function memberByName(name) {
+  const norm = t => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean);
+  const want = norm(name), hits = S.members.filter(m => { const ln = norm(m.lastName), fn = norm(m.firstName); return ln.length && fn.length && ln.every(t => want.includes(t)) && want.includes(fn[0]); });
+  return hits.length === 1 ? hits[0] : null;
+}
+async function applyKuerzelPdf(file) {
+  const msg = $("kListMsg"); msg.textContent = "Liste wird gelesen…";
+  try {
+    const list = await readKuerzelPdf(file); if (!list.length) throw new Error("In der PDF-Datei wurden keine Zeilen der Form «Name – Nummer – Kürzel» gefunden (eingescannte PDFs ohne Text können nicht gelesen werden).");
+    const by = new Map(list.map(e => [e.kuerzel.toLowerCase(), e])); let ok = 0; const noMember = [], noList = [];
+    S.cfg.kuerzelName = S.cfg.kuerzelName || {};
+    for (const k of allKuerzel()) {
+      const e = by.get(k.toLowerCase()); if (!e) { noList.push(k); continue; }
+      S.cfg.kuerzelName[k] = e.name;
+      const m = memberByName(e.name); if (m) { S.cfg.kuerzel[k] = m.id; ok++; } else noMember.push(k + " (" + e.name + ")");
+    }
+    renderProcSettings();
+    msg.textContent = list.length + " Einträge gelesen · " + ok + " Kürzel zugeordnet" + (noMember.length ? " · nicht im Projekt: " + noMember.join(", ") : "") + (noList.length ? " · nicht in der Liste: " + noList.join(", ") : "") + ". Bitte unten «Speichern» klicken.";
+  } catch (e) { msg.textContent = "Fehler: " + e.message; }
+}
 function renderProcSettings() {
+  $("bKList").disabled = !S.can.einstellungen || !S.plan; $("bKList").onclick = () => $("kListFile").click();
+  $("kListFile").onchange = () => { const f = $("kListFile").files[0]; $("kListFile").value = ""; if (f) applyKuerzelPdf(f); };
   if (!S.cfg.stufen || !S.cfg.stufen.length) S.cfg.stufen = JSON.parse(JSON.stringify(PROC.DEFAULT_STAGES));
   S.cfg.kuerzel = S.cfg.kuerzel || {}; S.cfg.objekt = S.cfg.objekt || {}; S.cfg.modell = S.cfg.modell || {};
   const dis = S.can.einstellungen ? "" : " disabled";
@@ -186,7 +225,7 @@ function renderProcSettings() {
     '</select></td><td>' + esc(personNames(st.personen)) + ' <button class="sm" data-pick="stage" data-i="' + i + '"' + dis + '>ändern</button></td><td><input class="txt" style="width:70px" type="number" min="1" data-i="' + i + '" data-f="frist" value="' + esc(st.frist || 7) + '"' + dis + '></td><td>' +
     (S.cfg.stufen.length > 1 ? '<button class="sm" data-del="' + i + '"' + dis + '>entfernen</button>' : "") + '</td></tr>').join("");
   const ks = allKuerzel();
-  $("tKuerzel").innerHTML = '<tr><th>Kürzel</th><th>Projektmitglied</th></tr>' + (ks.map(k => '<tr><td>' + esc(k) + '</td><td><select data-k="' + esc(k) + '"' + dis + '><option value="">– nicht zugeordnet –</option>' +
+  $("tKuerzel").innerHTML = '<tr><th>Kürzel</th><th>Projektmitglied</th></tr>' + (ks.map(k => '<tr><td>' + esc(k) + (S.cfg.kuerzelName && S.cfg.kuerzelName[k] ? ' <span class="mut small">· laut Liste: ' + esc(S.cfg.kuerzelName[k]) + '</span>' : '') + '</td><td><select data-k="' + esc(k) + '"' + dis + '><option value="">– nicht zugeordnet –</option>' +
     S.members.map(m => '<option value="' + esc(m.id) + '"' + (S.cfg.kuerzel[k] === m.id ? " selected" : "") + '>' + esc(nameOf(m.id)) + '</option>').join("") + '</select></td></tr>').join("") || '<tr><td colspan="2" class="mut">Zuerst einen Modellplan wählen.</td></tr>');
   const objs = S.plan ? [...new Set(S.plan.items.map(i => i.objekt))] : [];
   $("tObjekt").innerHTML = '<tr><th>Objekt</th>' + S.cfg.stufen.map(st => '<th>' + esc(st.name) + '</th>').join("") + '</tr>' + (objs.map(o => '<tr><td>' + esc(o) + '</td>' + S.cfg.stufen.map(st =>
@@ -212,7 +251,7 @@ $("bAddStage").onclick = () => {
 };
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, kuerzel: S.cfg.kuerzel, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {

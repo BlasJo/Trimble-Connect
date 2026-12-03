@@ -39,7 +39,8 @@
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tStages"></table></div>
   <div class="btns"><button id="bAddStage">Stufe hinzufügen</button></div>
   <h2>Kürzel aus dem Modellplan</h2>
-  <p class="mut small">Ordne jedem Kürzel aus den Spalten Z und ING ein Projektmitglied zu.</p>
+  <p class="mut small">Ordne jedem Kürzel aus den Spalten Z und ING ein Projektmitglied zu. Mit einer Kürzelliste (PDF mit Name, Personalnummer, Kürzel) geht das automatisch: Die Namen werden unter den Projektmitgliedern gesucht und zugewiesen. Die Liste wird nur in deinem Browser gelesen und nicht hochgeladen.</p>
+  <div class="btns"><button id="bKList" class="sm">Kürzelliste (PDF) wählen…</button><input type="file" id="kListFile" accept="application/pdf,.pdf" hidden><span class="small" id="kListMsg"></span></div>
   <div class="tblwrap" style="max-height:320px;min-height:0"><table id="tKuerzel"></table></div>
   <h2>Zusätzliche Prüfende je Objekt</h2>
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tObjekt"></table></div>
@@ -56,7 +57,7 @@
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tRights" style="min-width:0"></table></div>
   <div class="btns"><button id="bSave" class="pri">Speichern</button><span class="mut small" id="saveMsg"></span></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_Freigabe/config.json». Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 29 · 03.12.2026 15:00</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 30 · 03.12.2026 15:06</span></p>
 </section>
 </main>
 <dialog id="dlg"><div id="dlgBody"></div></dialog>
