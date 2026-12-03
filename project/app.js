@@ -195,7 +195,13 @@ function renderSettings() {
   for (const [id, ext, key, old] of [["sIds", ".ids", "idsFileIds", "idsFileId"], ["sSv", ".bcsv", "svFileIds", "svFileId"]]) {
     const fl = S.files.filter(f => f.name.toLowerCase().endsWith(ext));
     if (!S.cfg[key]) S.cfg[key] = S.cfg[old] ? [S.cfg[old]] : [];
-    const draw = () => { const cur = S.cfg[key].map(x => fl.find(f => f.id === x)).filter(Boolean); $(id).textContent = cur.length ? cur.map(f => (f.path || "/") + f.name).join(" · ") : (fl.length ? "– keine Vorgabe –" : "Keine " + ext + "-Datei im Projekt gefunden"); };
+    const kind = id === "sIds" ? "ids" : "sv";
+    const draw = () => { const cur = S.cfg[key].map(x => fl.find(f => f.id === x)).filter(Boolean);
+      $(id).innerHTML = cur.length ? cur.map(f => '<span class="fl"><span>' + esc((f.path || "/") + f.name) + '</span><button class="sm" data-ed="' + esc(f.id) + '">Öffnen / bearbeiten</button>' + (S.can.einstellungen ? '<button class="sm" data-rm="' + esc(f.id) + '" title="Aus der Vorgabe entfernen (die Datei bleibt im Projekt)">Entfernen</button>' : '') + '</span>').join("") : esc(fl.length ? "– keine Vorgabe –" : "Keine " + ext + "-Datei im Projekt gefunden"); };
+    $(id).onclick = e => { const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.rm) { S.cfg[key] = S.cfg[key].filter(x => x !== b.dataset.rm); draw(); $("saveMsg").textContent = "Vorgabe geändert – bitte «Speichern» klicken."; }
+      else if (b.dataset.ed) openCheckFile(kind, fl.find(f => f.id === b.dataset.ed)); };
+    $(id + "New").disabled = !S.can.einstellungen; $(id + "New").onclick = () => openCheckFile(kind, null);
     draw(); $(id + "Btn").disabled = !S.can.einstellungen || !fl.length;
     $(id + "Up").disabled = !S.can.einstellungen; $(id + "Up").onclick = () => $(id + "File").click();
     $(id + "File").onchange = async () => {
@@ -398,6 +404,28 @@ async function uploadFolder(names) {
     cur = f.id;
   }
   return cur;
+}
+/* Prüfdatei im Tabellen-Editor öffnen; file = null legt eine neue an */
+async function openCheckFile(kind, file) {
+  const key = kind === "ids" ? "idsFileIds" : "svFileIds", sub = kind === "ids" ? "IDS" : "SmartViews";
+  try {
+    let orig = file;
+    const text = file ? new TextDecoder("utf-8").decode(await TC.downloadBytes(file.id)) : (kind === "ids" ? EDIT.NEW_IDS : EDIT.NEW_SV);
+    EDIT.open({ kind, name: file ? file.name : (kind === "ids" ? "Neue_Pruefvorgabe.ids" : "Neue_SmartViews.bcsv"), text, canSave: S.can.einstellungen, user: nameOf(PROC.realId || myId()),
+      save: async (name, out) => {
+        const same = orig && orig.name.toLowerCase() === name.toLowerCase();
+        const folder = orig ? orig.parentId : await uploadFolder(["Prüfdateien", sub]), path = orig ? orig.path : TC.DATA_FOLDER + "/Prüfdateien/" + sub + "/";
+        const r = await TC.uploadText(folder, name, out);
+        if (same) return "Gespeichert als neue Version von «" + name + "».";
+        const it = (await TC.items(folder) || []).find(x => x.name === name), fid = (it && it.id) || (r && (r.fileId || r.id));
+        if (!fid) throw new Error("Die Datei wurde abgelegt, aber Trimble Connect hat keine Datei-Kennung geliefert. Bitte «Aktualisieren» und die Datei über «wählen…» zuweisen.");
+        let nf = S.files.find(f => f.id === fid);
+        if (!nf) { nf = { id: fid, versionId: it && it.versionId, name, path, parentId: folder, modifiedOn: new Date().toISOString() }; S.files.push(nf); }
+        if (!S.cfg[key].includes(fid)) S.cfg[key].push(fid);
+        orig = nf; await saveSettings(); renderSettings();
+        return "Gespeichert als «" + path + name + "» und als Vorgabe eingetragen.";
+      } });
+  } catch (e) { fail(e); }
 }
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
