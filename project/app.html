@@ -39,9 +39,9 @@
 </div>
 <div class="sc" data-c="files">
   <h2>Prüfdateien (Vorgabe für das Panel «Prüfung» im 3D-Viewer)</h2>
-  <p class="mut small">Die Dateien müssen im Projekt abgelegt sein, z. B. im Ordner «00_Freigabe». Es können mehrere Dateien gewählt werden; im Viewer lassen sich jederzeit weitere hinzufügen oder entfernen.</p>
-  <p><b>IDS-Dateien (.ids):</b> <span id="sIds"></span> <button class="sm" id="sIdsBtn">wählen…</button></p>
-  <p><b>SmartView-Dateien (.bcsv):</b> <span id="sSv"></span> <button class="sm" id="sSvBtn">wählen…</button></p>
+  <p class="mut small">Die Dateien müssen im Projekt abgelegt sein, z. B. im Ordner «00_Freigabe». Es können mehrere Dateien gewählt werden; im Viewer lassen sich jederzeit weitere hinzufügen oder entfernen. Mit «hochladen…» wählst du Dateien von deinem Computer; sie werden im Projekt unter «00_Freigabe/Prüfdateien/IDS» bzw. «…/SmartViews» abgelegt und gleich als Vorgabe gespeichert. Eine Datei mit gleichem Namen wird als neue Version abgelegt.</p><p class="small" id="sUpMsg"></p>
+  <p><b>IDS-Dateien (.ids):</b> <span id="sIds"></span> <button class="sm" id="sIdsBtn">wählen…</button> <button class="sm" id="sIdsUp">hochladen…</button><input type="file" id="sIdsFile" accept=".ids" multiple hidden></p>
+  <p><b>SmartView-Dateien (.bcsv):</b> <span id="sSv"></span> <button class="sm" id="sSvBtn">wählen…</button> <button class="sm" id="sSvUp">hochladen…</button><input type="file" id="sSvFile" accept=".bcsv" multiple hidden></p>
 </div>
 <div class="sc" data-c="logo">
   <h2>Logo</h2>
@@ -89,7 +89,7 @@
 </div>
   <div class="foot"><button id="bPrev">‹ Zurück</button><button id="bSave" class="pri">Speichern und weiter ›</button><button id="bSaveOnly">Speichern</button><span class="mut small" id="setStep"></span><span class="mut small" id="saveMsg"></span></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_Freigabe/config.json». Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 40 · 03.12.2026 20:39</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 41 · 03.12.2026 20:40</span></p>
 </div></div>
 </section>
 </main>

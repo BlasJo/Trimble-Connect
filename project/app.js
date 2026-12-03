@@ -165,6 +165,27 @@ function renderSettings() {
     if (!S.cfg[key]) S.cfg[key] = S.cfg[old] ? [S.cfg[old]] : [];
     const draw = () => { const cur = S.cfg[key].map(x => fl.find(f => f.id === x)).filter(Boolean); $(id).textContent = cur.length ? cur.map(f => (f.path || "/") + f.name).join(" · ") : (fl.length ? "– keine Vorgabe –" : "Keine " + ext + "-Datei im Projekt gefunden"); };
     draw(); $(id + "Btn").disabled = !S.can.einstellungen || !fl.length;
+    $(id + "Up").disabled = !S.can.einstellungen; $(id + "Up").onclick = () => $(id + "File").click();
+    $(id + "File").onchange = async () => {
+      const list = [...$(id + "File").files]; $(id + "File").value = ""; if (!list.length) return;
+      const bad = list.filter(f => !f.name.toLowerCase().endsWith(ext)); if (bad.length) { toast("Nur " + ext + "-Dateien: «" + bad[0].name + "» passt nicht."); return; }
+      const msg = $("sUpMsg"), sub = id === "sIds" ? "IDS" : "SmartViews"; $(id + "Up").disabled = true;
+      try {
+        const folder = await uploadFolder(["Prüfdateien", sub]), path = TC.DATA_FOLDER + "/Prüfdateien/" + sub + "/";
+        for (let i = 0; i < list.length; i++) {
+          msg.textContent = "Lade hoch: " + list[i].name + " (" + (i + 1) + " von " + list.length + ")…";
+          const r = await TC.uploadText(folder, list[i].name, list[i]);
+          const it = (await TC.items(folder) || []).find(x => x.name === list[i].name), fid = (it && it.id) || (r && (r.fileId || r.id));
+          if (!fid) throw new Error("«" + list[i].name + "» wurde hochgeladen, aber Trimble Connect hat keine Datei-Kennung geliefert. Bitte «Aktualisieren» und die Datei über «wählen…» zuweisen.");
+          const known = S.files.find(f => f.id === fid);
+          if (!known) { const nf = { id: fid, versionId: it && it.versionId, name: list[i].name, path, parentId: folder, modifiedOn: new Date().toISOString() }; S.files.push(nf); fl.push(nf); }
+          if (!S.cfg[key].includes(fid)) S.cfg[key].push(fid);
+        }
+        draw(); $(id + "Btn").disabled = false;
+        await saveSettings(); msg.textContent = list.length + (list.length === 1 ? " Datei" : " Dateien") + " nach «" + path + "» hochgeladen und als Vorgabe gespeichert.";
+      } catch (e) { msg.textContent = "Hochladen fehlgeschlagen: " + ((e && e.message) || e); }
+      $(id + "Up").disabled = false;
+    };
     $(id + "Btn").onclick = async () => { const sel = await pickItems("Vorgabe: " + ext + "-Dateien", fl.map(f => ({ id: f.id, label: (f.path || "/") + f.name })), S.cfg[key]); if (sel) { S.cfg[key] = sel; draw(); } };
   }
   const fo = (TC.folders || []).filter(f => !f.path.startsWith(TC.DATA_FOLDER + "/")).sort((a, b) => a.path.localeCompare(b.path, "de"));
@@ -335,6 +356,16 @@ $("bAddStage").onclick = () => {
   let n = 1; while (S.cfg.stufen.some(st => st.key === "s" + n)) n++;
   S.cfg.stufen.push({ key: "s" + n, name: "Neue Stufe", rolle: "", personen: [], frist: 7 }); renderProcSettings();
 };
+/* Unterordner in «00_Freigabe» suchen oder anlegen; liefert die Ordner-ID */
+async function uploadFolder(names) {
+  let cur = (await TC.getDataFolder(true)).id;
+  for (const name of names) {
+    let f = (await TC.items(cur) || []).find(i => i.type === "FOLDER" && i.name === name);
+    if (!f) f = await TC.rest("folders", { method: "POST", body: { name, parentId: cur } });
+    cur = f.id;
+  }
+  return cur;
+}
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
   return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
