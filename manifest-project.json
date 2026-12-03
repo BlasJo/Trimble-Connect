@@ -4,6 +4,6 @@
   "icon": "https://blasjo.github.io/Trimble-Connect/icon.png",
   "url": "https://blasjo.github.io/Trimble-Connect/project/index.html",
   "infoUrl": "https://blasjo.github.io/Trimble-Connect/index.html",
-  "extensionType": ["project"],
-  "enabled": true
+  "enabled": true,
+  "configCommand": "freigabe_settings"
 }
