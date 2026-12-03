@@ -32,7 +32,7 @@ async function run() {
   if (!await TC.test(auto, "conn", "Verbindung zur Workspace API", async () => { await TC.connect(); return "verbunden"; })) return;
   TC.servePopout();
   await TC.test(auto, "menu", "Menüeintrag setzen", async () => {
-    await TC.api.ui.setMenu({ title: "Freigabe", command: "freigabe_main", subMenus: [{ title: "Verbindungstest", command: "freigabe_test" }] });
+    await TC.api.ui.setMenu({ title: "Freigabe", icon: new URL("../icon.png", location.href).href, command: "freigabe_main" });
     return "Menü «Freigabe» gesetzt";
   });
   await TC.test(auto, "proj", "Projekt lesen", async () => { const p = await TC.getProject(); return p.name + " · ID " + p.id + " · Region " + p.location; });
