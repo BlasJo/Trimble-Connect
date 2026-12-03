@@ -105,7 +105,7 @@ function matchRow() {
   const name = (f && f.name) || V.model.name;
   V.key = PROC.nameKey(name); V.fassung = (f && (f.hash || f.versionId)) || V.versionId || "unbekannt";
   const row = V.ctx.rows.find(r => f && r.keys.includes(f.id)) || V.ctx.rows.find(r => r.datei.toLowerCase() === String(name).toLowerCase());
-  if (!row) { V.rowNote = V.ctx.plan ? "Dieses Modell steht nicht im Modellplan. Prüfungen sind möglich, eine Freigabe nicht." : "Es ist noch kein Modellplan eingerichtet (Projekt-Extension «Prüfung &amp; Freigabe» → Einstellungen)."; return; }
+  if (!row) { V.rowNote = V.ctx.plan ? "Dieses Modell steht nicht im Modellplan. Prüfungen sind möglich, eine Freigabe nicht." : "Es ist noch kein Modellplan eingerichtet (Projekt-Extension «Prüfung & Freigabe» → Einstellungen)."; return; }
   V.row = row; V.key = row.key;
   const same = f && row.file && (f.id === row.file.id || (f.hash && f.hash === row.file.hash));
   if (!same) V.rowNote = "Achtung: Im Viewer ist nicht die massgebende Fassung dieses Modells geöffnet (massgebend: Ordner " + ((row.file && row.file.path) || "/") + "). Eine Freigabe-Prüfung kann nur für die massgebende Fassung gemeldet werden.";
