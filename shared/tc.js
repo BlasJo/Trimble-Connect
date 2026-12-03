@@ -112,7 +112,7 @@ const TC = {
   /* ---- Eigenes Fenster: das Fenster ruft über postMessage Funktionen der Workspace API auf ---- */
   popout: null,
   openPopout(kind) {
-    const url = new URL("../popout.html?kind=" + kind, location.href).href;
+    const url = new URL("../popout.html?kind=" + kind + "&v=" + Date.now(), location.href).href;
     this.popout = window.open(url, "freigabe-" + kind, "popup,width=560,height=720");
     return !!this.popout;
   },
