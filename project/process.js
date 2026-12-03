@@ -207,39 +207,51 @@ const PROC = {
   },
 
   /* ---- Prüfstatus als Tag an der Datei (sichtbar im Explorer von Trimble Connect, Spalte «Tags») ---- */
-  TAG: "Prüfstatus: ",
-  tagLabel(cfg, row) {
-    const p = this.state(cfg, row); if (!row.file || p.status === "none") return null;
-    if (p.status === "released") return this.TAG + "freigegeben";
-    if (p.status === "rejected") return this.TAG + "zurückgewiesen";
-    return this.TAG + "in " + p.stages[p.index].name;
+  /* Trimble Connect lässt nicht jede Schreibweise als Kennung zu. Darum gibt es je Status mehrere Schreibweisen;
+     beim Anlegen wird die erste verwendet, die Trimble Connect annimmt. */
+  TAG_RE: /^(Prüfstatus|Pruefstatus|PS)[:_ -]/i, tagStyle: 0,
+  tagVariants(text) { // text z. B. «in Eigenprüfung»
+    const ascii = t => t.replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ß/g, "ss").normalize("NFD").replace(/[^\x20-\x7e]/g, "");
+    const word = t => t.replace(/[^A-Za-z0-9ÄÖÜäöü]+/g, "_").replace(/^_+|_+$/g, "");
+    return ["Prüfstatus: " + text, "Prüfstatus " + text.replace(/[^A-Za-z0-9ÄÖÜäöü ]+/g, " ").trim(), "Prüfstatus_" + word(text), "Pruefstatus_" + word(ascii(text)), ("PS_" + word(ascii(text)).replace(/^in_/, "")).toUpperCase().slice(0, 20)];
   },
-  /* Gleicht die Tags der übergebenen Modelle ab. Gibt einen kurzen Hinweistext zurück (leer, wenn alles in Ordnung oder ausgeschaltet). */
+  tagText(cfg, row) {
+    const p = this.state(cfg, row); if (!row.file || p.status === "none") return null;
+    if (p.status === "released") return "freigegeben";
+    if (p.status === "rejected") return "zurückgewiesen";
+    return "in " + p.stages[p.index].name;
+  },
+  /* Gleicht die Kennungen der übergebenen Modelle ab. Gibt einen kurzen Hinweistext zurück (leer, wenn alles in Ordnung oder ausgeschaltet). */
   async syncTags(cfg, rows) {
     if (!cfg.tags) return "";
     this.tagChanges = 0; this.tagError = "";
     try {
-      const pid = TC.project.id, all = (await TC.rest("tags?projectId=" + encodeURIComponent(pid)) || []).filter(t => String(t.label).startsWith(this.TAG));
+      const pid = TC.project.id, all = (await TC.rest("tags?projectId=" + encodeURIComponent(pid)) || []).filter(t => this.TAG_RE.test(String(t.label)));
       const has = new Map(); // Datei-ID -> [Tag]
       for (const t of all) for (const o of (await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects") || [])) { const id = o.id || (o.object && o.object.id); if (id) (has.get(id) || has.set(id, []).get(id)).push(t); }
       const add = new Map(), del = new Map(); let n = 0;
       for (const row of rows) {
-        const want = this.tagLabel(cfg, row); if (!row.file) continue;
+        if (!row.file) continue;
+        const text = this.tagText(cfg, row), ok = text ? this.tagVariants(text) : [];
         for (const id of row.keys.slice(1)) {
-          const target = row.sameIds.includes(id) ? want : null; // andere Fassungen tragen keinen Status
-          for (const t of has.get(id) || []) if (t.label !== target) (del.get(t.id) || del.set(t.id, []).get(t.id)).push(id);
-          if (target && !(has.get(id) || []).some(t => t.label === target)) (add.get(target) || add.set(target, []).get(target)).push(id);
+          const mine = row.sameIds.includes(id) ? ok : []; // andere Fassungen tragen keinen Status
+          for (const t of has.get(id) || []) if (!mine.includes(t.label)) (del.get(t.id) || del.set(t.id, []).get(t.id)).push(id);
+          if (mine.length && !(has.get(id) || []).some(t => mine.includes(t.label))) (add.get(text) || add.set(text, []).get(text)).push(id);
         }
       }
       for (const [tid, ids] of del) { await TC.rest("tags/" + encodeURIComponent(tid) + "/objects", { method: "DELETE", body: ids.map(id => ({ id, objectType: "FILE" })) }); n += ids.length; }
-      for (const [label, ids] of add) {
-        let t = all.find(x => x.label === label);
-        if (!t) { t = await TC.rest("tags", { method: "POST", body: { label, projectId: pid, description: "Gesetzt durch die Freigabe-Extension" } }); all.push(t); }
+      for (const [text, ids] of add) {
+        const vars = this.tagVariants(text); let t = all.find(x => vars.includes(x.label)), err = null;
+        for (let i = this.tagStyle; !t && i < vars.length; i++) {
+          try { t = await TC.rest("tags", { method: "POST", body: { label: vars[i], projectId: pid, description: "Gesetzt durch die Freigabe-Extension" } }); this.tagStyle = i; all.push(t); }
+          catch (e) { err = e; t = null; }
+        }
+        if (!t) throw err || new Error("Kennung konnte nicht angelegt werden");
         await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects", { method: "POST", body: ids.map(id => ({ id, objectType: "FILE" })) }); n += ids.length;
       }
       this.tagChanges = n;
       return "";
-    } catch (e) { this.tagError = String((e && e.message) || e); return " Der Status-Tag an der Datei konnte nicht gesetzt werden (" + this.tagError.slice(0, 100) + ")."; }
+    } catch (e) { this.tagError = String((e && e.message) || e); return " Der Status konnte nicht als Kennung an die Datei gesetzt werden (" + this.tagError.slice(0, 140) + ")."; }
   },
 
   /* ---- Freigegebene Modelle in den Zielordner kopieren ---- */
