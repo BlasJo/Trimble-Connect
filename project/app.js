@@ -23,11 +23,38 @@ const PFILTER = { mine: "Freigabe: bei mir offen", running: "Freigabe: in Prüfu
 const waitsForMe = row => row.proc.status === "running" && row.proc.stages[row.proc.index].persons.includes(myId()) && !row.proc.stages[row.proc.index].votes[myId()];
 /* Gewählte Terminspalten (Einstellungen); die massgebende steht in S.cfg.dueCol */
 function dueCols() { const l = (S.cfg.dueCols || []).filter(c => S.plan && S.plan.dateCols.some(d => d.title === c)); if (S.cfg.dueCol && !l.includes(S.cfg.dueCol)) l.unshift(S.cfg.dueCol); return l.length ? l : [S.cfg.dueCol || ""]; }
+/* Revisionen: gezählt werden die Fassungen einer Datei, die in die Prüfung gingen (ältere aus dem Protokoll, dazu die aktuelle) */
+function revInfo(r) {
+  r.rev = 0; r.rel = null; r.cp = null; if (!r.file) return;
+  const first = new Map();
+  for (const e of PROC.eventsOf(r)) if (["vote", "close", "copy"].includes(e.type) && !r.fassungen.includes(e.versionId) && (!first.has(e.versionId) || e.ts < first.get(e.versionId))) first.set(e.versionId, e.ts);
+  const old = [...first.keys()].sort((a, b) => first.get(a) - first.get(b)), revOf = f => r.fassungen.includes(f) ? old.length + 1 : old.indexOf(f) + 1;
+  r.rev = old.length + 1;
+  const doneOf = p => Math.max(0, ...p.stages.map(s => s.doneTs || 0));
+  if (r.proc.status === "released") r.rel = { rev: r.rev, ts: doneOf(r.proc), cur: true };
+  else for (const f of old.slice().reverse()) { const p = PROC.state(S.cfg, r, f); if (p.status === "released") { r.rel = { rev: revOf(f), ts: doneOf(p), cur: false, f }; break; } }
+  const cps = PROC.eventsOf(r).filter(e => e.type === "copy").sort((a, b) => a.ts - b.ts), c = cps[cps.length - 1];
+  if (c) r.cp = { rev: revOf(c.versionId), ts: c.ts, f: c.versionId };
+}
+const ICO_UN = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h4l1.6 1.8h7.4A1.5 1.5 0 0 1 18 7.3v7.2a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 14.5z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 11h6m-2.4-2.6L12.7 11l-2.6 2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+/* Spalte «Freigegebener Stand»: welche Revision ist freigegeben, seit wann, und liegt sie beim Unternehmer? */
+function relCell(r) {
+  if (!r.file) return "";
+  const rel = r.rel, d6 = t => fmtDate(t).slice(0, 6);
+  if (!rel) return '<span class="mut">– noch nichts freigegeben –</span>';
+  let h = '<b>Rev. ' + rel.rev + '</b> · ' + fmtDate(rel.ts) + ' · <span style="color:var(--ok);font-weight:600">' + (rel.cur ? "gültig" : "noch gültig") + '</span>';
+  if (!S.cfg.zielOrdnerId) return h;
+  const cp = r.cp, there = cp && (rel.cur ? r.fassungen.includes(cp.f) : cp.f === rel.f), can = S.can.kopieren && rel.cur;
+  if (there) { const t = "Rev. " + rel.rev + " liegt seit " + fmtDate(cp.ts) + " im Zielordner." + (can ? " Klick kopiert erneut (legt eine neue Version an)." : ""); h += can ? '<button class="un ok" data-copy1="' + r.n + '" title="' + t + '">' + ICO_UN + 'bereitgestellt ' + d6(cp.ts) + '</button>' : '<span class="un ok" title="' + t + '">' + ICO_UN + 'bereitgestellt ' + d6(cp.ts) + '</span>'; }
+  else if (rel.cur) { const txt = (cp ? "UN hat Rev. " + cp.rev + " · " : "") + (can ? "bereitstellen" : "noch nicht bereitgestellt"), t = (cp ? "Im Zielordner liegt noch Rev. " + cp.rev + " vom " + fmtDate(cp.ts) + ". " : "Noch nicht im Zielordner. ") + (can ? "Klick kopiert Rev. " + rel.rev + " in den Zielordner." : ""); h += can ? '<button class="un old" data-copy1="' + r.n + '" title="' + t + '">' + ICO_UN + txt + '</button>' : '<span class="un old" title="' + t + '">' + ICO_UN + txt + '</span>'; }
+  else h += '<span class="un old" title="Diese Revision wurde nie in den Zielordner kopiert.">' + ICO_UN + (cp ? "UN hat Rev. " + cp.rev : "nicht bereitgestellt") + '</span>';
+  return h;
+}
 function procPill(p, row) {
   if (p.status === "none") return "";
   const dots = '<span class="dots">' + p.stages.map((s, i) => '<i class="d ' + PROC.stageKind(s, i === p.index) + '" title="' + esc(s.name) + '"></i>').join("") + '</span> ';
   const cur = p.stages[p.index];
-  if (p.status === "released") return dots + '<span class="pill p-ok">freigegeben</span>' + (S.can.kopieren && S.cfg.zielOrdnerId && row ? ' <button class="ico" data-copy1="' + row.n + '" title="' + (p.copied ? "Erneut in den Zielordner kopieren (legt eine neue Version an)" : "In den Zielordner kopieren") + '" aria-label="In den Zielordner kopieren"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h4l1.6 1.8h7.4A1.5 1.5 0 0 1 18 7.3v7.2a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 14.5z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 11h6m-2.4-2.6L12.7 11l-2.6 2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' : '') + (p.copied ? ' <span class="mut small" title="in den Zielordner kopiert">· bereitgestellt ' + fmtDate(p.copied) + '</span>' : '');
+  if (p.status === "released") return dots + '<span class="pill p-ok">freigegeben</span>';
   if (p.status === "rejected") return dots + '<span class="pill p-bad">zurückgewiesen</span>';
   if (p.status === "unassigned") return dots + '<span class="pill p-wait">' + esc(cur.name) + ': niemand zugewiesen</span>';
   const open = cur.persons.filter(u => !cur.votes[u]).map(u => u === myId() ? "du" : shortName(u));
@@ -68,15 +95,15 @@ function renderPlan() {
   const ph = stages.map(s => ["s:" + s.key, "in " + s.name, ""]).concat([["released", "freigegeben", "ok"], ["rejected", "zurückgewiesen", "bad"], ["unassigned", "niemand zugewiesen", "wait"], ["late", "verspätet in Prüfung", "bad"]]);
   $("phases").innerHTML = ph.map(k => { const n = pc(k[0]); return '<button class="kpi kb' + (S.phase === k[0] ? " on" : "") + '" data-phase="' + esc(k[0]) + '" aria-pressed="' + (S.phase === k[0]) + '"' + (n ? "" : " data-zero") + '><b' + (k[2] && n ? ' style="color:var(--' + k[2] + ')"' : '') + '>' + n + '</b><span class="small mut">' + esc(k[1]) + '</span></button>'; }).join("");
   $("count").textContent = rows.length + " von " + S.rows.length + " angezeigt";
-  let html = '<tr><th>Modell (Dateiname gemäss Modellplan)</th><th>Fachbereich</th><th>Fachmodell</th><th>Bauteil</th><th>Z</th><th>ING</th>' + dueCols().map(c => '<th' + (c === S.cfg.dueCol && dueCols().length > 1 ? ' title="massgebend für «überfällig» und «bald fällig»"' : '') + '>' + esc(c || "Termin") + (c === S.cfg.dueCol && dueCols().length > 1 ? " ●" : "") + '</th>').join("") + '<th>Lieferung</th><th>Freigabe</th><th></th></tr>', last = null;
+  let html = '<tr><th>Modell (Dateiname gemäss Modellplan)</th><th>Fachbereich</th><th>Fachmodell</th><th>Bauteil</th><th>Z</th><th>ING</th>' + dueCols().map(c => '<th' + (c === S.cfg.dueCol && dueCols().length > 1 ? ' title="massgebend für «überfällig» und «bald fällig»"' : '') + '>' + esc(c || "Termin") + (c === S.cfg.dueCol && dueCols().length > 1 ? " ●" : "") + '</th>').join("") + '<th>Lieferung</th><th>Freigabe</th><th title="Welche Revision ist freigegeben, seit wann, und liegt sie im Zielordner?">Freigegebener Stand</th><th></th></tr>', last = null;
   for (const r of rows) {
-    if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="' + (9 + dueCols().length) + '">' + esc(r.objekt) + '</td></tr>'; }
+    if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="' + (10 + dueCols().length) + '">' + esc(r.objekt) + '</td></tr>'; }
     const s = STATUS[r.status];
     html += '<tr><td>' + (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="Im 3D-Viewer öffnen">' + esc(r.datei) + '</a>' : esc(r.datei)) + '</td><td>' + esc(r.fach) + '</td><td>' + esc(r.modell) + '</td><td>' + esc(r.bauteil) + '</td><td>' + esc(r.z) + '</td><td>' + esc(r.ing) +
-      '</td>' + dueCols().map(c => '<td class="nw">' + (c === S.cfg.dueCol ? fmtDate(r.due) : '<span class="mut">' + fmtDate((r.dates || {})[c]) + '</span>') + '</td>').join("") + '<td class="nw"><span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Fassung vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : '') +
-      '</td><td class="nw">' + procPill(r.proc, r) + '</td><td class="nw">' + (r.file ? '<button class="sm det" data-n="' + r.n + '">' + (waitsForMe(r) ? "Prüfen" : "Details") + '</button>' : "") + '</td></tr>';
+      '</td>' + dueCols().map(c => '<td class="nw">' + (c === S.cfg.dueCol ? fmtDate(r.due) : '<span class="mut">' + fmtDate((r.dates || {})[c]) + '</span>') + '</td>').join("") + '<td class="nw"><span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.file ? ' <span class="pill p-n" title="Revision ' + r.rev + ', hochgeladen am ' + fmtDate(r.file.modifiedOn) + '">Rev. ' + r.rev + ' · ' + fmtDate(r.file.modifiedOn).slice(0, 6) + '</span>' : '') + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Fassung vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : '') +
+      '</td><td class="nw">' + procPill(r.proc, r) + '</td><td class="nw">' + relCell(r) + '</td><td class="nw">' + (r.file ? '<button class="sm det" data-n="' + r.n + '">' + (waitsForMe(r) ? "Prüfen" : "Details") + '</button>' : "") + '</td></tr>';
   }
-  if (!rows.length) html += '<tr><td colspan="' + (9 + dueCols().length) + '" class="mut">Keine Modelle für diese Auswahl.</td></tr>';
+  if (!rows.length) html += '<tr><td colspan="' + (10 + dueCols().length) + '" class="mut">Keine Modelle für diese Auswahl.</td></tr>';
   $("tPlan").innerHTML = html;
   $("bPick").hidden = !S.pick; if (S.pick) $("bPick").textContent = "Auswahl: " + S.pick.label + "  ✕";
   renderModes();
@@ -383,7 +410,7 @@ async function loadWorkbook() {
 }
 $("sFile").onchange = async () => { try { S.cfg.planFileId = $("sFile").value; S.cfg.sheet = ""; S.cfg.dueCol = ""; await loadWorkbook(); renderSettings(); } catch (e) { fail(e); } };
 $("sSheet").onchange = () => { try { S.cfg.sheet = $("sSheet").value; S.plan = parsePlan(S.wb, S.cfg.sheet); S.cfg.dueCol = defaultDue(S.plan); renderSettings(); } catch (e) { fail(e); } };
-$("fDue").onchange = () => { S.cfg.dueCol = $("fDue").value; match(); for (const r of S.rows) { const c = r.proc.status === "released" && PROC.lastCopy(r); if (c) r.proc.copied = c.ts; } renderFilters(); renderPlan(); renderLists(); };
+$("fDue").onchange = () => { S.cfg.dueCol = $("fDue").value; match(); for (const r of S.rows) { const c = r.proc.status === "released" && PROC.lastCopy(r); if (c) r.proc.copied = c.ts; revInfo(r); } renderFilters(); renderPlan(); renderLists(); };
 async function saveSettings() {
   const msg = $("saveMsg");
   if (!S.cfg.planFileId || !S.plan) { msg.textContent = "Bitte zuerst einen Modellplan wählen."; S.setCh = "plan"; renderSetNav(); return; }
@@ -507,7 +534,7 @@ $("bCopy").onclick = async () => {
     $("bCopy").disabled = true; let ok = 0; const errs = [];
     for (const n of sel) {
       const row = S.rows.find(r => String(r.n) === n); $("copyMsg").textContent = "Kopiere " + (ok + errs.length + 1) + " von " + sel.length + "…";
-      try { await PROC.copyRow(S.cfg, row); row.proc.copied = Date.now(); ok++; } catch (e) { errs.push(row.datei + ": " + String(e.message).slice(0, 120)); }
+      try { await PROC.copyRow(S.cfg, row); row.proc.copied = Date.now(); revInfo(row); ok++; } catch (e) { errs.push(row.datei + ": " + String(e.message).slice(0, 120)); }
     }
     $("copyMsg").textContent = ok + " Modell(e) in die Ablage unter «" + ziel.path + "» kopiert." + (errs.length ? " Fehlgeschlagen: " + errs.join("; ") : "");
     renderPlan();
@@ -519,7 +546,7 @@ $("bCopy").onclick = async () => {
 function show() {
   $("err").hidden = true;
   if (!S.plan) { $("sub").textContent = TC.project.name + " · noch kein Modellplan gewählt"; $("tPlan").innerHTML = '<tr><td class="mut">Bitte unter «Einstellungen» den Modellplan wählen und speichern.</td></tr>'; $("kpis").innerHTML = ""; renderLists(); showTab("set"); return; }
-  match(); for (const r of S.rows) { const c = r.proc.status === "released" && PROC.lastCopy(r); if (c) r.proc.copied = c.ts; }
+  match(); for (const r of S.rows) { const c = r.proc.status === "released" && PROC.lastCopy(r); if (c) r.proc.copied = c.ts; revInfo(r); }
   renderFilters(); renderPlan(); renderLists(); renderTestBar();
   $("bCopy").hidden = !(S.can.kopieren && S.cfg.zielOrdnerId);
   if (S.cfg.tags && S.can.verwalten && !TC.isPopout) PROC.syncTags(S.cfg, S.rows).then(t => { if (t) fail(new Error(t.trim())); });
@@ -595,11 +622,11 @@ async function renderDetail(msg) {
 async function openDetail(row) { detailRow = row; $("dlgBody").textContent = "Lade…"; if (!$("dlg").open) $("dlg").showModal(); try { await renderDetail(); } catch (e) { $("dlgBody").textContent = "Fehler: " + e.message; } }
 async function afterChange(text, notified) {
   /* Zuerst sofort die Ansicht nachführen; Benachrichtigungen folgen danach */
-  detailRow.proc = PROC.state(S.cfg, detailRow);
+  detailRow.proc = PROC.state(S.cfg, detailRow); revInfo(detailRow);
   renderPlan(); renderMine(); await renderDetail(text + (notified ? "" : " Benachrichtigungen werden erstellt…"));
   if (notified) return;
   const row = detailRow, n = await PROC.notifyNext(S.cfg, row);
-  row.proc = PROC.state(S.cfg, row); renderPlan(); renderMine();
+  row.proc = PROC.state(S.cfg, row); revInfo(row); renderPlan(); renderMine();
   if (detailRow === row && $("dlg").open) await renderDetail(text + PROC.notifyText(n));
 }
 $("dlg").addEventListener("click", async e => {
@@ -683,7 +710,7 @@ $("tPlan").addEventListener("click", async e => {
     try {
       const t = PROC.copyTarget(S.cfg, row.file.parentId, row.file.path);
       if (!await confirmDlg("Modell kopieren?", esc("«" + row.datei + "» wird nach «" + t.path + "» kopiert" + (t.id ? "" : " (der Ordner wird angelegt)") + "." + (row.proc.copied ? " Es wurde bereits am " + fmtDate(row.proc.copied) + " kopiert; es entsteht eine neue Version." : "")), "Kopieren")) return;
-      cp.disabled = true; await PROC.copyRow(S.cfg, row); row.proc.copied = Date.now(); renderPlan(); toast("«" + row.datei + "» wurde nach «" + t.path + "» kopiert.");
+      cp.disabled = true; await PROC.copyRow(S.cfg, row); row.proc.copied = Date.now(); revInfo(row); renderPlan(); toast("«" + row.datei + "» wurde nach «" + t.path + "» kopiert.");
     } catch (x) { cp.disabled = false; fail(x); }
     return;
   }
@@ -704,7 +731,7 @@ function pickRows(label, rows) {
   ["fObj", "fFach", "fStat", "fQ"].forEach(id => $(id).value = ""); S.mode = "list"; showTab("plan"); renderPlan();
 }
 $("bPick").onclick = () => { S.pick = null; renderPlan(); };
-$("modeSeg").addEventListener("click", e => { const b = e.target.closest("button[data-mode]"); if (b) setMode(b.dataset.mode); });
+$("modeSeg").onchange = () => setMode($("modeSeg").value);
 /* Ein Status je Modell: Lieferung und Freigabe zusammengefasst */
 function catOf(r) {
   if (!r.file) return r.status === "ueberfaellig" ? ["ueb", "Lieferung überfällig", "p-bad", "r"] : ["off", "noch nicht geliefert", "p-n", ""];
@@ -863,7 +890,7 @@ function renderPers() {
 }
 $("mPers").addEventListener("click", e => { const b = e.target.closest("button[data-pers]"); if (b) pickRows("offen bei " + nameOf(b.dataset.pers), S.persPick[b.dataset.pers].open); });
 function renderModes() {
-  $("modeSeg").innerHTML = MODES.map(m => '<button data-mode="' + m[0] + '" class="' + (S.mode === m[0] ? "on" : "") + '" aria-pressed="' + (S.mode === m[0]) + '">' + m[1] + '</button>').join("");
+  $("modeSeg").innerHTML = MODES.map(m => '<option value="' + m[0] + '"' + (S.mode === m[0] ? " selected" : "") + '>Ansicht: ' + m[1] + '</option>').join("");
   MODES.forEach(m => $(m[2]).hidden = S.mode !== m[0]);
   if (!S.plan) return;
   if (S.mode === "rep") renderRep(); else if (S.mode === "term") renderTerm(); else if (S.mode === "pers") renderPers();

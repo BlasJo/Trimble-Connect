@@ -3,14 +3,14 @@
 <title>Freigabe – Übersicht</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main class="wide">
 <div class="top">
   <div><h1>Freigabe · Übersicht nach Modellplan</h1><span class="mut small" id="sub">Verbinde mit Trimble Connect…</span></div>
-  <div class="btns" style="margin:0 0 0 auto;align-items:center"><div class="seg" id="modeSeg" role="group" aria-label="Ansicht der Übersicht"></div><button id="bRefresh" disabled>Aktualisieren</button><button id="bPop" disabled>In eigenem Fenster öffnen</button><img class="logo" src="../logo.png" alt="Logo" onerror="this.remove()"></div>
+  <div class="btns" style="margin:0 0 0 auto;align-items:center"><button id="bPop" disabled>In eigenem Fenster öffnen</button><img class="logo" src="../logo.png" alt="Logo" onerror="this.remove()"></div>
 </div>
 <div class="warn" id="err" hidden></div>
 <div class="warn" id="testBar" hidden></div>
-<div class="tabs" role="tablist">
+<div class="tabrow"><div class="tabs" role="tablist">
   <button data-tab="plan" class="on">Übersicht</button><button data-tab="mine">Meine Aufgaben <span id="nMine"></span></button><button data-tab="extra">Nicht im Modellplan <span id="nExtra"></span></button>
   <button data-tab="dup">Doppelablagen <span id="nDup"></span></button><button data-tab="set">Einstellungen</button>
-</div>
+</div><div class="btns tabr"><select id="modeSeg" aria-label="Ansicht der Übersicht" title="Ansicht der Übersicht wechseln"></select><button id="bRefresh" disabled>Aktualisieren</button></div></div>
 <section id="tab-plan">
 <div id="mList">
   <div class="kpirow"><div class="kpis" id="kpis"></div><div class="kpis right" id="phases" aria-label="Modelle je Phase – Klick filtert die Liste"></div></div>
@@ -89,7 +89,7 @@
 </div>
   <div class="foot"><button id="bPrev">‹ Zurück</button><button id="bSave" class="pri">Speichern und weiter ›</button><button id="bSaveOnly">Speichern</button><span class="mut small" id="setStep"></span><span class="mut small" id="saveMsg"></span></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_Freigabe/config.json». Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 41 · 03.12.2026 20:40</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 42 · 03.12.2026 20:47</span></p>
 </div></div>
 </section>
 </main>
