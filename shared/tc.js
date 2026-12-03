@@ -120,7 +120,7 @@ const TC = {
       try { items = await this.items(f.id) || []; } catch (e) { console.warn(e); }
       for (const i of items) {
         if (i.type === "FOLDER") queue.push({ id: i.id, path: f.path + i.name + "/" });
-        else files.push({ id: i.id, versionId: i.versionId, name: i.name, path: f.path, size: i.size, modifiedOn: i.modifiedOn, modifiedBy: i.modifiedBy, parentId: f.id });
+        else files.push({ id: i.id, versionId: i.versionId, name: i.name, path: f.path, size: i.size, hash: i.hash || i.md5 || "", modifiedOn: i.modifiedOn, modifiedBy: i.modifiedBy, parentId: f.id });
       }
       if (onProgress) onProgress(++done, files.length);
     };

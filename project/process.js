@@ -60,12 +60,22 @@ const PROC = {
     return [...new Set(out)];
   },
 
-  /* Stand eines Modells für eine Dateiversion */
-  state(cfg, row, versionId) {
-    const res = { status: "none", index: -1, stages: [], versionId };
+  /* Schlüssel eines Modells (aus dem Dateinamen) – unabhängig von Ordner und Datei-ID */
+  nameKey(name) {
+    let a = 0x811c9dc5, b = 0x01000193;
+    for (const ch of String(name).toLowerCase()) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 0x01000193) >>> 0; b = Math.imul(b + c, 0x85ebca6b) >>> 0; b ^= b >>> 13; }
+    return "n" + a.toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0");
+  },
+  /* Ereignisse eines Modells: neuer Schlüssel (Name) oder frühere Schreibweise (Datei-ID) */
+  eventsOf(row) { return this.events.filter(e => row.keys.includes(e.fileId)); },
+
+  /* Stand eines Modells für eine Fassung (Fassung = Fingerabdruck des Inhalts; ohne Fingerabdruck die Versions-ID) */
+  state(cfg, row, fassung) {
+    const res = { status: "none", index: -1, stages: [], versionId: fassung };
     if (!row.file) return res;
-    versionId = res.versionId = versionId || row.file.versionId;
-    const evs = this.events.filter(e => e.fileId === row.file.id && e.versionId === versionId);
+    const set = fassung ? [fassung] : row.fassungen;
+    res.versionId = fassung || row.fassung;
+    const evs = this.eventsOf(row).filter(e => set.includes(e.versionId));
     const stages = this.stages(cfg);
     res.status = "released"; res.index = stages.length;
     for (let i = 0; i < stages.length; i++) {
@@ -89,7 +99,7 @@ const PROC = {
   /* Frühere Versionen mit Ereignissen */
   otherVersions(row) {
     if (!row.file) return [];
-    return [...new Set(this.events.filter(e => e.fileId === row.file.id && e.versionId !== row.file.versionId).map(e => e.versionId))];
+    return [...new Set(this.eventsOf(row).filter(e => !row.fassungen.includes(e.versionId)).map(e => e.versionId))];
   },
 
   /* ---- Benachrichtigung über Trimble-ToDos ---- */
@@ -99,7 +109,7 @@ const PROC = {
   },
   /* Nach einer Stimmabgabe oder einem Abschluss: nächste Stufe bzw. Rückweisung melden (einmal je Version) */
   async notifyNext(cfg, row, nameOf) {
-    const st = this.state(cfg, row), fileId = row.file.id, versionId = row.file.versionId, errors = [], todos = {};
+    const st = this.state(cfg, row), fileId = row.key, versionId = row.fassung, errors = [], todos = {};
     let stage = null, targets = [], title = "", text = "", days = 7;
     if (st.status === "running" && st.index > 0 && !st.stages[st.index].notify) {
       const s = st.stages[st.index]; stage = s.key; targets = s.persons; days = s.frist;

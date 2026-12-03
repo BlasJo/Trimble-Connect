@@ -2,7 +2,7 @@
 "use strict";
 {
 const $ = id => document.getElementById(id), esc = s => TC.esc(s);
-const S = { cfg: {}, files: [], wb: null, plan: null, rows: [], extra: [], dups: [], members: [], isAdmin: false };
+const S = { cfg: {}, files: [], wb: null, plan: null, rows: [], extra: [], dups: [], sameContent: [], noHash: false, members: [], isAdmin: false };
 const nameOf = id => { const m = S.members.find(x => x.id === id); return m ? ([m.firstName, m.lastName].filter(Boolean).join(" ") || m.email || id) : "Unbekannt (" + id + ")"; };
 const fmtTime = t => t ? new Date(t).toLocaleString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 const myId = () => TC.user && TC.user.id;
@@ -51,13 +51,20 @@ function match() {
     const k = it.datei.toLowerCase(), hits = (byName.get(k) || []).slice().sort((a, b) => String(b.modifiedOn).localeCompare(String(a.modifiedOn)));
     planned.add(k);
     const t = it.dates[due] ?? null, f = hits[0] || null;
+    const same = f ? hits.filter(h => h === f || (f.hash && h.hash === f.hash)) : [], other = hits.filter(h => !same.includes(h));
+    const key = PROC.nameKey(it.datei), fassung = f ? (f.hash || f.versionId) : null;
     let status = "offen";
     if (f) status = "geliefert"; else if (t !== null && t < today) status = "ueberfaellig"; else if (t !== null && t - today <= SOON_DAYS * DAY) status = "bald";
-    return Object.assign({}, it, { due: t, file: f, copies: hits.length, status });
+    return Object.assign({}, it, { due: t, file: f, copies: hits.length, identical: same.length - 1, others: other.length, status,
+      key, keys: [key].concat(hits.map(h => h.id)), fassung, fassungen: f ? [...new Set([fassung].concat(same.map(h => h.versionId)))] : [] });
   });
   for (const row of S.rows) row.proc = PROC.state(S.cfg, row);
   S.extra = ifc.filter(f => !planned.has(f.name.toLowerCase()));
-  S.dups = [...byName.values()].filter(v => v.length > 1);
+  S.dups = [...byName.values()].filter(v => v.length > 1).map(v => v.slice().sort((a, b) => String(b.modifiedOn).localeCompare(String(a.modifiedOn))));
+  const byHash = new Map();
+  for (const f of ifc) if (f.hash) byHash.has(f.hash) ? byHash.get(f.hash).push(f) : byHash.set(f.hash, [f]);
+  S.sameContent = [...byHash.values()].map(v => v.filter((f, i) => v.findIndex(x => x.name.toLowerCase() === f.name.toLowerCase()) === i)).filter(v => v.length > 1);
+  S.noHash = ifc.length > 0 && ifc.every(f => !f.hash);
 }
 const STATUS = { geliefert: ["geliefert", "p-ok"], ueberfaellig: ["überfällig", "p-bad"], bald: ["bald fällig", "p-wait"], offen: ["nicht geliefert", "p-n"] };
 const PFILTER = { mine: "Freigabe: bei mir offen", running: "Freigabe: in Prüfung", unassigned: "Freigabe: niemand zugewiesen", rejected: "Freigabe: zurückgewiesen", released: "Freigabe: freigegeben" };
@@ -99,7 +106,7 @@ function renderPlan() {
     if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="10">' + esc(r.objekt) + '</td></tr>'; }
     const s = STATUS[r.status];
     html += '<tr><td>' + (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="Im 3D-Viewer öffnen">' + esc(r.datei) + '</a>' : esc(r.datei)) + '</td><td>' + esc(r.fach) + '</td><td>' + esc(r.modell) + '</td><td>' + esc(r.bauteil) + '</td><td>' + esc(r.z) + '</td><td>' + esc(r.ing) +
-      '</td><td class="nw">' + fmtDate(r.due) + '</td><td class="nw"><span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.copies > 1 ? ' <span class="pill p-wait">' + r.copies + '× abgelegt</span>' : '') +
+      '</td><td class="nw">' + fmtDate(r.due) + '</td><td class="nw"><span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Fassung vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : '') +
       '</td><td class="nw">' + procPill(r.proc) + '</td><td class="nw">' + (r.file ? '<button class="sm det" data-n="' + r.n + '">' + (waitsForMe(r) ? "Votum" : "Details") + '</button>' : "") + '</td></tr>';
   }
   if (!rows.length) html += '<tr><td colspan="10" class="mut">Keine Modelle für diese Auswahl.</td></tr>';
@@ -113,9 +120,13 @@ function renderMine() {
 }
 function renderLists() {
   renderMine();
-  $("nExtra").textContent = "(" + S.extra.length + ")"; $("nDup").textContent = "(" + S.dups.length + ")";
+  $("nExtra").textContent = "(" + S.extra.length + ")";
   $("tExtra").innerHTML = '<tr><th>Datei</th><th>Ordner</th><th>Geändert</th></tr>' + (S.extra.map(f => '<tr><td>' + esc(f.name) + '</td><td>' + esc(f.path || "/") + '</td><td class="nw">' + fmtDate(f.modifiedOn) + '</td></tr>').join("") || '<tr><td colspan="3" class="mut">Alle IFC-Dateien im Projekt stehen im Modellplan.</td></tr>');
-  $("tDup").innerHTML = '<tr><th>Datei</th><th>Ordner</th><th>Geändert</th></tr>' + (S.dups.map(g => g.map((f, i) => '<tr><td>' + (i ? "" : esc(f.name)) + '</td><td>' + esc(f.path || "/") + '</td><td class="nw">' + fmtDate(f.modifiedOn) + '</td></tr>').join("")).join("") || '<tr><td colspan="3" class="mut">Keine Doppelablagen gefunden.</td></tr>');
+  const kind = (g, f, i) => i === 0 ? '<span class="pill p-ok">massgebend (neueste)</span>' : (f.hash && f.hash === g[0].hash ? '<span class="pill p-n">identische Kopie</span>' : (f.hash && g[0].hash ? '<span class="pill p-wait">andere Fassung</span>' : '<span class="pill p-n">nicht vergleichbar</span>'));
+  $("nDup").textContent = "(" + (S.dups.length + S.sameContent.length) + ")";
+  $("tDup").innerHTML = '<tr><th>Datei</th><th>Ordner</th><th>Geändert</th><th>Art</th></tr>' + (S.dups.map(g => g.map((f, i) => '<tr><td>' + (i ? "" : esc(f.name)) + '</td><td>' + esc(f.path || "/") + '</td><td class="nw">' + fmtDate(f.modifiedOn) + '</td><td>' + kind(g, f, i) + '</td></tr>').join("")).join("") +
+    S.sameContent.map(g => g.map((f, i) => '<tr><td>' + esc(f.name) + '</td><td>' + esc(f.path || "/") + '</td><td class="nw">' + fmtDate(f.modifiedOn) + '</td><td>' + (i ? "" : '<span class="pill p-wait">gleicher Inhalt, anderer Name</span>') + '</td></tr>').join("")).join("") || '<tr><td colspan="4" class="mut">Keine Doppelablagen gefunden.</td></tr>') +
+    (S.noHash ? '<tr><td colspan="4" class="mut">Hinweis: Trimble Connect liefert für diese Dateien keinen Fingerabdruck. Identische Kopien können deshalb nicht erkannt werden.</td></tr>' : '');
 }
 function showTab(name) {
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
@@ -271,7 +282,7 @@ async function renderDetail(msg) {
   }
   const old = PROC.otherVersions(row);
   if (old.length) h += '<h2>Frühere Versionen</h2>' + old.map(vid => { const o = PROC.state(S.cfg, row, vid), last = o.stages[Math.min(o.index, o.stages.length - 1)];
-    return '<div class="vote"><span>Version ' + esc(vid) + '</span><span class="pill ' + (o.status === "rejected" ? "p-bad" : o.status === "released" ? "p-ok" : "p-n") + '">' + (o.status === "rejected" ? "zurückgewiesen in " + esc(last.name) : o.status === "released" ? "freigegeben" : "nicht abgeschlossen (" + esc(last.name) + ")") + '</span></div>'; }).join("");
+    return '<div class="vote"><span>Fassung ' + esc(String(vid).slice(0, 10)) + '</span><span class="pill ' + (o.status === "rejected" ? "p-bad" : o.status === "released" ? "p-ok" : "p-n") + '">' + (o.status === "rejected" ? "zurückgewiesen in " + esc(last.name) : o.status === "released" ? "freigegeben" : "nicht abgeschlossen (" + esc(last.name) + ")") + '</span></div>'; }).join("");
   $("dlgBody").innerHTML = h;
 }
 async function openDetail(row) { detailRow = row; $("dlgBody").textContent = "Lade…"; if (!$("dlg").open) $("dlg").showModal(); try { await renderDetail(); } catch (e) { $("dlgBody").textContent = "Fehler: " + e.message; } }
@@ -310,13 +321,13 @@ $("dlg").addEventListener("click", async e => {
           bcfMsg = " Ein BCF-Thema wurde erstellt" + (t._hinweis ? " (" + t._hinweis + ")" : "") + ".";
         } catch (err) { bcfMsg = " Das BCF-Thema konnte nicht erstellt werden: " + ((err && err.message) || err); }
       }
-      await PROC.write({ fileId: row.file.id, versionId: row.file.versionId, stage: st.key, type: "vote", value: val }, content);
+      await PROC.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "vote", value: val }, content);
       await PROC.closeOwnTodo(st);
       return afterChange("Dein Votum ist gespeichert." + bcfMsg);
     }
     if (t.dataset.early) {
       t.disabled = true;
-      await PROC.write({ fileId: row.file.id, versionId: row.file.versionId, stage: t.dataset.early, type: "close" }, { datei: row.datei, grund: "Vorzeitiger Abschluss durch Admin" });
+      await PROC.write({ fileId: row.key, versionId: row.fassung, stage: t.dataset.early, type: "close" }, { datei: row.datei, grund: "Vorzeitiger Abschluss durch Admin" });
       return afterChange("Die Stufe wurde ohne die fehlenden Stimmen abgeschlossen.");
     }
     if (t.dataset.assign) {

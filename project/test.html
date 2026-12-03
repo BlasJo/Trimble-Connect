@@ -2,7 +2,7 @@
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Freigabe – Verbindungstest</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main>
 <h1>Freigabe · Verbindungstest (Etappe 1)</h1>
-<p class="small"><b id="ver">Version 9 · 03.12.2026</b></p>
+<p class="small"><b id="ver">Version 10 · 03.12.2026</b></p>
 <p class="mut small">Diese Seite prüft, ob die Extension mit Trimble Connect arbeiten kann. Die Tests oben laufen automatisch und verändern nichts im Projekt.</p>
 <div id="auto"></div>
 <div id="lists"></div>
@@ -52,7 +52,7 @@ async function run() {
   await TC.test(auto, "files", "Dateiliste des Stammordners", async () => {
     const items = await TC.rest("folders/" + rootId + "/items");
     $("lists").insertAdjacentHTML("beforeend", table("Stammordner", ["Name", "Typ", "Grösse", "Geändert"], items.map(i => [i.name, i.type, i.size || "", (i.modifiedOn || "").slice(0, 10)])));
-    return items.length + " Einträge";
+    return items.length + " Einträge · Fingerabdruck von Trimble: " + (items.some(i => i.type !== "FOLDER") ? (items.some(i => i.hash) ? "ja" : "nein (Felder: " + Object.keys(items.find(i => i.type !== "FOLDER")).join(",") + ")") : "keine Datei im Stammordner zum Prüfen");
   });
   await TC.test(auto, "mem", "Projektmitglieder lesen (REST)", async () => {
     members = await TC.rest("projects/" + TC.project.id + "/users", { headers: { Range: "items=0-199" } }) || [];
