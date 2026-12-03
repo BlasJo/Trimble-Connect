@@ -224,10 +224,20 @@ async function applyKuerzelPdf(file) {
   } catch (e) { msg.textContent = "Fehler: " + e.message; }
 }
 /* Auswahl «Personen aus Modellplan»: jede Textspalte des Modellplans oder keine (manuell) */
-for (const id of ["zuwA", "zuwB"]) $(id).addEventListener("change", async () => {
-  const z = S.cfg.zuw = S.cfg.zuw || { a: "", b: "", map: {} }, has = Object.values(z.map).some(m => Object.values(m).some(l => l && l.length));
-  if (has && !await confirmDlg("Spalte ändern?", "Die bisherigen Zuweisungen in dieser Tabelle passen nicht mehr zur neuen Spalte und werden geleert.")) return renderProcSettings();
-  z.a = $("zuwA").value; z.b = z.a ? $("zuwB").value : ""; if (z.b === z.a) z.b = ""; z.map = {}; renderProcSettings();
+const zuwHas = l => Object.values(l.map).some(m => Object.values(m).some(x => x && x.length));
+$("zuwBox").addEventListener("change", async e => {
+  const t = e.target; if (t.dataset.zl === undefined) return;
+  const l = S.cfg.zuw[+t.dataset.zl], d = +t.dataset.zd;
+  if (zuwHas(l) && !await confirmDlg("Spalte ändern?", "Die bisherigen Zuweisungen dieser Liste passen nicht mehr zu den neuen Spalten und werden geleert.")) return renderProcSettings();
+  if (t.value) l.cols[d] = t.value; else l.cols.length = d; // «entfernen» nimmt diese und alle tieferen Ebenen weg
+  l.cols = l.cols.filter((c, i) => c && l.cols.indexOf(c) === i); l.map = {}; renderProcSettings();
+});
+$("zuwBox").addEventListener("click", async e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.zadd !== undefined) { const l = S.cfg.zuw[+t.dataset.zadd], free = (S.plan.cols || []).find(c => !l.cols.includes(c)); if (free) { l.cols.push(free); renderProcSettings(); } }
+  if (t.dataset.zdel !== undefined) { const l = S.cfg.zuw[+t.dataset.zdel]; if (zuwHas(l) && !await confirmDlg("Liste entfernen?", "Die Zuweisungen dieser Liste gehen verloren.")) return; S.cfg.zuw.splice(+t.dataset.zdel, 1); renderProcSettings(); }
+  if (t.id === "zuwNew") { S.cfg.zuw.push({ cols: [], map: {} }); renderProcSettings(); }
+  if (t.dataset.zpick !== undefined) { const l = S.cfg.zuw[+t.dataset.zpick], id = t.dataset.id, k = t.dataset.s, sel = await pickPersons("Prüfende: " + id.split("|").join(" · "), (l.map[id] || {})[k]); if (sel) { (l.map[id] = l.map[id] || {})[k] = sel; renderProcSettings(); } }
 });
 function colOpts(cur) {
   const val = t => (t.toLowerCase() === "z" ? "Z" : t.toLowerCase() === "ing" ? "ING" : "col:" + t);
@@ -251,20 +261,22 @@ function renderProcSettings() {
   const ks = allKuerzel();
   $("tKuerzel").innerHTML = '<tr><th>Kürzel</th><th>Projektmitglied</th></tr>' + (ks.map(k => '<tr><td>' + esc(k) + (S.cfg.kuerzelName && S.cfg.kuerzelName[k] ? ' <span class="mut small">· laut Liste: ' + esc(S.cfg.kuerzelName[k]) + '</span>' : '') + '</td><td><select data-k="' + esc(k) + '"' + dis + '><option value="">– nicht zugeordnet –</option>' +
     S.members.map(m => '<option value="' + esc(m.id) + '"' + (S.cfg.kuerzel[k] === m.id ? " selected" : "") + '>' + esc(nameOf(m.id)) + '</option>').join("") + '</select></td></tr>').join("") || '<tr><td colspan="2" class="mut">Zuerst einen Modellplan wählen.</td></tr>');
-  /* Prüfende je frei gewählter Spalte (und optional einer zweiten); bisherige Zuweisungen je Objekt/Fachbereich werden übernommen */
+  /* Prüfende je frei gewählter Spalte: beliebig viele unabhängige Listen mit beliebig vielen Ebenen */
   const cols = S.plan && S.plan.cols ? S.plan.cols : [];
-  if (!S.cfg.zuw && cols.length) {
-    const ca = cols.find(t => t.toLowerCase() === "objekt") || "", cb = cols.find(t => t.toLowerCase().startsWith("fachbereich")) || "";
-    S.cfg.zuw = { a: ca, b: ca ? cb : "", map: Object.assign({}, S.cfg.objekt || {}, S.cfg.fach || {}) };
-  }
-  const z = S.cfg.zuw || { a: "", b: "", map: {} }, val = (it, c) => (c ? (it.raw || {})[c] || "" : "");
-  const opt = (cur, none) => '<option value="">' + none + '</option>' + cols.map(t => '<option value="' + esc(t) + '"' + (t === cur ? " selected" : "") + '>' + esc(t) + '</option>').join("");
-  $("zuwA").innerHTML = opt(z.a, "– Spalte wählen –"); $("zuwB").innerHTML = opt(z.b, "– keine weitere Unterteilung –"); $("zuwA").disabled = $("zuwB").disabled = !S.can.einstellungen || !cols.length;
-  const as = S.plan && z.a ? [...new Set(S.plan.items.map(i => val(i, z.a)).filter(Boolean))] : [];
-  const cell = (o, f, st) => { const cur = (z.map[f ? o + "|" + f : o] || {})[st.key]; return '<td>' + esc(personNames(cur)) + ' <button class="sm" data-pick="obj" data-o="' + esc(o) + '" data-fa="' + esc(f) + '" data-s="' + esc(st.key) + '"' + dis + '>ändern</button></td>'; };
-  $("tObjekt").innerHTML = '<tr><th>' + esc(z.a || "Spalte") + (z.b ? " / " + esc(z.b) : "") + '</th>' + S.cfg.stufen.map(st => '<th>' + esc(st.name) + '</th>').join("") + '</tr>' + (as.map(o =>
-    '<tr class="grp"><td>' + esc(o) + (z.b ? ' <span class="mut small">· alle</span>' : '') + '</td>' + S.cfg.stufen.map(st => cell(o, "", st)).join("") + '</tr>' +
-    (z.b ? [...new Set(S.plan.items.filter(i => val(i, z.a) === o).map(i => val(i, z.b)).filter(Boolean))].map(f => '<tr><td style="padding-left:22px">' + esc(f) + '</td>' + S.cfg.stufen.map(st => cell(o, f, st)).join("") + '</tr>').join("") : "")).join("") || '<tr><td class="mut">' + (S.plan ? "Oben eine Spalte des Modellplans wählen." : "Zuerst einen Modellplan wählen.") + '</td></tr>');
+  if (!S.cfg.zuw) { const ca = cols.find(t => t.toLowerCase() === "objekt") || "", cb = cols.find(t => t.toLowerCase().startsWith("fachbereich")) || ""; S.cfg.zuw = [{ cols: [ca, ca ? cb : ""].filter(Boolean), map: Object.assign({}, S.cfg.objekt || {}, S.cfg.fach || {}) }]; }
+  S.cfg.zuw = PROC.zuwLists(S.cfg);
+  const val = (it, c) => (it.raw || {})[c] || "";
+  $("zuwBox").innerHTML = S.cfg.zuw.map((l, li) => {
+    const sel = (cur, d) => '<select data-zl="' + li + '" data-zd="' + d + '" aria-label="Ebene ' + (d + 1) + '"' + dis + '><option value="">' + (d ? "– Ebene entfernen –" : "– Spalte wählen –") + '</option>' + cols.map(t => '<option value="' + esc(t) + '"' + (t === cur ? " selected" : "") + '>' + esc(t) + '</option>').join("") + '</select>';
+    let h = '<h2>Prüfende je ' + (l.cols.length ? l.cols.map(sel).join(", ") : sel("", 0)) + ' <button class="sm" data-zadd="' + li + '"' + (dis || !l.cols.length || l.cols.length >= cols.length ? " disabled" : "") + '>+ Ebene</button> <button class="sm" data-zdel="' + li + '"' + dis + '>Liste entfernen</button></h2>';
+    const rows = [], walk = (items, d, id) => { if (d >= l.cols.length) return; for (const v of [...new Set(items.map(i => val(i, l.cols[d])).filter(Boolean))]) { const nid = id ? id + "|" + v : v; rows.push([d, v, nid]); walk(items.filter(i => val(i, l.cols[d]) === v), d + 1, nid); } };
+    if (S.plan) walk(S.plan.items, 0, "");
+    h += '<div class="tblwrap" style="max-height:420px;min-height:0"><table><tr><th>' + esc(l.cols.join(" / ") || "Spalte") + '</th>' + S.cfg.stufen.map(st => '<th>' + esc(st.name) + '</th>').join("") + '</tr>' +
+      (rows.map(([d, v, id]) => '<tr' + (d === 0 && l.cols.length > 1 ? ' class="grp"' : '') + '><td style="padding-left:' + (8 + d * 18) + 'px">' + esc(v) + (d < l.cols.length - 1 ? ' <span class="mut small">· alle</span>' : '') + '</td>' +
+        S.cfg.stufen.map(st => '<td>' + esc(personNames((l.map[id] || {})[st.key])) + ' <button class="sm" data-zpick="' + li + '" data-id="' + esc(id) + '" data-s="' + esc(st.key) + '"' + dis + '>ändern</button></td>').join("") + '</tr>').join("") ||
+        '<tr><td class="mut">' + (S.plan ? "Oben eine Spalte des Modellplans wählen." : "Zuerst einen Modellplan wählen.") + '</td></tr>') + '</table></div>';
+    return h;
+  }).join("") + '<div class="btns"><button id="zuwNew"' + (dis || !cols.length ? " disabled" : "") + '>Weitere Liste hinzufügen</button></div>';
   $("bSave").disabled = !S.can.einstellungen; $("bAddStage").disabled = !S.can.einstellungen; ["sFile", "sSheet", "sDue"].forEach(id => $(id).disabled = !S.can.einstellungen);
   if (!S.can.einstellungen) $("saveMsg").textContent = "Du hast keine Berechtigung, die Einstellungen zu ändern.";
   renderRights();
@@ -277,7 +289,6 @@ $("tab-set").addEventListener("change", e => {
 $("tab-set").addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.pick === "stage") { const st = S.cfg.stufen[+t.dataset.i], sel = await pickPersons("Feste Personen: " + st.name, st.personen); if (sel) { st.personen = sel; renderProcSettings(); } }
-  if (t.dataset.pick === "obj") { const o = t.dataset.o, f = t.dataset.fa, k = t.dataset.s, map = S.cfg.zuw.map, id = f ? o + "|" + f : o, sel = await pickPersons("Prüfende: " + o + (f ? " · " + f : ""), (map[id] || {})[k]); if (sel) { (map[id] = map[id] || {})[k] = sel; renderProcSettings(); } }
   if (t.dataset.del !== undefined) { S.cfg.stufen.splice(+t.dataset.del, 1); renderProcSettings(); }
 });
 $("bAddStage").onclick = () => {
@@ -286,7 +297,7 @@ $("bAddStage").onclick = () => {
 };
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, zuw: S.cfg.zuw || null, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -489,6 +500,12 @@ $("dlg").addEventListener("click", async e => {
   const row = detailRow;
   try {
     if (t.id === "dClose") return $("dlg").close();
+    if (t.dataset.note) return PROC.showNote("Bemerkung · " + t.dataset.who, t.dataset.note);
+    if (t.dataset.bcf) { // BCF im 3D-Viewer öffnen, zusammen mit dem Modell
+      const ok = await TC.api.extension.goTo("3dviewer", { projectId: TC.project.id, modelId: row.file.id, versionId: row.file.versionId, topicId: t.dataset.bcf });
+      if (ok === false) toast("Trimble Connect hat das BCF nicht geöffnet. Du findest es links unter «BCF-Themen».");
+      return;
+    }
     if (t.id === "d3d") { e.preventDefault(); $("dlg").close(); return open3d(row.file); }
     if (t.id === "dVote") {
       const val = ($("dlg").querySelector("input[name=vote]:checked") || {}).value, com = $("dComment").value.trim(), msg = $("dMsg");

@@ -86,13 +86,18 @@ const PROC = {
     if (r === "Z") return row.z; if (r === "ING") return row.ing;
     return r.startsWith("col:") ? ((row.raw || {})[r.slice(4)] || "") : "";
   },
-  /* Manuell zugewiesene Prüfende je Wert einer (oder zweier) frei gewählter Modellplan-Spalten: cfg.zuw = { a, b, map }.
-     Ältere Einstellungen (je Objekt / je Objekt und Fachbereich) gelten weiter, bis sie neu gespeichert werden. */
+  /* Manuell zugewiesene Prüfende: beliebig viele unabhängige Listen, jede mit beliebig vielen Ebenen (Modellplan-Spalten).
+     cfg.zuw = [{ cols: [Spalte, …], map: { "Wert1": {Stufe: [Personen]}, "Wert1|Wert2": … } }, …]. Ältere Formen gelten weiter. */
+  zuwLists(cfg) {
+    const z = cfg.zuw; if (Array.isArray(z)) return z;
+    return z ? [{ cols: [z.a, z.b].filter(Boolean), map: z.map || {} }] : [];
+  },
   zuwPersons(cfg, row, key) {
-    const z = cfg.zuw, get = (m, id) => ((m || {})[id] || {})[key] || [];
-    if (!z) return get(cfg.objekt, row.objekt).concat(get(cfg.fach, row.objekt + "|" + row.fach));
-    const a = z.a ? ((row.raw || {})[z.a] || "") : "", b = z.b ? ((row.raw || {})[z.b] || "") : "";
-    return (a ? get(z.map, a) : []).concat(a && b ? get(z.map, a + "|" + b) : []);
+    const get = (m, id) => ((m || {})[id] || {})[key] || [];
+    if (!cfg.zuw) return get(cfg.objekt, row.objekt).concat(get(cfg.fach, row.objekt + "|" + row.fach));
+    const out = [];
+    for (const l of this.zuwLists(cfg)) { let id = ""; for (const c of l.cols) { const v = (row.raw || {})[c] || ""; if (!v) break; id = id ? id + "|" + v : v; out.push(...get(l.map, id)); } }
+    return out;
   },
   /* Zugewiesene Personen einer Stufe für ein Modell */
   persons(cfg, row, stage) {
@@ -120,6 +125,14 @@ const PROC = {
     if (st.complete) return st.result === "nok" ? "r" : (vals.includes("okb") ? "o" : "g");
     return isCur ? "c" : "";
   },
+  /* Bemerkung in einem kleinen Fenster zeigen */
+  showNote(title, text) {
+    const d = document.createElement("dialog"); d.className = "bcfdlg";
+    d.innerHTML = '<h2 style="margin-top:0"></h2><p style="white-space:pre-wrap"></p><div class="btns"><button class="pri">Schliessen</button></div>';
+    d.querySelector("h2").textContent = title; d.querySelector("p").textContent = text;
+    d.querySelector("button").onclick = () => d.close(); d.onclose = () => d.remove();
+    document.body.appendChild(d); d.showModal();
+  },
   /* Kompakte Stufenanzeige mit Kreisen; bei mehreren Personen je ein kleiner Kreis pro Person */
   stepsHtml(p, fmtDate) {
     const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -128,10 +141,15 @@ const PROC = {
       const k = this.stageKind(st, i === p.index), n = Object.keys(st.votes).length;
       const txt = st.complete ? ({ g: "i.O.", o: "i.O. mit Bemerkungen", r: "zurückgewiesen – Überarbeitung" }[k]) + (fmtDate && st.doneTs ? " · " + fmtDate(st.doneTs) : "") : (i === p.index ? (st.persons.length ? n + " von " + st.persons.length + " geprüft" : "niemand zugewiesen") : "offen");
       let h = '<div class="st" title="' + esc(st.name + ": " + txt) + '"><span class="ci ' + k + '">' + (sym[k] || (i + 1)) + '</span><div><b>' + esc(st.name) + '</b><span class="mut">' + esc(txt) + '</span>';
-      if (st.persons.length > 1) h += '<div class="pp">' + st.persons.map(u => {
-        const v = st.votes[u], pk = v ? vk[v.value] || "" : "";
-        return '<span title="' + esc(this.nameOf(u) + ": " + (v ? this.VOTES[v.value] : "noch offen")) + '"><i class="ci s ' + pk + '">' + (sym[pk] || "") + '</i>' + esc(this.shortName(u)) + '</span>';
-      }).join("") + '</div>';
+      /* Wer hat geprüft – mit Zugang zur Bemerkung und zum BCF */
+      const who = st.persons.map(u => {
+        const v = st.votes[u], pk = v ? vk[v.value] || "" : "", c = v && v.content ? v.content : {};
+        return '<span title="' + esc(this.nameOf(u) + ": " + (v ? this.VOTES[v.value] : "noch offen")) + '"><i class="ci s ' + pk + '">' + (sym[pk] || "") + '</i>' + esc(this.shortName(u)) +
+          (c.kommentar ? ' <button class="lk" data-note="' + esc(c.kommentar) + '" data-who="' + esc(this.nameOf(u) + " · " + st.name) + '" title="Bemerkung anzeigen">Bemerkung</button>' : '') +
+          (c.bcf && c.bcf.guid ? ' <button class="lk" data-bcf="' + esc(c.bcf.guid) + '" title="' + esc("BCF öffnen: " + (c.bcf.titel || "")) + '">BCF</button>' : '') + '</span>';
+      });
+      if (st.closedBy) who.push('<span>' + (Object.keys(st.votes).length ? "abgeschlossen" : "übersprungen") + ' von ' + esc(this.shortName(st.closedBy)) + '</span>');
+      if (who.length) h += '<div class="pp">' + who.join("") + '</div>';
       return h + '</div></div>';
     }).join("") + '</div>';
   },
@@ -157,7 +175,7 @@ const PROC = {
       const counted = {};
       for (const v of votes) if (doneTs === null || v.ts <= doneTs) counted[v.user] = v;
       const complete = doneTs !== null, result = Object.values(counted).some(v => v.value === "nok") ? "nok" : "ok";
-      res.stages.push({ key: st.key, name: st.name, frist: st.frist, persons, votes: counted, complete, result: complete ? result : null, doneTs, closedEarly: !!(close && close.ts === doneTs), notify: evs.find(e => e.stage === st.key && e.type === "notify" && e.ts > cut) });
+      res.stages.push({ key: st.key, name: st.name, frist: st.frist, persons, votes: counted, complete, result: complete ? result : null, doneTs, closedEarly: !!(close && close.ts === doneTs), closedBy: close && close.ts === doneTs ? close.user : null, notify: evs.find(e => e.stage === st.key && e.type === "notify" && e.ts > cut) });
       if (!complete) { res.status = persons.length ? "running" : "unassigned"; res.index = i; break; }
       if (result === "nok") { res.status = "rejected"; res.index = i; break; }
     }

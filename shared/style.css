@@ -107,3 +107,5 @@ img.logo{height:34px;width:auto;max-width:220px;object-fit:contain;margin-left:1
 #svList:not(.find) .sg.closed .it{display:none}
 .pill.p-none{background:#E5E5EA;color:#636366}
 a{color:var(--red-dark)}a.open3d{color:var(--acc)}
+button.lk{border:0;background:none;padding:0 2px;color:var(--red-dark);text-decoration:underline;font-size:inherit;cursor:pointer}
+.pp span{white-space:normal}

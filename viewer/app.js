@@ -164,6 +164,12 @@ function askBcf(d, guids) {
   return BCFUI.open(Object.assign({ people: PROC.people(), view: { count: guids ? guids.length : 0, attach: (guid, what) => viewpointFor(guid, guids, what) } }, d));
 }
 $("job").addEventListener("click", async e => {
+  const lk = e.target.closest("button.lk");
+  if (lk && lk.dataset.note) return PROC.showNote("Bemerkung · " + lk.dataset.who, lk.dataset.note);
+  if (lk && lk.dataset.bcf) { // BCF-Liste des Viewers öffnen; klappt das nicht, über die Navigation
+    try { await TC.api.ui.openUITab("topics", { topicId: lk.dataset.bcf }); } catch (x) { try { await TC.api.extension.goTo("3dviewer", { projectId: TC.project.id, topicId: lk.dataset.bcf }); } catch (y) { status("Das BCF konnte nicht geöffnet werden. Du findest es links unter «BCF-Themen»."); } }
+    return;
+  }
   const t = e.target.closest("button"); if (!t || t.id !== "jVote") return;
   const val = ($("job").querySelector("input[name=vote]:checked") || {}).value, com = $("jComment").value.trim(), msg = $("jMsg");
   if (!val) { msg.textContent = "Bitte ein Ergebnis wählen."; return; }
