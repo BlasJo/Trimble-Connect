@@ -182,7 +182,11 @@ const SRC = { sv: { sel: "svFile", inp: "svLocal", box: "svFiles", ext: ".bcsv",
 function renderSrc(kind) {
   const c = SRC[kind], avail = V.ctx ? V.ctx.files.filter(f => f.name.toLowerCase().endsWith(c.ext) && !c.files.some(x => x.id === f.id)) : [];
   $(c.sel).innerHTML = '<option value="">＋ Datei hinzufügen…</option>' + avail.map(f => '<option value="' + esc(f.id) + '">' + esc((f.path || "") + f.name) + '</option>').join("") + '<option value="@pick">Vom Computer wählen… (mehrere möglich)</option>';
-  $(c.box).innerHTML = c.files.map((f, i) => '<span class="chip">' + esc(f.name) + ' <button class="x" data-rm="' + i + '" title="Entfernen" aria-label="' + esc(f.name) + ' entfernen">×</button></span>').join("");
+  const n = c.files.length, open = c.open === undefined ? n <= 3 : c.open;
+  $(c.box).innerHTML = !n ? "" : '<details' + (open ? " open" : "") + '><summary>' + n + (n === 1 ? " Datei" : " Dateien") + ' geladen</summary>' +
+    c.files.map((f, i) => '<div class="fr"><span title="' + esc(f.name) + '">' + esc(f.name) + '</span><button class="x" data-rm="' + i + '" title="Entfernen" aria-label="' + esc(f.name) + ' entfernen">×</button></div>').join("") +
+    (n > 1 ? '<button class="sm" data-rm="all">Alle entfernen</button>' : "") + '</details>';
+  const d = $(c.box).querySelector("details"); if (d) d.ontoggle = () => { c.open = d.open; if (typeof layoutSv === "function") layoutSv(); };
 }
 async function addSrc(kind, name, text, id) {
   const c = SRC[kind];
@@ -203,7 +207,7 @@ function wireSrc(kind, rebuild) {
     for (const f of $(c.inp).files) { try { await addSrc(kind, f.name, await f.text(), null); } catch (e) { fail(new Error("«" + f.name + "»: " + e.message)); } }
     $(c.inp).value = ""; after();
   };
-  $(c.box).addEventListener("click", e => { const b = e.target.closest("button[data-rm]"); if (!b) return; c.files.splice(+b.dataset.rm, 1); after(); });
+  $(c.box).addEventListener("click", e => { const b = e.target.closest("button[data-rm]"); if (!b) return; if (b.dataset.rm === "all") c.files.length = 0; else c.files.splice(+b.dataset.rm, 1); after(); });
 }
 /* Vorgaben aus den Einstellungen laden */
 async function loadDefaults(kind, ids, rebuild) {
@@ -224,11 +228,11 @@ function svLoad() {
 function svRenderList() {
   const sets = new Set(V.svViews.map(x => x.set)).size;
   $("svMsg").textContent = V.svViews.length + " SmartViews in " + sets + (sets === 1 ? " Satz" : " Sätzen") + ". Anklicken färbt das Modell ein.";
-  let last = null, h = "";
-  V.svViews.forEach((x, i) => {
-    if (x.set !== last) { last = x.set; h += '<div class="grp" title="' + esc(x.file) + '">' + esc(x.set.title) + (SRC.sv.files.length > 1 ? ' <span class="mut">· ' + esc(x.file) + '</span>' : '') + '</div>'; }
-    h += '<button class="it" data-i="' + i + '"><span></span><span class="n">' + esc(x.view.title) + '</span><span class="c" id="svc' + i + '"></span></button>';
-  });
+  const groups = []; for (const [i, x] of V.svViews.entries()) { let g = groups[groups.length - 1]; if (!g || g.set !== x.set) groups.push(g = { set: x.set, file: x.file, items: [] }); g.items.push([i, x]); }
+  const closed = groups.length > 3;
+  $("svFind").hidden = V.svViews.length < 12; $("svFind").value = "";
+  const h = groups.map(g => '<div class="sg' + (closed ? " closed" : "") + '"><button class="grp" title="' + esc(g.file) + '" aria-expanded="' + !closed + '"><span class="tw">▾</span> ' + esc(g.set.title) + ' <span class="mut">· ' + g.items.length + '</span></button>' +
+    g.items.map(([i, x]) => '<button class="it" data-i="' + i + '"><span></span><span class="n">' + esc(x.view.title) + '</span><span class="c" id="svc' + i + '"></span></button>').join("") + '</div>').join("");
   $("svList").innerHTML = h;
   layoutSv();
 }
@@ -285,7 +289,14 @@ async function svIsolate(k) {
   V.isolated = k; svLegend(); status(g.els.length + " Bauteile isoliert: " + g.label);
 }
 async function svUnisolate() { if (!V.svRes) return; await svPaint(); svLegend(); status("Isolierung aufgehoben."); }
-$("svList").addEventListener("click", e => { const b = e.target.closest(".it"); if (b) svApply(+b.dataset.i).catch(fail); });
+$("svList").addEventListener("click", e => {
+  const g = e.target.closest(".grp"); if (g) { const c = g.parentNode.classList.toggle("closed"); g.setAttribute("aria-expanded", !c); return; }
+  const b = e.target.closest(".it"); if (b) svApply(+b.dataset.i).catch(fail);
+});
+$("svFind").addEventListener("input", () => {
+  const q = $("svFind").value.trim().toLowerCase(); $("svList").classList.toggle("find", !!q);
+  for (const sg of $("svList").querySelectorAll(".sg")) { let n = 0; for (const b of sg.querySelectorAll(".it")) { const hit = !q || b.textContent.toLowerCase().includes(q) || sg.querySelector(".grp").textContent.toLowerCase().includes(q); b.hidden = !hit; if (hit) n++; } sg.hidden = !n; }
+});
 $("svLegend").addEventListener("click", async e => {
   if (e.target.id === "svUndo") return svUnisolate().catch(fail);
   const b = e.target.closest(".it"); if (!b || !V.svRes) return;
