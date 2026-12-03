@@ -101,7 +101,7 @@ const TC = {
     }
   },
   report() {
-    return ["Freigabe-Extension Testbericht", new Date().toLocaleString("de-CH"), location.pathname, navigator.userAgent, ""].concat(this.log).join("\n");
+    return ["Freigabe-Extension Testbericht", (document.getElementById("ver") || {}).textContent || "Version unbekannt", new Date().toLocaleString("de-CH"), location.pathname, navigator.userAgent, ""].concat(this.log).join("\n");
   },
   async copyReport(btn) {
     const txt = this.report();
