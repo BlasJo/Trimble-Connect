@@ -68,15 +68,15 @@ function renderPlan() {
   const ph = stages.map(s => ["s:" + s.key, "in " + s.name, ""]).concat([["released", "freigegeben", "ok"], ["rejected", "zurückgewiesen", "bad"], ["unassigned", "niemand zugewiesen", "wait"], ["late", "verspätet in Prüfung", "bad"]]);
   $("phases").innerHTML = ph.map(k => { const n = pc(k[0]); return '<button class="kpi kb' + (S.phase === k[0] ? " on" : "") + '" data-phase="' + esc(k[0]) + '" aria-pressed="' + (S.phase === k[0]) + '"' + (n ? "" : " data-zero") + '><b' + (k[2] && n ? ' style="color:var(--' + k[2] + ')"' : '') + '>' + n + '</b><span class="small mut">' + esc(k[1]) + '</span></button>'; }).join("");
   $("count").textContent = rows.length + " von " + S.rows.length + " angezeigt";
-  let html = '<tr><th>Modell (Dateiname gemäss Modellplan)</th><th>Fachbereich</th><th>Fachmodell</th><th>Bauteil</th><th>Z</th><th>ING</th>' + dueCols().map(c => '<th' + (c === S.cfg.dueCol && dueCols().length > 1 ? ' title="massgebend für «überfällig» und «bald fällig»"' : '') + '>' + esc(c || "Termin") + (c === S.cfg.dueCol && dueCols().length > 1 ? " ●" : "") + '</th>').join("") + '<th>Lieferung</th><th>Freigabe</th><th></th><th>Protokoll</th></tr>', last = null;
+  let html = '<tr><th>Modell (Dateiname gemäss Modellplan)</th><th>Fachbereich</th><th>Fachmodell</th><th>Bauteil</th><th>Z</th><th>ING</th>' + dueCols().map(c => '<th' + (c === S.cfg.dueCol && dueCols().length > 1 ? ' title="massgebend für «überfällig» und «bald fällig»"' : '') + '>' + esc(c || "Termin") + (c === S.cfg.dueCol && dueCols().length > 1 ? " ●" : "") + '</th>').join("") + '<th>Lieferung</th><th>Freigabe</th><th></th></tr>', last = null;
   for (const r of rows) {
-    if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="' + (10 + dueCols().length) + '">' + esc(r.objekt) + '</td></tr>'; }
+    if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="' + (9 + dueCols().length) + '">' + esc(r.objekt) + '</td></tr>'; }
     const s = STATUS[r.status];
     html += '<tr><td>' + (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="Im 3D-Viewer öffnen">' + esc(r.datei) + '</a>' : esc(r.datei)) + '</td><td>' + esc(r.fach) + '</td><td>' + esc(r.modell) + '</td><td>' + esc(r.bauteil) + '</td><td>' + esc(r.z) + '</td><td>' + esc(r.ing) +
       '</td>' + dueCols().map(c => '<td class="nw">' + (c === S.cfg.dueCol ? fmtDate(r.due) : '<span class="mut">' + fmtDate((r.dates || {})[c]) + '</span>') + '</td>').join("") + '<td class="nw"><span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Fassung vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : '') +
-      '</td><td class="nw">' + procPill(r.proc, r) + '</td><td class="nw">' + (r.file ? '<button class="sm det" data-n="' + r.n + '">' + (waitsForMe(r) ? "Prüfen" : "Details") + '</button>' : "") + '</td><td class="nw">' + (r.file && PROC.eventsOf(r).length ? '<button class="sm" data-log="' + r.n + '" title="Protokoll: wer hat wann was gemacht">Protokoll</button>' : "") + '</td></tr>';
+      '</td><td class="nw">' + procPill(r.proc, r) + '</td><td class="nw">' + (r.file ? '<button class="sm det" data-n="' + r.n + '">' + (waitsForMe(r) ? "Prüfen" : "Details") + '</button>' : "") + '</td></tr>';
   }
-  if (!rows.length) html += '<tr><td colspan="' + (10 + dueCols().length) + '" class="mut">Keine Modelle für diese Auswahl.</td></tr>';
+  if (!rows.length) html += '<tr><td colspan="' + (9 + dueCols().length) + '" class="mut">Keine Modelle für diese Auswahl.</td></tr>';
   $("tPlan").innerHTML = html;
 }
 function renderMine() {
@@ -102,15 +102,7 @@ function showTab(name) {
 }
 
 /* ---- Protokoll je Modell: wer hat wann was gemacht, mit Bemerkungen und Links zu den BCF ---- */
-async function openLog(row) {
-  const d = document.createElement("dialog"); d.className = "bcfdlg"; d.style.width = "min(900px,96vw)";
-  d.innerHTML = '<div class="top"><h2 style="margin:0">Protokoll · ' + esc(row.datei) + '</h2><button class="sm" data-x>Schliessen</button></div><div class="mut small" data-b>Lade…</div>';
-  d.onclose = () => d.remove(); document.body.appendChild(d); d.showModal();
-  d.addEventListener("click", async e => {
-    const t = e.target.closest("button"); if (!t) return;
-    if (t.dataset.x !== undefined) return d.close();
-    if (t.dataset.bcf) { const ok = await TC.api.extension.goTo("3dviewer", { projectId: TC.project.id, modelId: row.file.id, versionId: row.file.versionId, topicId: t.dataset.bcf }); if (ok === false) toast("Trimble Connect hat das BCF nicht geöffnet. Du findest es links unter «BCF-Themen»."); }
-  });
+async function logHtml(row) {
   const evs = PROC.eventsOf(row).slice().sort((a, b) => b.ts - a.ts), stName = k => (PROC.stages(S.cfg).find(x => x.key === k) || {}).name || k;
   for (const e of evs) await PROC.content(e);
   const line = e => {
@@ -124,7 +116,7 @@ async function openLog(row) {
     return [e.type, e.value || "", "", null];
   };
   const pill = v => (v === PROC.VOTES.ok ? "p-ok" : v === PROC.VOTES.okb ? "p-wait" : v === PROC.VOTES.nok ? "p-bad" : "p-n");
-  d.querySelector("[data-b]").outerHTML = evs.length ? '<div class="tblwrap" style="max-height:70vh;min-height:0;margin-top:8px"><table><tr><th>Wann</th><th>Wer</th><th>Was</th><th>Ergebnis</th><th>Bemerkung</th><th>BCF</th></tr>' + evs.map(e => { const l = line(e), old = !row.fassungen.includes(e.versionId);
+  return evs.length ? '<div class="tblwrap" style="max-height:320px;min-height:0"><table><tr><th>Wann</th><th>Wer</th><th>Was</th><th>Ergebnis</th><th>Bemerkung</th><th>BCF</th></tr>' + evs.map(e => { const l = line(e), old = !row.fassungen.includes(e.versionId);
     return '<tr' + (old ? ' class="mut"' : '') + '><td class="nw">' + fmtTime(e.ts) + '</td><td class="nw">' + esc(nameOf(e.user)) + '</td><td>' + esc(l[0]) + (old ? ' <span class="pill p-n">frühere Version</span>' : '') + '</td><td class="nw">' + (l[1] ? '<span class="pill ' + pill(l[1]) + '">' + esc(l[1]) + '</span>' : '') + '</td><td style="white-space:pre-wrap">' + esc(l[2]) + '</td><td>' + (l[3] && l[3].guid ? '<button class="lk" data-bcf="' + esc(l[3].guid) + '">' + esc(l[3].titel || "BCF öffnen") + '</button>' : '') + '</td></tr>'; }).join("") + '</table></div>'
     : '<p class="mut">Für dieses Modell ist noch nichts protokolliert.</p>';
 }
@@ -518,6 +510,7 @@ async function renderDetail(msg) {
   const old = PROC.otherVersions(row);
   if (old.length) h += '<h2>Frühere Versionen</h2>' + old.map(vid => { const o = PROC.state(S.cfg, row, vid), last = o.stages[Math.min(o.index, o.stages.length - 1)];
     return '<div class="vote"><span>Fassung ' + esc(String(vid).slice(0, 10)) + '</span><span class="pill ' + (o.status === "rejected" ? "p-bad" : o.status === "released" ? "p-ok" : "p-n") + '">' + (o.status === "rejected" ? "zurückgewiesen in " + esc(last.name) : o.status === "released" ? "freigegeben" : "nicht abgeschlossen (" + esc(last.name) + ")") + '</span></div>'; }).join("");
+  h += '<h2>Protokoll</h2>' + await logHtml(row);
   $("dlgBody").innerHTML = h;
 }
 async function openDetail(row) { detailRow = row; $("dlgBody").textContent = "Lade…"; if (!$("dlg").open) $("dlg").showModal(); try { await renderDetail(); } catch (e) { $("dlgBody").textContent = "Fehler: " + e.message; } }
@@ -612,8 +605,6 @@ $("tPlan").addEventListener("click", async e => {
     } catch (x) { cp.disabled = false; fail(x); }
     return;
   }
-  const lg = e.target.closest("button[data-log]");
-  if (lg) { const row = S.rows.find(x => String(x.n) === lg.dataset.log); if (row) openLog(row).catch(fail); return; }
   const a = e.target.closest("a.open3d"); if (!a) return;
   e.preventDefault();
   const row = S.rows.find(x => String(x.n) === a.dataset.n); if (row && row.file) open3d(row.file);
