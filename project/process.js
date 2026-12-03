@@ -229,22 +229,32 @@ const PROC = {
   },
 
   /* ---- Prüfstatus als Tag an der Datei (sichtbar im Explorer von Trimble Connect, Spalte «Tags») ---- */
-  /* Kurze Kennungen, damit sie im Explorer ausgeschrieben werden: «Stufe 1» … «Stufe n», «Freigegeben», «Abgelehnt».
+  /* Kurze Kennungen, damit sie im Explorer ausgeschrieben werden: Bezeichnung der Stufe aus den Einstellungen, «Freigegeben», «Abgelehnt».
      Trimble Connect lässt nicht jede Schreibweise zu; darum gibt es je Status mehrere, und es gilt die erste, die angenommen wird. */
-  TAG_RE: /^(Stufe[ _-]?\d+|Freigegeben|Abgelehnt)$/, TAG_OLD: /^(Prüfstatus|Pruefstatus|PS)[:_ -]/i, tagStyle: 0,
-  tagVariants(key) { const m = /^s(\d+)$/.exec(key); return m ? ["Stufe " + m[1], "Stufe_" + m[1], "Stufe-" + m[1], "Stufe" + m[1]] : [key, key, key, key]; },
+  TAG_FIX: ["Freigegeben", "Abgelehnt"], TAG_OLD: /^((Prüfstatus|Pruefstatus|PS)[:_ -]|Stufe[ _-]?\d+$)/i, TAG_NOTE: "Gesetzt durch die Freigabe-Extension", tagStyle: 0,
+  /* Schreibweisen einer Kennung, falls Trimble Connect Leerzeichen oder Umlaute ablehnt */
+  tagVariants(text) {
+    const t = String(text).trim().replace(/\s+/g, " ").slice(0, 40), a = t.replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ß/g, "ss").replace(/[^\w .-]/g, "");
+    return [...new Set([t, t.replace(/ /g, "_"), a, a.replace(/ /g, "_")])];
+  },
+  /* Kennungen, die zur Extension gehören: an der Beschreibung erkannt, sonst am Namen (Stufenbezeichnungen aus den Einstellungen) */
+  tagOurs(cfg, t) {
+    const l = String(t.label), names = this.TAG_FIX.concat(this.stages(cfg).map(x => x.name)).flatMap(n => this.tagVariants(n));
+    return t.description === this.TAG_NOTE || names.includes(l) || this.TAG_OLD.test(l);
+  },
   tagText(cfg, row) {
     const p = this.state(cfg, row); if (!row.file || p.status === "none") return null;
     if (p.status === "released") return "Freigegeben";
     if (p.status === "rejected") return "Abgelehnt";
-    return "s" + (p.index + 1);
+    return (p.stages[p.index] || {}).name || null;
   },
   /* Gleicht die Kennungen der übergebenen Modelle ab. Gibt einen kurzen Hinweistext zurück (leer, wenn alles in Ordnung oder ausgeschaltet). */
   async syncTags(cfg, rows) {
     if (!cfg.tags) return "";
     this.tagChanges = 0; this.tagError = "";
     try {
-      const pid = TC.project.id, all = (await TC.rest("tags?projectId=" + encodeURIComponent(pid)) || []).filter(t => this.TAG_RE.test(String(t.label)) || this.TAG_OLD.test(String(t.label)));
+      const pid = TC.project.id, all = (await TC.rest("tags?projectId=" + encodeURIComponent(pid)) || []).filter(t => this.tagOurs(cfg, t));
+      const live = this.TAG_FIX.concat(this.stages(cfg).map(x => x.name)).flatMap(x => this.tagVariants(x));
       const has = new Map(); // Datei-ID -> [Tag]
       for (const t of all) for (const o of (await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects") || [])) { const id = o.id || (o.object && o.object.id); if (id) (has.get(id) || has.set(id, []).get(id)).push(t); }
       const add = new Map(), del = new Map(); let n = 0;
@@ -260,14 +270,14 @@ const PROC = {
       for (const [tid, ids] of del) { await TC.rest("tags/" + encodeURIComponent(tid) + "/objects", { method: "DELETE", body: ids.map(id => ({ id, objectType: "FILE" })) }); n += ids.length; }
       for (const [text, ids] of add) {
         const vars = this.tagVariants(text); let t = all.find(x => vars.includes(x.label)), err = null;
-        for (let i = this.tagStyle; !t && i < vars.length; i++) {
-          try { t = await TC.rest("tags", { method: "POST", body: { label: vars[i], projectId: pid, description: "Gesetzt durch die Freigabe-Extension" } }); this.tagStyle = i; all.push(t); }
+        for (let i = Math.min(this.tagStyle, vars.length - 1); !t && i < vars.length; i++) {
+          try { t = await TC.rest("tags", { method: "POST", body: { label: vars[i], projectId: pid, description: this.TAG_NOTE } }); this.tagStyle = i; all.push(t); }
           catch (e) { err = e; t = null; }
         }
         if (!t) throw err || new Error("Kennung konnte nicht angelegt werden");
         await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects", { method: "POST", body: ids.map(id => ({ id, objectType: "FILE" })) }); n += ids.length;
       }
-      for (const t of all) if (this.TAG_OLD.test(String(t.label))) { try { await TC.rest("tags/" + encodeURIComponent(t.id), { method: "DELETE" }); } catch (e) { /* alte lange Kennung bleibt ungenutzt stehen */ } }
+      for (const t of all) if (!live.includes(String(t.label))) { try { /* frühere Bezeichnungen (z. B. «Stufe 1» oder umbenannte Stufen) aufräumen */ await TC.rest("tags/" + encodeURIComponent(t.id), { method: "DELETE" }); } catch (e) { /* alte lange Kennung bleibt ungenutzt stehen */ } }
       this.tagChanges = n;
       return "";
     } catch (e) { this.tagError = String((e && e.message) || e); return " Der Status konnte nicht als Kennung an die Datei gesetzt werden (" + this.tagError.slice(0, 140) + ")."; }
