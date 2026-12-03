@@ -41,10 +41,10 @@ const BCF = {
   pick(list, re) { list = list || []; return list.find(x => re.test(x)) || list[0]; },
 
   /* Thema anlegen; Typ und Status werden aus den im Projekt erlaubten Werten gewählt */
-  async createTopic({ title, description, assignedTo, dueDate, labels }) {
+  async createTopic({ title, description, assignedTo, dueDate, labels, topicType, topicStatus, priority }) {
     const base = await this.getBase(), ext = await this.extensions(), body = { title, description };
     const type = this.pick(ext.topic_type, /issue|fehler|fault|problem|mangel/i), status = this.pick(ext.topic_status, /^(open|offen|new|neu)/i), prio = this.pick(ext.priority, /normal|mittel|medium/i);
-    if (type) body.topic_type = type; if (status) body.topic_status = status; if (prio) body.priority = prio;
+    if (topicType || type) body.topic_type = topicType || type; if (topicStatus || status) body.topic_status = topicStatus || status; if (priority !== undefined ? priority : prio) body.priority = priority !== undefined ? priority : prio;
     if (assignedTo) body.assigned_to = assignedTo;
     if (dueDate) body.due_date = dueDate;
     if (labels && labels.length && ext.topic_label && ext.topic_label.length) body.labels = labels.filter(l => ext.topic_label.includes(l));
@@ -61,6 +61,7 @@ const BCF = {
 
   /* Ansicht (Kamera, ausgewählte Bauteile, Bild) an ein Thema hängen. Es wird schrittweise mit weniger Inhalt versucht. */
   async addViewpoint(topicGuid, { camera, guids, snapshot }) {
+    if (!camera && !snapshot && !(guids && guids.length)) throw new Error("keine Angaben vorhanden");
     const base = await this.getBase(), url = base + "/projects/" + encodeURIComponent(TC.project.id) + "/topics/" + encodeURIComponent(topicGuid) + "/viewpoints";
     const full = {}, v = o => (o && isFinite(o.x) && isFinite(o.y) && isFinite(o.z) ? { x: o.x, y: o.y, z: o.z } : null);
     if (camera) {
@@ -70,7 +71,7 @@ const BCF = {
         full.perspective_camera = { camera_view_point: pos, camera_direction: { x: d.x / len, y: d.y / len, z: d.z / len }, camera_up_vector: up, field_of_view: camera.fieldOfView || 60, aspect_ratio: 1.5 };
       }
     }
-    if (guids && guids.length) full.components = { selection: guids.slice(0, 500).map(g => ({ ifc_guid: g })), visibility: { default_visibility: true, exceptions: [] } };
+    if (guids && guids.length) full.components = { selection: guids.slice(0, 1000).map(g => ({ ifc_guid: g })), visibility: { default_visibility: true, exceptions: [] } };
     const m = /^data:image\/(png|jpe?g);base64,(.+)$/.exec(snapshot || "");
     if (m) full.snapshot = { snapshot_type: m[1] === "png" ? "png" : "jpg", snapshot_data: m[2] };
     const tries = [full];

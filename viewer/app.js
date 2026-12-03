@@ -3,7 +3,7 @@
 {
 const $ = id => document.getElementById(id), esc = s => TC.esc(s);
 const V = { models: [], model: null, fileId: null, versionId: null, read: null /* Modell-ID des eingelesenen Modells */, runtime: [] /* Bauteil-Index -> Viewer-ID */, byRuntime: new Map(),
-  ctx: null, row: null, rowNote: "", key: null, fassung: null, svSets: [], svView: null, svRes: null, ids: null, idsName: "", res: null, open: -1, failIndex: null, local: {} };
+  ctx: null, row: null, rowNote: "", key: null, fassung: null, svSets: [], svView: null, svRes: null, ids: null, idsName: "", res: null, sum: null, accept: {}, isolated: null, svH: 0, open: -1, failIndex: null, local: {} };
 const chunk = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
 const fmtDate = d => d ? new Date(d).toLocaleDateString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
 const fmtTime = d => new Date(d).toLocaleString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -19,6 +19,7 @@ document.querySelector(".tabs").addEventListener("click", e => {
   const b = e.target.closest("button[data-tab]"); if (!b) return;
   for (const x of document.querySelectorAll(".tabs button")) x.classList.toggle("on", x === b);
   for (const t of ["job", "sv", "ids"]) $("tab-" + t).hidden = t !== b.dataset.tab;
+  layoutSv();
 });
 
 /* ---------- Modelle im Viewer ---------- */
@@ -104,10 +105,9 @@ function matchRow() {
   if (!row) { V.rowNote = V.ctx.plan ? "Dieses Modell steht nicht im Modellplan. Prüfungen sind möglich, eine Freigabe nicht." : "Es ist noch kein Modellplan eingerichtet (Projekt-Extension «Freigabe» → Einstellungen)."; return; }
   V.row = row; V.key = row.key;
   const same = f && row.file && (f.id === row.file.id || (f.hash && f.hash === row.file.hash));
-  if (!same) V.rowNote = "Achtung: Im Viewer ist nicht die massgebende Fassung dieses Modells geöffnet (massgebend: Ordner " + ((row.file && row.file.path) || "/") + "). Ein Votum ist nur für die massgebende Fassung möglich.";
-  else { V.fassung = row.fassung; if (f && V.versionId && f.versionId && V.versionId !== f.versionId) V.rowNote = "Achtung: Im Viewer ist eine ältere Version dieser Datei geöffnet. Bitte die neueste Version laden, bevor du abstimmst."; }
+  if (!same) V.rowNote = "Achtung: Im Viewer ist nicht die massgebende Fassung dieses Modells geöffnet (massgebend: Ordner " + ((row.file && row.file.path) || "/") + "). Eine Freigabe-Prüfung kann nur für die massgebende Fassung gemeldet werden.";
+  else { V.fassung = row.fassung; if (f && V.versionId && f.versionId && V.versionId !== f.versionId) V.rowNote = "Achtung: Im Viewer ist eine ältere Version dieser Datei geöffnet. Bitte die neueste Version laden, bevor du die Prüfung meldest."; }
 }
-function idsSummary() { return V.res ? { datei: V.idsName, bestanden: V.res.pass, nichtBestanden: V.res.fail, nichtAnwendbar: V.res.na, bauteile: V.res.elements, bauteileMitFehlern: V.res.failedElements } : null; }
 async function renderJob(msg) {
   const box = $("job");
   if (!V.model) { box.innerHTML = "Kein IFC-Modell eingeblendet."; return; }
@@ -115,14 +115,14 @@ async function renderJob(msg) {
   let h = msg ? '<div class="hint">' + esc(msg) + '</div>' : "";
   if (V.rowNote) h += '<div class="warn">' + esc(V.rowNote) + '</div>';
   const last = V.key && PROC.lastCheck(V.row ? V.row.keys : [V.key], V.row ? V.row.fassungen.concat(V.fassung) : [V.fassung]);
-  const lastTxt = last ? '<p><b>Letzte gespeicherte IDS-Prüfung:</b> ' + fmtTime(last.ts) + ' · ' + esc(PROC.shortName(last.user)) + ' · ' + last.pass + ' bestanden, ' + last.fail + ' nicht bestanden, ' + last.na + ' nicht anwendbar</p>' : "";
+  const lastTxt = last ? '<p><b>Letzte gespeicherte IDS-Prüfung:</b> ' + fmtTime(last.ts) + ' · ' + esc(PROC.shortName(last.user)) + ' · ' + last.pass + ' bestanden, ' + last.fail + ' nicht bestanden</p>' : "";
   const row = V.row;
   if (!row) { box.className = "small"; box.innerHTML = h + lastTxt; return; }
   const p = row.proc = PROC.state(V.ctx.cfg, row), cur = p.stages[Math.min(p.index, p.stages.length - 1)], me = TC.user.id;
   for (const st of p.stages) for (const v of Object.values(st.votes)) await PROC.content(v);
   h += '<p><b>' + esc(row.objekt) + '</b> · ' + esc(row.modell) + (row.bauteil ? ' · ' + esc(row.bauteil) : '') + (row.due ? '<br>Termin: ' + fmtDate(row.due) : '') + '</p>';
   h += '<div class="steps">' + p.stages.map((st, i) => '<div class="st ' + (st.complete ? (st.result === "nok" ? "bad" : "done") : (i === p.index ? "cur" : "")) + '"><b>' + (i + 1) + ' ' + esc(st.name) + '</b>' +
-    (st.complete ? (st.result === "nok" ? "zurückgewiesen" : "abgeschlossen") : (i === p.index ? Object.keys(st.votes).length + " von " + st.persons.length + " Stimmen" : "offen")) + '</div>').join("") + '</div>';
+    (st.complete ? (st.result === "nok" ? "zurückgewiesen" : "abgeschlossen") : (i === p.index ? Object.keys(st.votes).length + " von " + st.persons.length + " geprüft" : "offen")) + '</div>').join("") + '</div>';
   if (p.status === "released") h += '<div class="hint"><b>Freigegeben.</b> Alle Stufen sind für diese Fassung abgeschlossen.</div>';
   if (p.status === "rejected") h += '<div class="warn"><b>Zurückgewiesen in «' + esc(cur.name) + '».</b> Die Prüfung beginnt neu, sobald eine neue Version hochgeladen ist.</div>';
   if (p.status === "unassigned") h += '<div class="warn"><b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b> Zuweisung in der Extension «Freigabe».</div>';
@@ -133,35 +133,44 @@ async function renderJob(msg) {
   const canVote = p.status === "running" && cur.persons.includes(me) && !/^Achtung/.test(V.rowNote);
   if (canVote) {
     const mine = cur.votes[me], s = idsSummary();
-    h += '<div class="form"><b>Mein Votum · ' + esc(cur.name) + '</b>' + (mine ? ' <span class="mut">(bereits abgegeben, änderbar bis alle abgestimmt haben)</span>' : '') + '<div style="margin-top:6px">' +
+    h += '<div class="form"><b>Meine Prüfung · ' + esc(cur.name) + '</b>' + (mine ? ' <span class="mut">(bereits gemeldet, änderbar bis alle geprüft haben)</span>' : '') + '<div style="margin-top:6px">' +
       Object.entries(PROC.VOTES).map(([k, t]) => '<label><input type="radio" name="vote" value="' + k + '"' + (mine && mine.value === k ? " checked" : "") + '> ' + t + '</label>').join("") +
       '</div><textarea id="jComment" placeholder="Bemerkungen / Befunde (Pflicht bei «mit Bemerkungen» und «nicht i.O.»)">' + esc(mine && mine.content && mine.content.kommentar || "") + '</textarea>' +
-      '<p class="mut" style="margin:6px 0 0">' + (s ? "Das Ergebnis der IDS-Prüfung (" + s.bestanden + " bestanden, " + s.nichtBestanden + " nicht bestanden) wird mit dem Votum gespeichert. " : "Tipp: zuerst unter «IDS-Prüfung» prüfen; das Ergebnis wird dann mit dem Votum gespeichert. ") +
-      'Bei «nicht i.O.» entsteht automatisch ein BCF-Thema mit der aktuellen Ansicht und den ausgewählten Bauteilen.</p>' +
-      '<div class="btns"><button class="pri" id="jVote">Votum abgeben</button><span class="mut" id="jMsg"></span></div></div>';
+      '<p class="mut" style="margin:6px 0 0">' + (s ? "Das Ergebnis der IDS-Prüfung (" + s.bestanden + " bestanden, " + s.nichtBestanden + " nicht bestanden) wird mit deiner Prüfung gespeichert. " : "Tipp: zuerst unter «IDS-Prüfung» prüfen; das Ergebnis wird dann mitgespeichert. ") +
+      'Bei «i.O. mit Bemerkungen» und «nicht i.O.» öffnet sich das BCF-Fenster. Dein Text steht dort als Vorschlag, das Thema geht an die Modellierenden.</p>' +
+      '<div class="btns"><button class="pri" id="jVote">Prüfung melden</button><span class="mut" id="jMsg"></span></div></div>';
   } else if (p.status === "running" && !cur.persons.includes(me)) h += '<p class="mut">Du bist in dieser Stufe nicht als prüfende Person eingetragen.</p>';
   box.className = "small"; box.innerHTML = h + lastTxt;
 }
-/* Aktuelle Ansicht aus dem Viewer für ein BCF-Thema */
-async function viewpointFor(topicGuid, guids) {
+/* Aktuelle Ansicht aus dem Viewer an ein BCF-Thema hängen. guids: feste Bauteilliste; sonst die Auswahl im Viewer */
+async function viewpointFor(topicGuid, guids, what) {
+  what = what || { ansicht: true, bauteile: true };
   const v = TC.api.viewer; let camera = null, snapshot = null;
-  try { camera = await v.getCamera(); } catch (e) { /* ohne Kamera */ }
-  try { snapshot = await v.getSnapshot(); } catch (e) { /* ohne Bild */ }
-  if (!guids) {
+  if (what.ansicht) {
+    try { camera = await v.getCamera(); } catch (e) { /* ohne Kamera */ }
+    try { snapshot = await v.getSnapshot(); } catch (e) { /* ohne Bild */ }
+  }
+  if (!what.bauteile) guids = [];
+  else if (!guids) {
     guids = [];
     try { for (const s of (await v.getSelection()) || []) if (s.modelId === V.read) for (const id of s.objectRuntimeIds || []) { const el = V.byRuntime.get(id); if (el) guids.push(el.guid); } } catch (e) { /* ohne Auswahl */ }
   }
   return BCF.addViewpoint(topicGuid, { camera, guids, snapshot });
 }
+/* BCF-Fenster öffnen (es wird nie ohne Bestätigung ein Thema erstellt) */
+function askBcf(d, guids) {
+  return BCFUI.open(Object.assign({ people: PROC.people(), view: { count: guids ? guids.length : 0, attach: (guid, what) => viewpointFor(guid, guids, what) } }, d));
+}
 $("job").addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t || t.id !== "jVote") return;
   const val = ($("job").querySelector("input[name=vote]:checked") || {}).value, com = $("jComment").value.trim(), msg = $("jMsg");
-  if (!val) { msg.textContent = "Bitte ein Votum wählen."; return; }
+  if (!val) { msg.textContent = "Bitte ein Ergebnis wählen."; return; }
   if (val !== "ok" && !com) { msg.textContent = "Bitte eine Bemerkung bzw. den Befund eintragen."; return; }
   t.disabled = true; msg.textContent = "Speichere…";
   try {
     const s = idsSummary();
-    const r = await PROC.vote(V.ctx.cfg, V.row, val, com, { extra: s ? { ids: s } : null, viewpoint: guid => viewpointFor(guid) });
+    const r = await PROC.vote(V.ctx.cfg, V.row, val, com, { extra: s ? { ids: s } : null, askBcf: d => askBcf(d, null) });
+    if (r.cancelled) { t.disabled = false; msg.textContent = r.message; return; }
     await renderJob(r.message);
   } catch (err) { t.disabled = false; msg.textContent = "Fehler: " + err.message; }
 });
@@ -191,7 +200,7 @@ function wireFile(selId, inputId, localKey, ext, onReady) {
 
 /* ---------- SmartViews ---------- */
 async function svLoad() {
-  V.svSets = []; V.svRes = null; $("svList").hidden = true; $("svLegend").innerHTML = ""; $("svSetWrap").hidden = true; $("svAll").disabled = true;
+  V.svSets = []; V.svRes = null; $("svList").hidden = true; $("svSplit").hidden = true; $("svLegend").innerHTML = ""; $("svSetWrap").hidden = true; $("svAll").disabled = true;
   if (!$("svFile").value) { $("svMsg").textContent = "Datei wählen. Ein Klick auf eine SmartView färbt das Modell ein."; return; }
   $("svMsg").textContent = "Lese SmartViews…";
   const f = await fileText("svFile", "sv"); if (!f) return;
@@ -202,33 +211,83 @@ async function svLoad() {
 }
 function svRenderList() {
   const set = V.svSets[+$("svSet").value || 0]; if (!set) return;
-  $("svMsg").textContent = set.views.length + " SmartViews" + (set.description ? " · " + set.description : "") + ". Anklicken färbt das Modell ein.";
-  $("svList").hidden = false; $("svAll").disabled = false;
+  $("svMsg").textContent = set.views.length + " SmartViews. Anklicken färbt das Modell ein.";
+  $("svList").hidden = false; $("svSplit").hidden = false; $("svAll").disabled = false;
   $("svList").innerHTML = set.views.map((v, i) => '<button class="it" data-i="' + i + '"><span></span><span class="n">' + esc(v.title) + '</span><span class="c" id="svc' + i + '"></span></button>').join("");
+  layoutSv();
+}
+/* Höhe der beiden Bereiche: Liste der SmartViews oben (verschiebbar), Farbliste unten füllt den Rest */
+function layoutSv() {
+  const tab = $("tab-sv"); if (tab.hidden) return;
+  tab.style.height = Math.max(320, window.innerHeight - tab.getBoundingClientRect().top - 8) + "px";
+  const list = $("svList"), max = Math.max(80, tab.clientHeight - (list.offsetTop - tab.offsetTop) - 130);
+  let h = V.svH; if (!h) { try { h = +localStorage.getItem("svH") || 0; } catch (e) { h = 0; } }
+  if (!h) h = Math.round(max * 0.45);
+  list.style.height = Math.max(60, Math.min(h, max)) + "px";
+}
+window.addEventListener("resize", layoutSv);
+{
+  const sp = $("svSplit"); let startY = 0, startH = 0;
+  const setH = h => { V.svH = Math.max(60, h); try { localStorage.setItem("svH", String(V.svH)); } catch (e) { /* ohne Speichern */ } layoutSv(); };
+  sp.addEventListener("pointerdown", e => { startY = e.clientY; startH = $("svList").offsetHeight; sp.setPointerCapture(e.pointerId); e.preventDefault(); });
+  sp.addEventListener("pointermove", e => { if (sp.hasPointerCapture(e.pointerId)) setH(startH + e.clientY - startY); });
+  sp.addEventListener("keydown", e => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); setH($("svList").offsetHeight + (e.key === "ArrowDown" ? 30 : -30)); } });
 }
 function markView(i) { for (const b of $("svList").querySelectorAll(".it")) b.classList.toggle("on", String(i) === b.dataset.i); }
+async function svPaint() {
+  const r = V.svRes;
+  await TC.api.viewer.setObjectState(undefined, { color: "reset", visible: "reset" });
+  if (r.shown.size < MODEL.elements.length) await hide(MODEL.elements.filter(el => !r.shown.has(el)));
+  for (const g of r.groups) if (g.color) await paint(g.els, g.color);
+  V.isolated = null;
+}
 async function svApply(i) {
   const set = V.svSets[+$("svSet").value || 0], view = set && set.views[i]; if (!view) return;
   await ensureModel(); markView(i);
   status("SmartView «" + view.title + "» wird angewendet…");
   const r = SV.evaluate(view, MODEL.elements); V.svRes = r; V.svView = view;
-  await TC.api.viewer.setObjectState(undefined, { color: "reset", visible: "reset" });
-  if (r.shown.size < MODEL.elements.length) await hide(MODEL.elements.filter(el => !r.shown.has(el)));
-  for (const g of r.groups) if (g.color) await paint(g.els, g.color);
-  svCount(i, r);
-  $("svLegend").innerHTML = '<h2>' + esc(view.title) + '</h2>' + (r.unsupported.length ? '<div class="warn small">Nicht unterstützt und darum übersprungen: ' + esc(r.unsupported.join(", ")) + '</div>' : '') +
-    '<p class="small mut">' + r.shown.size + ' Bauteile' + (r.missing ? ' · <b style="color:var(--bad)">' + r.missing + ' ohne Wert</b>' : ' · alle mit Wert') + '. Klick auf eine Zeile wählt die Bauteile im Modell aus.</p>' +
-    '<div class="lst">' + r.groups.map((g, k) => '<button class="it" data-g="' + k + '"><span class="sw" style="background:' + (g.color ? SV.hex(g.color) : "#fff") + ';opacity:' + (g.color && g.color.a < 255 ? .45 : 1) + '"></span><span class="n">' + esc(g.label) + '</span><span class="c">' + g.els.length + '</span></button>').join("") + '</div>';
+  await svPaint();
+  svCount(i, r); svLegend();
   status("SmartView «" + view.title + "» angewendet.");
 }
+function svLegend() {
+  const r = V.svRes, view = V.svView;
+  $("svLegend").innerHTML = '<h2>' + esc(view.title) + '</h2>' + (r.unsupported.length ? '<div class="warn small">Nicht unterstützt und darum übersprungen: ' + esc(r.unsupported.join(", ")) + '</div>' : '') +
+    '<p class="small mut" style="margin:2px 0">' + r.shown.size + ' Bauteile' + (r.missing ? ' · <b style="color:var(--bad)">' + r.missing + ' ohne Wert</b>' : ' · alle mit Wert') + ' · Klick wählt aus, Rechtsklick isoliert.' +
+    (V.isolated !== null && V.isolated !== undefined ? ' <button class="sm" id="svUndo">Isolierung aufheben</button>' : '') + '</p>' +
+    '<div class="lst">' + r.groups.map((g, k) => '<button class="it' + (V.isolated === k ? " on" : "") + '" data-g="' + k + '"><span class="sw" style="background:' + (g.color ? SV.hex(g.color) : "#fff") + ';opacity:' + (g.color && g.color.a < 255 ? .45 : 1) + '"></span><span class="n">' + esc(g.label) + '</span><span class="c">' + g.els.length + '</span></button>').join("") + '</div>';
+}
 function svCount(i, r) { const c = $("svc" + i); if (c) c.innerHTML = r.missing ? '<span class="pill p-bad">' + r.missing + ' ohne Wert</span>' : '<span class="pill p-ok">vollständig</span>'; }
+async function svIsolate(k) {
+  const g = V.svRes.groups[k], keep = new Set(g.els);
+  for (const part of chunk(rtOf(g.els), 4000)) await TC.api.viewer.setObjectState(sel(part), { visible: true });
+  await hide(MODEL.elements.filter(el => !keep.has(el)));
+  V.isolated = k; svLegend(); status(g.els.length + " Bauteile isoliert: " + g.label);
+}
+async function svUnisolate() { if (!V.svRes) return; await svPaint(); svLegend(); status("Isolierung aufgehoben."); }
 $("svList").addEventListener("click", e => { const b = e.target.closest(".it"); if (b) svApply(+b.dataset.i).catch(fail); });
 $("svLegend").addEventListener("click", async e => {
+  if (e.target.id === "svUndo") return svUnisolate().catch(fail);
   const b = e.target.closest(".it"); if (!b || !V.svRes) return;
   try { const g = V.svRes.groups[+b.dataset.g], n = await select(g.els); status(n + " Bauteile ausgewählt: " + g.label); } catch (err) { fail(err); }
 });
+/* Rechtsklick auf eine Zeile der Farbliste: Menü mit Isolieren / Aufheben / Auswählen */
+$("svLegend").addEventListener("contextmenu", e => {
+  const b = e.target.closest(".it"); if (!b || !V.svRes) return;
+  e.preventDefault();
+  const m = $("ctx"); m.dataset.g = b.dataset.g; m.hidden = false;
+  m.querySelector("[data-c=undo]").disabled = V.isolated === null || V.isolated === undefined;
+  m.style.left = Math.max(4, Math.min(e.clientX, window.innerWidth - m.offsetWidth - 6)) + "px"; m.style.top = Math.max(4, Math.min(e.clientY, window.innerHeight - m.offsetHeight - 6)) + "px";
+  m.querySelector("button").focus();
+});
+$("ctx").addEventListener("click", async e => {
+  const c = e.target.dataset.c, k = +$("ctx").dataset.g; $("ctx").hidden = true; if (!c) return;
+  try { if (c === "iso") await svIsolate(k); if (c === "undo") await svUnisolate(); if (c === "sel") { const g = V.svRes.groups[k], n = await select(g.els); status(n + " Bauteile ausgewählt: " + g.label); } } catch (err) { fail(err); }
+});
+document.addEventListener("click", e => { if (!e.target.closest("#ctx")) $("ctx").hidden = true; });
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("ctx").hidden = true; });
 $("svSet").onchange = svRenderList;
-$("svReset").onclick = $("idsReset").onclick = () => resetColors().then(() => { markView(null); status("Farben zurückgesetzt."); }).catch(fail);
+$("svReset").onclick = $("idsReset").onclick = () => resetColors().then(() => { markView(null); V.isolated = null; if (V.svRes) svLegend(); status("Farben zurückgesetzt."); }).catch(fail);
 $("svAll").onclick = async () => {
   try {
     await ensureModel(); const set = V.svSets[+$("svSet").value || 0]; let bad = 0;
@@ -248,6 +307,16 @@ async function idsLoad() {
   updateButtons();
 }
 function updateButtons() { $("idsRun").disabled = !(V.ids && V.model); }
+/* Wirksames Ergebnis einer Anforderung: zugelassene Fehler zählen nicht als Fehler */
+const eff = r => (r.status === "fail" && V.accept[r.spec.name] ? "acc" : r.status);
+function sum() {
+  if (V.sum) return V.sum;
+  const R = V.res, s = { pass: 0, fail: 0, acc: 0, na: 0, failedSet: new Set(), valid: [] };
+  for (const r of R.results) { const e = eff(r); s[e]++; if (e === "fail") { s.valid.push(r); for (const i of r.failEls) s.failedSet.add(i); } }
+  s.failedElements = s.failedSet.size;
+  return (V.sum = s);
+}
+function idsSummary() { if (!V.res) return null; const s = sum(); return { datei: V.idsName, bestanden: s.pass, nichtBestanden: s.fail, zugelassen: s.acc, ohneBauteil: s.na, bauteile: V.res.elements, bauteileMitFehlern: s.failedElements }; }
 $("idsRun").onclick = async () => {
   const b = $("idsRun"); b.disabled = true; clearErr();
   try {
@@ -261,37 +330,42 @@ $("idsRun").onclick = async () => {
       if (!els.length) throw new Error("Es ist kein Bauteil dieses Modells sichtbar.");
     }
     status("IDS-Prüfung läuft…"); bar(0);
-    V.res = await IDS.run(V.ids, els, { strict: $("oStrict").checked, strictTypes: $("oTypes").checked, onProgress: (d, n) => { bar(d / n); status("IDS-Prüfung läuft… " + d + " / " + n + " Anforderungen"); } });
-    V.res.note = note; V.res.checked = els; V.failIndex = null; V.open = -1;
+    V.res = await IDS.run(V.ids, els, { strict: false, strictTypes: $("oTypes").checked, onProgress: (d, n) => { bar(d / n); status("IDS-Prüfung läuft… " + d + " / " + n + " Anforderungen"); } });
+    V.res.note = note; V.res.checked = els; V.failIndex = null; V.open = -1; V.sum = null;
     bar(null); status("IDS-Prüfung abgeschlossen: " + els.length + " Bauteile" + note + ", " + V.ids.specs.length + " Anforderungen, " + (V.res.ms / 1000).toFixed(1) + " s.");
-    $("idsFilter").value = V.res.fail ? "fail" : "";
+    $("idsFilter").value = sum().fail ? "fail" : "";
     idsRender(); renderJob();
   } catch (e) { bar(null); fail(e); }
   b.disabled = false;
 };
 function idsRender() {
   const R = V.res; if (!R) return;
-  $("idsOut").hidden = false;
-  $("idsKpi").innerHTML = [["bestanden", R.pass, "ok"], ["nicht bestanden", R.fail, "bad"], ["nicht anwendbar", R.na, "mut"], ["Bauteile mit Fehlern", R.failedElements + " / " + R.elements, R.failedElements ? "bad" : "ok"]]
+  const s = sum();
+  $("idsOut").hidden = false; $("idsBcfAll").disabled = !s.fail;
+  $("idsKpi").innerHTML = [["bestanden", s.pass, "ok"], ["nicht bestanden", s.fail, "bad"], ["Fehler zugelassen", s.acc, "wait"], ["∅ nichts gefunden", s.na, "mut"], ["Bauteile mit Fehlern", s.failedElements + " / " + R.elements, s.failedElements ? "bad" : "ok"]]
     .map(k => '<div class="kpi"><b style="color:var(--' + k[2] + ')">' + k[1] + '</b>' + k[0] + '</div>').join("");
   const flt = $("idsFilter").value, q = $("idsSearch").value.trim().toLowerCase();
-  const rows = R.results.map((r, i) => [r, i]).filter(([r]) => (!flt || r.status === flt) && (!q || r.spec.name.toLowerCase().includes(q)));
+  const rows = R.results.map((r, i) => [r, i]).filter(([r]) => (!flt || eff(r) === flt) && (!q || r.spec.name.toLowerCase().includes(q)));
   $("idsCount").textContent = rows.length + " von " + R.results.length + " Anforderungen";
-  const pill = r => r.status === "pass" ? '<span class="pill p-ok">ok</span>' : r.status === "fail" ? '<span class="pill p-bad">Fehler</span>' : '<span class="pill p-n">n. a.</span>';
-  $("idsList").innerHTML = rows.slice(0, 600).map(([r, i]) => '<button class="it' + (i === V.open ? " on" : "") + '" data-i="' + i + '">' + pill(r) + '<span class="n">' + esc(r.spec.name) + '</span><span class="c">' +
-    (r.status === "na" ? "" : r.failEls.length ? r.failEls.length + " / " + r.applicable : r.applicable) + '</span></button>' + (i === V.open ? idsDetail(r, i) : "")).join("") || '<div class="det2">Keine Anforderung in dieser Auswahl.</div>';
+  const pill = r => ({ pass: '<span class="pill p-ok" title="bestanden">✓</span>', fail: '<span class="pill p-bad" title="nicht bestanden">✕</span>', acc: '<span class="pill p-wait" title="Fehler zugelassen">zugelassen</span>', na: '<span class="pill p-n" title="Kein passendes Bauteil im Modell gefunden">∅</span>' })[eff(r)];
+  $("idsList").innerHTML = rows.slice(0, 600).map(([r, i]) => '<button class="it' + (i === V.open ? " on" : "") + '" data-i="' + i + '">' + pill(r) + '<span class="n"' + (r.status === "na" ? ' style="color:var(--mut)"' : '') + '>' + esc(r.spec.name) + '</span><span class="c">' +
+    (r.status === "na" ? "nichts gefunden" : r.failEls.length ? r.failEls.length + " / " + r.applicable : r.applicable) + '</span></button>' + (i === V.open ? idsDetail(r, i) : "")).join("") || '<div class="det2">Keine Anforderung in dieser Auswahl.</div>';
 }
 function idsDetail(r, i) {
   const sp = r.spec, counts = new Array(r.reasons.length).fill(0); for (const w of r.failWhy) counts[w]++;
-  const order = counts.map((c, k) => [c, k]).sort((a, b) => b[0] - a[0]);
+  const order = counts.map((c, k) => [c, k]).sort((a, b) => b[0] - a[0]), acc = V.accept[sp.name];
   return '<div class="det2">' + (sp.description ? '<p>' + esc(sp.description) + '</p>' : '') +
     '<b>Gilt für</b><ul>' + sp.applicability.map(f => '<li>' + esc(IDS.facetText(f)) + '</li>').join("") + '</ul>' +
     '<b>Verlangt</b><ul>' + sp.requirements.map(f => '<li>' + esc(IDS.facetText(f)) + (f.cardinality !== "required" ? " (" + (f.cardinality === "optional" ? "freiwillig" : "verboten") + ")" : "") + '</li>').join("") + '</ul>' +
-    (r.note ? '<p>' + esc(r.note) + '</p>' : '') +
+    (r.status === "na" ? '<p>∅ Im Modell wurde kein passendes Bauteil gefunden. Die Anforderung wurde darum nicht geprüft.</p>' : '') +
+    (acc ? '<p><b>Fehler zugelassen</b> von ' + esc(acc.von || "?") + (acc.zeit ? ' am ' + fmtDate(acc.zeit) : '') + (acc.grund ? ': ' + esc(acc.grund) : '') + '. Die Anforderung zählt im Projekt nicht als Fehler.</p>' : '') +
     (r.failEls.length ? '<b>' + r.failEls.length + ' von ' + r.applicable + ' Bauteilen nicht in Ordnung</b><ul>' + order.slice(0, 30).map(([c, k]) => '<li><a href="#" data-why="' + k + '" data-i="' + i + '">' + c + ' ×</a> ' + esc(r.reasons[k]) + '</li>').join("") + (order.length > 30 ? '<li>… ' + (order.length - 30) + ' weitere Begründungen (siehe Excel)</li>' : '') + '</ul>' +
-      '<div class="btns"><button class="sm" data-act="show" data-i="' + i + '">Im Modell zeigen</button><button class="sm" data-act="select" data-i="' + i + '">Nur auswählen</button><button class="sm" data-act="bcf" data-i="' + i + '">BCF-Thema erstellen</button></div><span class="mut" id="idsAct' + i + '"></span>'
+      '<div class="btns"><button class="sm" data-act="show" data-i="' + i + '">Im Modell zeigen</button><button class="sm" data-act="select" data-i="' + i + '">Nur auswählen</button><button class="sm" data-act="bcf" data-i="' + i + '">BCF-Thema…</button>' +
+      (PROC.can.verwalten ? '<button class="sm" data-act="accept" data-i="' + i + '">' + (acc ? "Zulassung aufheben" : "Fehler zulassen…") + '</button>' : '') + '</div><span class="mut" id="idsAct' + i + '"></span>'
       : (r.status === "pass" ? '<p>Alle ' + r.applicable + ' Bauteile erfüllen die Anforderung.</p>' : '')) + '</div>';
 }
+const reasonLines = (r, max) => { const counts = new Array(r.reasons.length).fill(0); for (const w of r.failWhy) counts[w]++; return counts.map((c, k) => [c, k]).sort((x, y) => y[0] - x[0]).slice(0, max).map(([c, k]) => "- " + c + " × " + r.reasons[k]); };
+const modellierer = () => (V.row ? PROC.emailOf(PROC.state(V.ctx.cfg, V.row).stages[0].persons[0]) : "");
 $("idsFilter").onchange = () => { V.open = -1; idsRender(); };
 $("idsSearch").oninput = () => { V.open = -1; idsRender(); };
 $("idsList").addEventListener("click", async e => {
@@ -307,26 +381,61 @@ $("idsList").addEventListener("click", async e => {
         const n = await select(r.failEls); status(n + " fehlerhafte Bauteile rot markiert und ausgewählt.");
       }
       if (act.dataset.act === "bcf") {
-        act.disabled = true; out.textContent = "Erstelle BCF-Thema…";
-        const counts = new Array(r.reasons.length).fill(0); for (const w of r.failWhy) counts[w]++;
-        const text = "IDS-Anforderung «" + r.spec.name + "» ist bei " + r.failEls.length + " von " + r.applicable + " Bauteilen nicht erfüllt.\n\nModell: " + V.model.name + "\nIDS: " + V.idsName + "\n\n" +
-          counts.map((c, k) => [c, k]).sort((x, y) => y[0] - x[0]).slice(0, 15).map(([c, k]) => "- " + c + " × " + r.reasons[k]).join("\n") + "\n\nErstellt durch die Prüf-Extension.";
-        const t = await BCF.createTopic({ title: "IDS: " + r.spec.name + " (" + V.model.name + ")", description: text });
-        let extra = "";
-        try { await select(r.failEls); await viewpointFor(t.guid, r.failEls.slice(0, 500).map(x => MODEL.elements[x].guid)); extra = " mit Ansicht und " + Math.min(500, r.failEls.length) + " Bauteilen"; } catch (err) { extra = " (ohne Ansicht: " + err.message.slice(0, 80) + ")"; }
-        out.textContent = "BCF-Thema erstellt" + extra + "."; act.disabled = false;
+        const text = "IDS-Anforderung «" + r.spec.name + "» ist bei " + r.failEls.length + " von " + r.applicable + " Bauteilen nicht erfüllt.\n\nModell: " + V.model.name + "\nIDS: " + V.idsName + "\n\n" + reasonLines(r, 15).join("\n");
+        await select(r.failEls);
+        const t = await askBcf({ title: "IDS: " + r.spec.name + " (" + V.model.name + ")", description: text, assignedTo: modellierer() }, r.failEls.slice(0, 1000).map(x => MODEL.elements[x].guid));
+        out.textContent = t ? "BCF-Thema erstellt" + (t.hinweis ? " (" + t.hinweis + ")" : "") + "." : "Abgebrochen – kein Thema erstellt.";
+      }
+      if (act.dataset.act === "accept") {
+        const name = r.spec.name, next = Object.assign({}, V.accept);
+        if (next[name]) delete next[name];
+        else { const grund = await askText("Fehler zulassen", "Die Anforderung «" + name + "» zählt danach im ganzen Projekt, bei allen Modellen, nicht mehr als Fehler. Das lässt sich jederzeit wieder aufheben.", "Begründung (z. B. «gilt in diesem Projekt nicht»)"); if (grund === null) return; next[name] = { von: PROC.nameOf(TC.user.id), zeit: new Date().toISOString(), grund: grund.trim() }; }
+        act.disabled = true; await TC.writeJson("ids-ausnahmen.json", next);
+        V.accept = next; V.sum = null; V.failIndex = null; idsRender(); renderJob(); status(next[name] ? "Fehler zugelassen: " + name : "Zulassung aufgehoben: " + name);
       }
       return;
     }
     if (it) { const i = +it.dataset.i; V.open = V.open === i ? -1 : i; idsRender(); }
   } catch (err) { fail(err); if (act) act.disabled = false; }
 });
+function askText(title, text, label) {
+  return new Promise(res => {
+    const d = document.createElement("dialog"); d.className = "bcfdlg";
+    d.innerHTML = '<h2 style="margin-top:0">' + esc(title) + '</h2><p class="small">' + esc(text) + '</p><label class="f">' + esc(label) + '<input class="txt" id="atV"></label><div class="btns"><button class="pri" id="atOk">Zulassen</button><button id="atNo">Abbrechen</button></div>';
+    document.body.appendChild(d);
+    const done = v => { d.close(); d.remove(); res(v); };
+    d.querySelector("#atOk").onclick = () => done(d.querySelector("#atV").value); d.querySelector("#atNo").onclick = () => done(null);
+    d.addEventListener("cancel", e => { e.preventDefault(); done(null); });
+    d.showModal(); d.querySelector("#atV").focus();
+  });
+}
+/* Ein gemeinsames BCF-Thema für alle gültigen (nicht zugelassenen) Fehler; die Detailliste liegt als Excel im Projekt */
+$("idsBcfAll").onclick = async e => {
+  const b = e.currentTarget; b.disabled = true;
+  try {
+    const s = sum(), w = workbook(), MAXL = 60;
+    const lines = s.valid.slice().sort((x, y) => y.failEls.length - x.failEls.length).slice(0, MAXL).map(r => "- " + r.spec.name + ": " + r.failEls.length + " von " + r.applicable + " Bauteilen");
+    const text = "IDS-Prüfung des Modells «" + V.model.name + "»: " + s.fail + " Anforderungen nicht erfüllt, " + s.failedElements + " von " + V.res.elements + " Bauteilen betroffen.\n\nIDS: " + V.idsName + "\nGeprüft am: " + new Date().toLocaleString("de-CH") + "\n\nNoch zu erfüllen:\n" + lines.join("\n") +
+      (s.valid.length > MAXL ? "\n… und " + (s.valid.length - MAXL) + " weitere" : "") + "\n\nVollständige Liste je Bauteil (Excel): " + TC.DATA_FOLDER + "/Berichte/" + w.name +
+      "\nAktueller Stand: Modell im 3D-Viewer öffnen → Panel «Prüfung» → IDS-Prüfung starten.";
+    const guids = [...s.failedSet].slice(0, 1000).map(x => MODEL.elements[x].guid);
+    await select([...s.failedSet]);
+    const t = await askBcf({ title: "IDS-Prüfung: " + V.model.name + " – " + s.fail + " Anforderungen nicht erfüllt", description: text, assignedTo: modellierer(), intro: "Ein Thema für alle noch offenen IDS-Fehler. Zugelassene Fehler sind nicht enthalten. Der Excel-Bericht wird beim Erstellen im Projekt abgelegt." }, guids);
+    if (!t) status("Abgebrochen – kein Thema erstellt.");
+    else {
+      let extra = "";
+      try { const f = await subFolder("Berichte"); await TC.uploadText(f.id, w.name, w.bytes); extra = " Excel-Bericht abgelegt: " + TC.DATA_FOLDER + "/Berichte/" + w.name; } catch (err) { extra = " Der Excel-Bericht konnte nicht abgelegt werden: " + err.message; }
+      status("BCF-Thema für alle Fehler erstellt" + (t.hinweis ? " (" + t.hinweis + ")" : "") + "." + extra);
+    }
+  } catch (err) { fail(err); }
+  b.disabled = false;
+};
 $("idsColor").onclick = async () => {
   try {
-    const R = V.res;
+    const R = V.res, s = sum();
     await resetColors();
-    await paint(R.checked.filter(el => !R.failedSet.has(el.i)), GREEN); await paint([...R.failedSet], RED);
-    status("Eingefärbt: rot = mindestens eine Anforderung nicht erfüllt (" + R.failedElements + "), grün = in Ordnung (" + (R.elements - R.failedElements) + ").");
+    await paint(R.checked.filter(el => !s.failedSet.has(el.i)), GREEN); await paint([...s.failedSet], RED);
+    status("Eingefärbt: rot = mindestens eine Anforderung nicht erfüllt (" + s.failedElements + "), grün = in Ordnung (" + (R.elements - s.failedElements) + ").");
   } catch (e) { fail(e); }
 };
 /* Auswahl im Viewer: zeigen, welche Anforderungen das Bauteil nicht erfüllt */
@@ -335,23 +444,23 @@ function showSelection(data) {
   const hit = (data || []).find(s => s.modelId === V.read && (s.objectRuntimeIds || []).length);
   if (!hit || hit.objectRuntimeIds.length !== 1) { box.hidden = true; return; }
   const el = V.byRuntime.get(hit.objectRuntimeIds[0]); if (!el) { box.hidden = true; return; }
-  if (!V.failIndex) { V.failIndex = new Map(); V.res.results.forEach((r, si) => r.failEls.forEach((x, n) => { const l = V.failIndex.get(x); l ? l.push([si, r.failWhy[n]]) : V.failIndex.set(x, [[si, r.failWhy[n]]]); })); }
+  if (!V.failIndex) { V.failIndex = new Map(); V.res.results.forEach((r, si) => { if (eff(r) === "fail") r.failEls.forEach((x, n) => { const l = V.failIndex.get(x); l ? l.push([si, r.failWhy[n]]) : V.failIndex.set(x, [[si, r.failWhy[n]]]); }); }); }
   const f = V.failIndex.get(el.i) || [];
   box.hidden = false;
   box.innerHTML = '<b>' + esc(el.name || "(ohne Name)") + '</b> · ' + esc(el.cls) + '<br>' + (f.length ? f.length + ' Anforderung(en) nicht erfüllt:<ul style="margin:4px 0;padding-left:18px">' + f.slice(0, 12).map(([si, w]) => '<li><b>' + esc(V.res.results[si].spec.name) + '</b>: ' + esc(V.res.results[si].reasons[w]) + '</li>').join("") + (f.length > 12 ? '<li>… ' + (f.length - 12) + ' weitere</li>' : '') + '</ul>' : 'Alle geprüften Anforderungen sind erfüllt.');
 }
 /* Excel-Bericht */
 function workbook() {
-  const R = V.res, wb = XLSX.utils.book_new(), st = { pass: "bestanden", fail: "nicht bestanden", na: "nicht anwendbar" };
+  const R = V.res, s = sum(), wb = XLSX.utils.book_new(), st = { pass: "bestanden", fail: "nicht bestanden", acc: "Fehler zugelassen", na: "nichts gefunden" };
   const head = [["IDS-Prüfbericht"], ["Modell", V.model.name], ["IDS-Datei", V.idsName], ["Datum", new Date().toLocaleString("de-CH")], ["Geprüft von", PROC.nameOf(TC.user.id)],
-    ["Geprüfte Bauteile" + (R.note || ""), R.elements], ["Bauteile mit Fehlern", R.failedElements], ["Anforderungen bestanden", R.pass], ["Anforderungen nicht bestanden", R.fail], ["Anforderungen nicht anwendbar", R.na],
-    ["Optionen", ($("oStrict").checked ? "IDS streng; " : "") + ($("oTypes").checked ? "Datentyp genau" : "Datentyp tolerant")], [],
+    ["Geprüfte Bauteile" + (R.note || ""), R.elements], ["Bauteile mit Fehlern", s.failedElements], ["Anforderungen bestanden", s.pass], ["Anforderungen nicht bestanden", s.fail], ["Fehler zugelassen", s.acc], ["Ohne passendes Bauteil (nichts gefunden)", s.na],
+    ["Optionen", $("oTypes").checked ? "Datentyp genau" : "Datentyp tolerant"], [],
     ["Anforderung", "Ergebnis", "Passende Bauteile", "Fehlerhafte Bauteile", "Hinweis"]];
-  const ws1 = XLSX.utils.aoa_to_sheet(head.concat(R.results.map(r => [r.spec.name, st[r.status], r.applicable, r.failEls.length, r.note])));
+  const ws1 = XLSX.utils.aoa_to_sheet(head.concat(R.results.map(r => [r.spec.name, st[eff(r)], r.applicable, r.failEls.length, eff(r) === "acc" ? "zugelassen von " + (V.accept[r.spec.name].von || "?") + (V.accept[r.spec.name].grund ? ": " + V.accept[r.spec.name].grund : "") : r.note])));
   ws1["!cols"] = [{ wch: 60 }, { wch: 18 }, { wch: 16 }, { wch: 18 }, { wch: 50 }];
   XLSX.utils.book_append_sheet(wb, ws1, "Übersicht");
   const rows = [["Anforderung", "GlobalId", "IFC-Klasse", "Name", "Begründung"]], MAX = 200000;
-  outer: for (const r of R.results) for (let n = 0; n < r.failEls.length; n++) { const el = MODEL.elements[r.failEls[n]]; rows.push([r.spec.name, el.guid, el.cls, el.name, r.reasons[r.failWhy[n]]]); if (rows.length > MAX) { rows.push(["… gekürzt nach " + MAX + " Zeilen"]); break outer; } }
+  outer: for (const r of s.valid) for (let n = 0; n < r.failEls.length; n++) { const el = MODEL.elements[r.failEls[n]]; rows.push([r.spec.name, el.guid, el.cls, el.name, r.reasons[r.failWhy[n]]]); if (rows.length > MAX) { rows.push(["… gekürzt nach " + MAX + " Zeilen"]); break outer; } }
   const ws2 = XLSX.utils.aoa_to_sheet(rows); ws2["!cols"] = [{ wch: 50 }, { wch: 24 }, { wch: 22 }, { wch: 30 }, { wch: 90 }];
   XLSX.utils.book_append_sheet(wb, ws2, "Fehler");
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "_");
@@ -373,18 +482,20 @@ $("idsXlsUp").onclick = async e => {
 $("idsSave").onclick = async e => {
   const b = e.currentTarget; b.disabled = true;
   try {
-    const R = V.res; if (!V.key) throw new Error("Das Modell konnte keiner Datei im Projekt zugeordnet werden.");
-    await PROC.saveCheck(V.key, V.fassung, R, { datei: V.model.name, ids: V.idsName, bauteile: R.elements, bauteileMitFehlern: R.failedElements, nurSichtbare: !!R.note, streng: $("oStrict").checked, datentypGenau: $("oTypes").checked,
-      nichtBestanden: R.results.filter(r => r.status === "fail").slice(0, 300).map(r => ({ anforderung: r.spec.name, passend: r.applicable, fehlerhaft: r.failEls.length, hinweis: r.note || undefined })) });
+    const R = V.res, s = sum(); if (!V.key) throw new Error("Das Modell konnte keiner Datei im Projekt zugeordnet werden.");
+    await PROC.saveCheck(V.key, V.fassung, { pass: s.pass, fail: s.fail, na: s.na + s.acc }, { datei: V.model.name, ids: V.idsName, bauteile: R.elements, bauteileMitFehlern: s.failedElements, zugelassen: s.acc, nurSichtbare: !!R.note, datentypGenau: $("oTypes").checked,
+      nichtBestanden: s.valid.slice(0, 300).map(r => ({ anforderung: r.spec.name, passend: r.applicable, fehlerhaft: r.failEls.length })) });
     status("Ergebnis gespeichert. Es erscheint beim Modell in der Extension «Freigabe»."); renderJob();
   } catch (err) { fail(err); }
   b.disabled = false;
 };
 
 /* ---------- Start ---------- */
+$("bList").onclick = () => { if (!TC.openPopout("project", "../project/app.html")) fail(new Error("Das Fenster wurde blockiert (Popup-Blocker). Bitte Pop-ups für diese Seite erlauben.")); };
 async function start() {
   try {
     await TC.connect(); await TC.getProject(); TC.user = await TC.api.user.getUser(); await TC.getToken();
+    TC.servePopout();
     TC.on((event, data) => {
       if (event === "viewer.onSelectionChanged") showSelection(data);
       if (event === "viewer.onModelStateChanged") loadModels().catch(fail);
@@ -394,7 +505,10 @@ async function start() {
     await loadModels();
     try {
       V.ctx = await PLAN.loadContext();
+      V.accept = (await TC.readJson("ids-ausnahmen.json")) || {};
     } catch (e) { V.ctx = { files: [], cfg: {}, plan: null, rows: [] }; fail(new Error("Der Freigabestand konnte nicht geladen werden (" + e.message + "). SmartViews und IDS-Prüfung funktionieren mit Dateien vom Computer trotzdem.")); }
+    await PROC.loadRights(V.ctx.cfg);
+    if (!PROC.can.nutzen) { document.querySelector("main").innerHTML = '<h1>Prüfung</h1><div class="warn">Du hast keine Berechtigung für diese Extension. Bitte wende dich an die Projektadministration.</div>'; return; }
     matchRow(); await renderJob();
     if (fillFiles("svFile", ".bcsv", V.ctx.cfg.svFileId, "sv")) svLoad().catch(fail);
     if (fillFiles("idsFile", ".ids", V.ctx.cfg.idsFileId, "ids")) idsLoad().catch(fail);

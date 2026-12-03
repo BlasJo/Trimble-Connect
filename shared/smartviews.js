@@ -92,7 +92,7 @@ const SV = {
   /* SmartView auswerten.
      Ergebnis: shown (Set der Bauteile), groups [{label, color{r,g,b,a}, els[], kind}], unsupported [Texte] */
   evaluate(view, elements) {
-    const shown = new Set(), color = new Map(), label = new Map(), transparent = new Set(), unsupported = new Set();
+    const shown = new Set(), color = new Map(), label = new Map(), transparent = new Set(), unsupported = new Set(), missing = new Set();
     const hasAdd = view.rules.some(r => /^add$/i.test(r.action.type));
     if (!hasAdd) for (const el of elements) shown.add(el);
     let autoIdx = 0; const autoColor = new Map();
@@ -105,18 +105,18 @@ const SV = {
         if (ok === null) { unsupported.add("Bedingung «" + rule.cond.type + "»"); break; }
         if (ok) hits.push([el, vals]);
       }
-      const what = (rule.prop.pset && rule.prop.type.toLowerCase() !== "summary" ? rule.prop.pset + "." : "") + rule.prop.name;
       if (act === "add") for (const [el] of hits) shown.add(el);
-      else if (act === "remove") for (const [el] of hits) { shown.delete(el); color.delete(el); label.delete(el); transparent.delete(el); }
+      else if (act === "remove") for (const [el] of hits) { shown.delete(el); color.delete(el); label.delete(el); transparent.delete(el); missing.delete(el); }
       else if (act === "setcolored") {
         const c = { r: rule.action.r ?? 128, g: rule.action.g ?? 128, b: rule.action.b ?? 128, a: rule.action.a ?? 255 };
-        const cond = rule.cond.type.toLowerCase(), text = /notdefined|undefined/.test(cond) ? what + ": kein Wert" : what + " " + rule.cond.type.replace(/^String|^Numeric/, "") + (rule.cond.value ? " «" + rule.cond.value + "»" : "");
-        for (const [el] of hits) { color.set(el, c); label.set(el, text); }
+        const cond = rule.cond.type.toLowerCase(), miss = /notdefined|undefined|doesnotexist/.test(cond);
+        const text = miss ? "kein Wert" : (rule.cond.value || (/defined|exists/.test(cond) ? "Wert vorhanden" : rule.cond.type));
+        for (const [el] of hits) { color.set(el, c); label.set(el, text); miss ? missing.add(el) : missing.delete(el); }
       } else if (act === "setautocolored") {
         for (const [el, vals] of hits) {
           const key = vals.length ? vals.map(v => (typeof v === "boolean" ? (v ? "Ja" : "Nein") : String(v))).join(", ") : "(kein Wert)";
           if (!autoColor.has(key)) autoColor.set(key, this.rgb(this.PALETTE[autoIdx % this.PALETTE.length], 255)), autoIdx++;
-          color.set(el, autoColor.get(key)); label.set(el, what + " = " + key);
+          color.set(el, autoColor.get(key)); label.set(el, key); missing.delete(el);
         }
       } else if (act === "settransparent") for (const [el] of hits) transparent.add(el);
       else if (act === "setopaque" || act === "setnottransparent") for (const [el] of hits) transparent.delete(el);
@@ -129,10 +129,10 @@ const SV = {
     }
     const groups = new Map();
     for (const el of shown) {
-      const c = color.get(el), tr = transparent.has(el), l = label.get(el) || (tr ? "transparent" : "ohne Farbregel");
-      const key = l + "|" + (c ? this.hex(c) : "") + "|" + tr;
+      const c = color.get(el), tr = transparent.has(el), l = label.get(el) || (tr ? "transparent" : "ohne Farbregel"), ms = missing.has(el);
+      const key = l + "|" + (c ? this.hex(c) : "") + "|" + tr + "|" + ms;
       let g = groups.get(key);
-      if (!g) groups.set(key, g = { label: l, color: c ? { r: c.r, g: c.g, b: c.b, a: tr ? this.TRANSPARENT_ALPHA : c.a } : (tr ? { r: 200, g: 200, b: 200, a: this.TRANSPARENT_ALPHA } : null), els: [], missing: /: kein Wert$/.test(l) });
+      if (!g) groups.set(key, g = { label: l, color: c ? { r: c.r, g: c.g, b: c.b, a: tr ? this.TRANSPARENT_ALPHA : c.a } : (tr ? { r: 200, g: 200, b: 200, a: this.TRANSPARENT_ALPHA } : null), els: [], missing: ms });
       g.els.push(el);
     }
     const list = [...groups.values()].sort((a, b) => (a.missing - b.missing) || a.label.localeCompare(b.label, "de", { numeric: true }));

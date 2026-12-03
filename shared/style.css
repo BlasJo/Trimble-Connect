@@ -67,3 +67,20 @@ input.txt{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radiu
 .det2{padding:8px 10px;background:var(--pan);border-bottom:1px solid var(--line);font-size:12.5px}
 .det2 ul{margin:4px 0;padding-left:18px}.det2 a{color:var(--acc)}
 .kpis.s .kpi{padding:4px 9px}.kpis.s .kpi b{font-size:15px}
+/* BCF-Fenster */
+.bcfdlg{width:min(620px,96vw)}.bcfdlg textarea{width:100%;font:inherit;padding:7px;border:1px solid var(--line);border-radius:5px}
+.bcfdlg label.f{max-width:none}.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 12px}
+/* SmartViews: zwei Bereiche mit verschiebbarer Trennlinie */
+#tab-sv.split{display:flex;flex-direction:column;min-height:320px}
+#svList{flex:0 0 auto;overflow:auto;margin:6px 0 0}
+#svSplit{flex:0 0 auto;height:12px;cursor:row-resize;display:flex;align-items:center;justify-content:center;touch-action:none}
+#svSplit::before{content:"";width:46px;height:4px;border-radius:2px;background:var(--line)}#svSplit:hover::before,#svSplit:focus-visible::before{background:var(--acc)}
+#svLegend{flex:1 1 0;min-height:90px;overflow:auto;border-top:1px solid var(--line)}
+#svLegend .lst{margin:4px 0}
+.ctx{position:fixed;z-index:50;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.18);padding:4px;min-width:190px}
+.ctx button{display:block;width:100%;text-align:left;border:0;border-radius:4px;color:var(--ink);padding:7px 10px}.ctx button:hover:not(:disabled){background:var(--pan)}
+/* Übersicht: Phasen rechts, anklickbar */
+.kpirow{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;align-items:flex-start}
+.kpis.right{justify-content:flex-end}
+button.kb{border:1px solid transparent;color:var(--ink);text-align:left;padding:6px 12px}
+button.kb:hover:not(:disabled){border-color:var(--acc)}button.kb.on{border-color:var(--acc);background:#e6eef6}

@@ -11,15 +11,16 @@
   <button data-tab="dup">Doppelablagen <span id="nDup"></span></button><button data-tab="set">Einstellungen</button>
 </div>
 <section id="tab-plan">
-  <div class="kpis" id="kpis"></div>
+  <div class="kpirow"><div class="kpis" id="kpis"></div><div class="kpis right" id="phases" aria-label="Modelle je Phase – Klick filtert die Liste"></div></div>
   <div class="filters">
     <select id="fObj" aria-label="Objekt"></select><select id="fFach" aria-label="Fachbereich"></select><select id="fStat" aria-label="Status"></select>
     <input type="search" id="fQ" placeholder="Suche (Dateiname, Kürzel …)" aria-label="Suche">
     <span class="mut small" id="count"></span>
+    <button id="bCopy" class="sm" hidden>Freigegebene Modelle kopieren…</button><span class="mut small" id="copyMsg"></span>
   </div>
   <div class="tblwrap"><table id="tPlan"></table></div>
 </section>
-<section id="tab-mine" hidden><p class="mut small">Modelle, die in der aktuellen Stufe auf dein Votum warten.</p><div class="tblwrap"><table id="tMine"></table></div></section>
+<section id="tab-mine" hidden><p class="mut small">Modelle, die in der aktuellen Stufe auf deine Prüfung warten.</p><div class="tblwrap"><table id="tMine"></table></div></section>
 <section id="tab-extra" hidden><p class="mut small">IFC-Dateien im Projekt, deren Name nicht im Modellplan steht.</p><div class="tblwrap"><table id="tExtra"></table></div></section>
 <section id="tab-dup" hidden><p class="mut small">IFC-Dateien mit gleichem Namen in mehreren Ordnern. Es wird nichts gelöscht; die Liste dient nur der Kontrolle.</p><div class="tblwrap"><table id="tDup"></table></div></section>
 <section id="tab-set" hidden>
@@ -31,7 +32,7 @@
   <label class="f">IDS-Datei (.ids)<select id="sIds"></select></label>
   <label class="f">SmartView-Datei (.bcsv)<select id="sSv"></select></label>
   <h2>Prüfstufen</h2>
-  <p class="mut small">Die Stufen werden der Reihe nach durchlaufen. Eine Stufe ist abgeschlossen, wenn alle zugewiesenen Personen abgestimmt haben. Die Personen ergeben sich aus den Kürzeln im Modellplan (Spalte Z oder ING), aus den festen Personen der Stufe und aus den Zuweisungen je Objekt.</p>
+  <p class="mut small">Die Stufen werden der Reihe nach durchlaufen. Eine Stufe ist abgeschlossen, wenn alle zugewiesenen Personen geprüft haben. Die Personen ergeben sich aus den Kürzeln im Modellplan (Spalte Z oder ING), aus den festen Personen der Stufe und aus den Zuweisungen je Objekt.</p>
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tStages"></table></div>
   <div class="btns"><button id="bAddStage">Stufe hinzufügen</button></div>
   <h2>Kürzel aus dem Modellplan</h2>
@@ -39,14 +40,21 @@
   <div class="tblwrap" style="max-height:320px;min-height:0"><table id="tKuerzel"></table></div>
   <h2>Zusätzliche Prüfende je Objekt</h2>
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tObjekt"></table></div>
+  <h2>Bereitstellung und Status im Explorer</h2>
+  <label class="f">Zielordner für freigegebene Modelle (z. B. Ordner für den Unternehmer)<select id="sZiel"></select></label>
+  <p class="mut small">Mit der Schaltfläche «Freigegebene Modelle kopieren…» in der Übersicht werden gewählte freigegebene Modelle in diesen Ordner kopiert. Liegt dort schon eine Datei mit gleichem Namen, entsteht eine neue Version.</p>
+  <div class="chk"><input type="checkbox" id="sTags"><label for="sTags">Prüfstatus als Tag an der Modelldatei setzen (im Explorer in der Spalte «Tags» sichtbar, z. B. «Prüfstatus: in Fachprüfung», «Prüfstatus: freigegeben»)</label></div>
+  <h2>Berechtigungen</h2>
+  <p class="mut small">Rollen und Gruppen stammen aus der Benutzerverwaltung von Trimble Connect. Projekt-Administratoren dürfen immer alles. Wichtig: Der Menüpunkt selbst wird von Trimble Connect allen angezeigt; wer keine Berechtigung hat, sieht nur einen Hinweis. Wer die Daten gar nicht lesen darf, wird zusätzlich über die Ordnerrechte von «00_Freigabe» gesteuert.</p>
+  <div class="tblwrap" style="max-height:none;min-height:0"><table id="tRights" style="min-width:0"></table></div>
   <div class="btns"><button id="bSave" class="pri">Speichern</button><span class="mut small" id="saveMsg"></span></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_Freigabe/config.json». Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 12 · 03.12.2026</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 13 · 03.12.2026</span></p>
 </section>
 </main>
 <dialog id="dlg"><div id="dlgBody"></div></dialog>
 <dialog id="pick"><form method="dialog"><h2 id="pickTitle" style="margin-top:0"></h2><div id="pickList" class="box" style="max-height:50vh"></div><div class="btns"><button value="ok" class="pri">Übernehmen</button><button value="cancel">Abbrechen</button></div></form></dialog>
 <script src="../vendor/trimbleconnect.workspace.api.js"></script>
 <script src="../vendor/xlsx.full.min.js"></script>
-<script>document.write('<script src="../shared/tc.js?v=' + V + '"><\/script><script src="../shared/bcf.js?v=' + V + '"><\/script><script src="../shared/plan.js?v=' + V + '"><\/script><script src="process.js?v=' + V + '"><\/script><script src="app.js?v=' + V + '"><\/script>');</script>
+<script>document.write('<script src="../shared/tc.js?v=' + V + '"><\/script><script src="../shared/bcf.js?v=' + V + '"><\/script><script src="../shared/bcfui.js?v=' + V + '"><\/script><script src="../shared/plan.js?v=' + V + '"><\/script><script src="process.js?v=' + V + '"><\/script><script src="app.js?v=' + V + '"><\/script>');</script>
 </body></html>

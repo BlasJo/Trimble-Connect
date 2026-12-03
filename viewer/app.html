@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Prüfung</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main class="panel">
-<div class="top"><h1>Prüfung</h1><span class="mut small" id="ver">Version 12 · 03.12.2026</span></div>
+<div class="top"><h1>Prüfung</h1><span><button class="sm" id="bList">Prüfliste öffnen</button> <span class="mut small" id="ver">Version 13 · 03.12.2026</span></span></div>
 <label class="f">Modell<select id="model"><option>Lade…</option></select></label>
 <div class="small mut" id="status">Verbinde…</div>
 <div class="bar" id="bar" hidden><i></i></div>
@@ -15,13 +15,14 @@
 
 <section id="tab-job"><div id="job" class="small mut">Lade Freigabestand…</div></section>
 
-<section id="tab-sv" hidden>
+<section id="tab-sv" class="split" hidden>
   <label class="f">SmartView-Datei (.bcsv)<select id="svFile"></select></label>
   <input type="file" id="svLocal" accept=".bcsv,.xml" hidden>
   <label class="f" id="svSetWrap" hidden>Satz<select id="svSet"></select></label>
   <div class="btns"><button id="svReset" class="sm">Farben zurücksetzen</button><button id="svAll" class="sm" disabled>Alle auswerten</button></div>
   <div id="svMsg" class="small mut">Datei wählen. Ein Klick auf eine SmartView färbt das Modell ein.</div>
   <div id="svList" class="lst" hidden></div>
+  <div id="svSplit" role="separator" aria-orientation="horizontal" tabindex="0" title="Ziehen, um die Höhe der Bereiche zu ändern" hidden></div>
   <div id="svLegend"></div>
 </section>
 
@@ -29,19 +30,18 @@
   <label class="f">IDS-Datei (.ids)<select id="idsFile"></select></label>
   <input type="file" id="idsLocal" accept=".ids,.xml" hidden>
   <div class="chk small"><input type="checkbox" id="oVisible"><label for="oVisible">Nur sichtbare Bauteile prüfen</label></div>
-  <div class="chk small"><input type="checkbox" id="oStrict"><label for="oStrict">IDS streng: Anforderung ohne passendes Bauteil gilt als nicht bestanden</label></div>
   <div class="chk small"><input type="checkbox" id="oTypes" checked><label for="oTypes">Datentyp genau prüfen (z. B. IFCTEXT statt IFCLABEL gilt als Fehler)</label></div>
   <div class="btns"><button id="idsRun" class="pri" disabled>Prüfung starten</button></div>
   <div id="idsMsg" class="small mut">IDS-Datei wählen und Prüfung starten.</div>
   <div id="idsOut" hidden>
     <div class="kpis s" id="idsKpi"></div>
     <div class="btns">
-      <button id="idsColor" class="sm">Ergebnis einfärben</button><button id="idsReset" class="sm">Farben zurücksetzen</button>
+      <button id="idsBcfAll" class="sm">BCF für alle Fehler</button><button id="idsColor" class="sm">Ergebnis einfärben</button><button id="idsReset" class="sm">Farben zurücksetzen</button>
       <button id="idsXls" class="sm">Excel herunterladen</button><button id="idsXlsUp" class="sm">Excel im Projekt ablegen</button>
       <button id="idsSave" class="sm">Ergebnis zum Modell speichern</button>
     </div>
     <div id="idsSel" class="hint small" hidden></div>
-    <div class="filters"><select id="idsFilter" aria-label="Filter"><option value="fail">nur nicht bestandene</option><option value="">alle Anforderungen</option><option value="pass">nur bestandene</option><option value="na">nur nicht anwendbare</option></select>
+    <div class="filters"><select id="idsFilter" aria-label="Filter"><option value="fail">nur nicht bestandene</option><option value="">alle Anforderungen</option><option value="pass">nur bestandene</option><option value="acc">nur zugelassene Fehler</option><option value="na">nur ohne passendes Bauteil</option></select>
       <input type="search" id="idsSearch" placeholder="Suchen…" aria-label="Anforderungen durchsuchen"></div>
     <div class="small mut" id="idsCount"></div>
     <div id="idsList" class="lst"></div>
@@ -49,8 +49,9 @@
 </section>
 <p class="small mut" style="margin-top:18px">Die Merkmale eines Bauteils zeigt Trimble Connect selbst an (Bauteil anklicken → Eigenschaften). <a href="test.html" id="lnkTest">Verbindungstest</a></p>
 </main>
+<div class="ctx" id="ctx" hidden><button data-c="iso">Isolieren</button><button data-c="undo">Isolierung aufheben</button><button data-c="sel">Auswählen</button></div>
 <script src="../vendor/trimbleconnect.workspace.api.js"></script>
 <script src="../vendor/web-ifc-api-iife.js"></script>
 <script src="../vendor/xlsx.full.min.js"></script>
-<script>document.write(["shared/tc.js", "shared/bcf.js", "shared/model.js", "shared/smartviews.js", "shared/ids.js", "project/process.js", "shared/plan.js", "viewer/app.js"].map(function (f) { return '<script src="../' + f + '?v=' + V + '"><\/script>'; }).join(""));</script>
+<script>document.write(["shared/tc.js", "shared/bcf.js", "shared/bcfui.js", "shared/model.js", "shared/smartviews.js", "shared/ids.js", "project/process.js", "shared/plan.js", "viewer/app.js"].map(function (f) { return '<script src="../' + f + '?v=' + V + '"><\/script>'; }).join(""));</script>
 </body></html>

@@ -45,7 +45,7 @@ const PLAN = {
       let status = "offen";
       if (f) status = "geliefert"; else if (t !== null && t < today) status = "ueberfaellig"; else if (t !== null && t - today <= this.SOON_DAYS * this.DAY) status = "bald";
       return Object.assign({}, it, { due: t, file: f, copies: hits.length, identical: Math.max(0, same.length - 1), others: other.length, status,
-        key, keys: [key].concat(hits.map(h => h.id)), fassung, fassungen: f ? [...new Set([fassung].concat(same.map(h => h.versionId)))] : [] });
+        key, keys: [key].concat(hits.map(h => h.id)), sameIds: same.map(h => h.id), fassung, fassungen: f ? [...new Set([fassung].concat(same.map(h => h.versionId)))] : [] });
     });
     for (const row of rows) row.proc = PROC.state(cfg, row);
     const byHash = new Map();

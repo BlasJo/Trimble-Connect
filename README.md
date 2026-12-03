@@ -18,7 +18,10 @@ Projekt öffnen → Einstellungen → Apps und Funktionen → Benutzerdefiniert 
 - Prüfstufen mit zugewiesenen Personen; eine Stufe ist erst abgeschlossen, wenn alle abgestimmt haben
 - «nicht i.O.» erzeugt ein BCF-Thema, weist das Modell zurück und informiert die Modellierenden per ToDo
 - Identische Kopien in anderen Ordnern übernehmen Stimmen und Stand; neue Fassungen beginnen bei Stufe 1
-- Einstellungen: Modellplan, Prüfstufen, Kürzel, Prüfende je Objekt, Vorgabe für IDS- und SmartView-Datei
+- «i.O. mit Bemerkungen» und «nicht i.O.» öffnen das BCF-Fenster; das Thema geht an die Modellierenden
+- Übersicht je Phase (anklickbar als Filter), Doppelablagen löschen, freigegebene Modelle in einen Zielordner kopieren
+- Optional: Prüfstatus als Tag an der Datei (im Explorer in der Spalte «Tags» sichtbar)
+- Einstellungen: Modellplan, Prüfstufen, Kürzel, Prüfende je Objekt, Prüfdateien, Zielordner, Berechtigungen
 
 **Prüfung (3D-Viewer)**
 - *Auftrag*: Freigabestand des geöffneten Modells und Stimmabgabe direkt im Viewer (BCF-Thema mit Ansicht)
@@ -28,7 +31,7 @@ Projekt öffnen → Einstellungen → Apps und Funktionen → Benutzerdefiniert 
 ## Wo die Daten liegen
 
 Alles liegt im Projekt selbst, im Ordner `00_Freigabe`:
-`config.json` (Einstellungen), `Protokoll/` (je Stimme, Abschluss, Benachrichtigung und Prüfergebnis eine Datei), `Berichte/` (Excel-Berichte).
+`config.json` (Einstellungen), `ids-ausnahmen.json` (zugelassene IDS-Fehler), `Protokoll/` (je Stimme, Abschluss, Benachrichtigung und Prüfergebnis eine Datei), `Berichte/` (Excel-Berichte).
 Es gibt keinen eigenen Server.
 
 ## Aufbau

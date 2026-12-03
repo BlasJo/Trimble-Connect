@@ -19,6 +19,24 @@ const PROC = {
     TC.user = TC.user || {};
     try { const me = await TC.rest("projects/" + TC.project.id + "/users/me"); this.isAdmin = !!me && me.role === "ADMIN"; if (me && me.id) TC.user.id = me.id; } catch (e) { this.isAdmin = false; }
   },
+  /* ---- Berechtigungen: Projekt-Admins dürfen immer alles; sonst gemäss Einstellung (alle / nur Admins / gewählte Gruppen und Personen) ---- */
+  RIGHTS: { nutzen: ["Extension benutzen (Übersicht sehen, prüfen)", "alle"], verwalten: ["Prüfende zuweisen, Stufen vorzeitig abschliessen, IDS-Fehler zulassen", "admin"], kopieren: ["Freigegebene Modelle in den Zielordner kopieren", "admin"], loeschen: ["Doppelablagen löschen", "admin"], einstellungen: ["Einstellungen ändern", "admin"] },
+  groups: [], can: { nutzen: true, verwalten: false, kopieren: false, loeschen: false, einstellungen: false }, _groupUsers: {},
+  rightOf(cfg, key) { const r = (cfg.rechte || {})[key] || {}; return { modus: r.modus || this.RIGHTS[key][1], gruppen: r.gruppen || [], personen: r.personen || [] }; },
+  async loadGroups() { try { this.groups = await TC.rest("groups?projectId=" + encodeURIComponent(TC.project.id)) || []; } catch (e) { this.groups = []; } return this.groups; },
+  async groupUsers(id) {
+    if (!this._groupUsers[id]) { try { this._groupUsers[id] = (await TC.rest("groups/" + encodeURIComponent(id) + "/users") || []).map(u => u.id); } catch (e) { this._groupUsers[id] = []; } }
+    return this._groupUsers[id];
+  },
+  async loadRights(cfg) {
+    const me = TC.user.id;
+    for (const key of Object.keys(this.RIGHTS)) {
+      const r = this.rightOf(cfg, key); let ok = this.isAdmin || r.modus === "alle";
+      if (!ok && r.modus === "auswahl") { ok = r.personen.includes(me); for (const g of r.gruppen) if (!ok) ok = (await this.groupUsers(g)).includes(me); }
+      this.can[key] = ok;
+    }
+    return this.can;
+  },
   nameOf(id) { const m = this.members.find(x => x.id === id); return m ? ([m.firstName, m.lastName].filter(Boolean).join(" ") || m.email || id) : "Unbekannt (" + id + ")"; },
   shortName(id) { const m = this.members.find(x => x.id === id); return m && m.lastName ? ((m.firstName ? m.firstName[0] + ". " : "") + m.lastName) : this.nameOf(id); },
   emailOf(id) { return (this.members.find(x => x.id === id) || {}).email || ""; },
@@ -118,7 +136,7 @@ const PROC = {
   async todo(title, description, userId, days) {
     return TC.rest("todos", { method: "POST", body: { projectId: TC.project.id, title, description, priority: "NORMAL", dueDate: this.dueDate(days), assignees: [{ id: userId, type: "USER" }] } });
   },
-  /* Nach einer Stimmabgabe oder einem Abschluss: nächste Stufe bzw. Rückweisung melden (einmal je Version) */
+  /* Nach einer Prüfung oder einem Abschluss: nächste Stufe bzw. Rückweisung melden (einmal je Version) */
   async notifyNext(cfg, row) {
     const nameOf = id => this.nameOf(id);
     const st = this.state(cfg, row), fileId = row.key, versionId = row.fassung, errors = [], todos = {};
@@ -126,13 +144,13 @@ const PROC = {
     if (st.status === "running" && st.index > 0 && !st.stages[st.index].notify) {
       const s = st.stages[st.index]; stage = s.key; targets = s.persons; days = s.frist;
       title = s.name + ": " + row.datei;
-      text = "Das Modell «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»). Bitte in Trimble Connect unter «Freigabe» das Modell öffnen, prüfen und dein Votum abgeben.";
+      text = "Das Modell «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»). Bitte in Trimble Connect unter «Freigabe» das Modell öffnen, prüfen und das Ergebnis melden.";
     } else if (st.status === "rejected" && !st.rejectNotify) {
       const s = st.stages[st.index], lines = [];
       for (const v of Object.values(s.votes)) { const c = await this.content(v); lines.push("- " + nameOf(v.user) + ": " + this.VOTES[v.value] + (c.kommentar ? " – " + c.kommentar : "")); }
       stage = "rej"; targets = st.stages[0].persons; days = 7;
       title = "Zurückgewiesen: " + row.datei;
-      text = "Das Modell «" + row.datei + "» wurde in der Stufe «" + s.name + "» zurückgewiesen. Bitte überarbeiten und als neue Version hochladen; die Prüfung beginnt dann wieder bei der ersten Stufe.\n\nVoten:\n" + lines.join("\n");
+      text = "Das Modell «" + row.datei + "» wurde in der Stufe «" + s.name + "» zurückgewiesen. Bitte überarbeiten und als neue Version hochladen; die Prüfung beginnt dann wieder bei der ersten Stufe.\n\nPrüfungen:\n" + lines.join("\n");
     }
     if (!stage) return { sent: 0, errors };
     for (const u of targets) { try { const t = await this.todo(title, text, u, days); todos[u] = t.id; } catch (e) { errors.push(nameOf(u) + ": " + e.message); } }
@@ -146,40 +164,96 @@ const PROC = {
     return t;
   },
 
-  /* Stimmabgabe: Votum speichern, bei «nicht i.O.» ein BCF-Thema anlegen, eigenes ToDo schliessen, nächste Stufe benachrichtigen.
-     opt.viewpoint: optionale Funktion, die nach dem Anlegen des Themas eine Ansicht (Kamera, Bauteile) anhängt. */
+  /* Prüfung melden: Ergebnis speichern, eigenes ToDo schliessen, nächste Stufe benachrichtigen.
+     Bei «i.O. mit Bemerkungen» und «nicht i.O.» geht ein BCF-Thema an die Modellierenden: opt.askBcf(vorschlag) öffnet das Fenster
+     zum Ausarbeiten und liefert das erstellte Thema – oder null bei Abbruch (dann wird nichts gespeichert). */
   async vote(cfg, row, val, comment, opt) {
     opt = opt || {};
     await this.load(); // neuesten Stand holen, bevor geschrieben wird
     const before = this.state(cfg, row), st = before.stages[before.index], me = TC.user.id;
-    if (before.status !== "running" || !st.persons.includes(me)) return { saved: false, message: "Der Stand hat sich in der Zwischenzeit geändert; dein Votum wurde nicht gespeichert." };
+    if (before.status !== "running" || !st.persons.includes(me)) return { saved: false, message: "Der Stand hat sich in der Zwischenzeit geändert; deine Prüfung wurde nicht gespeichert." };
     const content = { kommentar: comment, datei: row.datei, stufe: st.name }, prev = st.votes[me];
     if (opt.extra) Object.assign(content, opt.extra);
-    let msg = "Dein Votum ist gespeichert.";
-    if (val === "nok") {
+    let msg = "Deine Prüfung ist gespeichert.";
+    if (val === "nok" || val === "okb") {
       const old = prev && (await this.content(prev)).bcf;
       if (old) { content.bcf = old; msg += " Das bestehende BCF-Thema bleibt bestehen."; }
-      else try {
-        const t = await BCF.createTopic({ title: "Nicht i.O.: " + row.datei + " (" + st.name + ")",
-          description: comment + "\n\nModell: " + row.datei + "\nStufe: " + st.name + "\nGeprüft von: " + this.nameOf(me) + "\nErstellt durch die Freigabe-Extension.",
-          assignedTo: this.emailOf(before.stages[0].persons[0]), dueDate: new Date(Date.now() + 7 * 864e5).toISOString() });
+      else {
+        if (!opt.askBcf) return { saved: false, message: "Das BCF-Fenster ist hier nicht verfügbar." };
+        const t = await opt.askBcf({
+          title: (val === "nok" ? "Nicht i.O.: " : "Bemerkungen: ") + row.datei + " (" + st.name + ")",
+          description: comment + "\n\nModell: " + row.datei + "\nStufe: " + st.name + "\nErgebnis: " + this.VOTES[val] + "\nGeprüft von: " + this.nameOf(me),
+          assignedTo: this.emailOf(before.stages[0].persons[0]), dueDays: 7,
+          intro: (val === "nok" ? "Das Modell wird zurückgewiesen." : "Das Modell geht mit Bemerkungen weiter.") + " Die Bemerkungen gehen als BCF-Thema an die Modellierenden. Bitte prüfen und bei Bedarf ergänzen."
+        });
+        if (!t) return { saved: false, cancelled: true, message: "Abgebrochen – es wurde nichts gespeichert." };
         content.bcf = { guid: t.guid, titel: t.title };
-        msg += " Ein BCF-Thema wurde erstellt" + (t._hinweis ? " (" + t._hinweis + ")" : "");
-        if (opt.viewpoint) { try { await opt.viewpoint(t.guid); msg += " (mit Ansicht aus dem Viewer)"; } catch (e) { msg += " (ohne Ansicht: " + e.message.slice(0, 80) + ")"; } }
-        msg += ".";
-      } catch (err) { msg += " Das BCF-Thema konnte nicht erstellt werden: " + ((err && err.message) || err); }
+        msg += " Das BCF-Thema wurde erstellt" + (t.hinweis ? " (" + t.hinweis + ")" : "") + ".";
+      }
     }
     await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "vote", value: val }, content);
     await this.closeOwnTodo(st);
     const n = await this.notifyNext(cfg, row);
+    msg += await this.syncTags(cfg, [row]);
     return { saved: true, message: msg + this.notifyText(n), notified: true };
   },
+  /* Personen zur Auswahl im BCF-Fenster */
+  people() { return this.members.filter(m => m.email).map(m => ({ email: m.email, name: this.nameOf(m.id) })); },
 
-  /* Eigenes ToDo nach der Stimmabgabe abschliessen (wenn eines angelegt wurde) */
+  /* Eigenes ToDo nach der Prüfung abschliessen (wenn eines angelegt wurde) */
   async closeOwnTodo(stageState) {
     if (!stageState.notify) return;
     try { const c = await this.content(stageState.notify), id = c.todos && c.todos[TC.user.id]; if (id) await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); } catch (e) { console.warn("ToDo nicht geschlossen", e); }
   },
+
+  /* ---- Prüfstatus als Tag an der Datei (sichtbar im Explorer von Trimble Connect, Spalte «Tags») ---- */
+  TAG: "Prüfstatus: ",
+  tagLabel(cfg, row) {
+    const p = this.state(cfg, row); if (!row.file || p.status === "none") return null;
+    if (p.status === "released") return this.TAG + "freigegeben";
+    if (p.status === "rejected") return this.TAG + "zurückgewiesen";
+    return this.TAG + "in " + p.stages[p.index].name;
+  },
+  /* Gleicht die Tags der übergebenen Modelle ab. Gibt einen kurzen Hinweistext zurück (leer, wenn alles in Ordnung oder ausgeschaltet). */
+  async syncTags(cfg, rows) {
+    if (!cfg.tags) return "";
+    try {
+      const pid = TC.project.id, all = (await TC.rest("tags?projectId=" + encodeURIComponent(pid)) || []).filter(t => String(t.label).startsWith(this.TAG));
+      const has = new Map(); // Datei-ID -> [Tag]
+      for (const t of all) for (const o of (await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects") || [])) { const id = o.id || (o.object && o.object.id); if (id) (has.get(id) || has.set(id, []).get(id)).push(t); }
+      const add = new Map(), del = new Map(); let n = 0;
+      for (const row of rows) {
+        const want = this.tagLabel(cfg, row); if (!row.file) continue;
+        for (const id of row.keys.slice(1)) {
+          const target = row.sameIds.includes(id) ? want : null; // andere Fassungen tragen keinen Status
+          for (const t of has.get(id) || []) if (t.label !== target) (del.get(t.id) || del.set(t.id, []).get(t.id)).push(id);
+          if (target && !(has.get(id) || []).some(t => t.label === target)) (add.get(target) || add.set(target, []).get(target)).push(id);
+        }
+      }
+      for (const [tid, ids] of del) { await TC.rest("tags/" + encodeURIComponent(tid) + "/objects", { method: "DELETE", body: ids.map(id => ({ id, objectType: "FILE" })) }); n += ids.length; }
+      for (const [label, ids] of add) {
+        let t = all.find(x => x.label === label);
+        if (!t) { t = await TC.rest("tags", { method: "POST", body: { label, projectId: pid, description: "Gesetzt durch die Freigabe-Extension" } }); all.push(t); }
+        await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects", { method: "POST", body: ids.map(id => ({ id, objectType: "FILE" })) }); n += ids.length;
+      }
+      this.tagChanges = n;
+      return "";
+    } catch (e) { return " Der Status-Tag an der Datei konnte nicht gesetzt werden (" + String((e && e.message) || e).slice(0, 100) + ")."; }
+  },
+
+  /* ---- Freigegebene Modelle in den Zielordner kopieren ---- */
+  async copyRow(cfg, row) {
+    const r = await TC.rest("files", { method: "POST", body: { parentId: cfg.zielOrdnerId, parentType: "FOLDER", fromFileVersionId: row.file.versionId, mergeExisting: true } });
+    await this.write({ fileId: row.key, versionId: row.fassung, stage: "copy", type: "copy" }, { datei: row.datei, ziel: cfg.zielOrdnerId, kopie: r && (r.id || (r[0] && r[0].id)) });
+    return r;
+  },
+  /* Verspätet: die laufende Stufe dauert länger als ihre Frist (Beginn = Abschluss der vorherigen Stufe bzw. Hochladen der Datei) */
+  isLate(row) {
+    const p = row.proc; if (!p || p.status !== "running" || !row.file) return false;
+    const st = p.stages[p.index], begin = p.index > 0 ? p.stages[p.index - 1].doneTs : Date.parse(row.file.modifiedOn);
+    return isFinite(begin) && Date.now() > begin + (st.frist || 7) * 864e5;
+  },
+  lastCopy(row) { const evs = this.events.filter(e => e.type === "copy" && row.keys.includes(e.fileId) && row.fassungen.includes(e.versionId)); return evs[evs.length - 1] || null; },
 
   /* ---- Prüfergebnisse (IDS) im Protokoll ---- */
   async saveCheck(key, fassung, summary, content) {
