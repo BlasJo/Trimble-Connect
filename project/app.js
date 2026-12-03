@@ -55,7 +55,7 @@ function match() {
     const key = PROC.nameKey(it.datei), fassung = f ? (f.hash || f.versionId) : null;
     let status = "offen";
     if (f) status = "geliefert"; else if (t !== null && t < today) status = "ueberfaellig"; else if (t !== null && t - today <= SOON_DAYS * DAY) status = "bald";
-    return Object.assign({}, it, { due: t, file: f, copies: hits.length, identical: same.length - 1, others: other.length, status,
+    return Object.assign({}, it, { due: t, file: f, copies: hits.length, identical: Math.max(0, same.length - 1), others: other.length, status,
       key, keys: [key].concat(hits.map(h => h.id)), fassung, fassungen: f ? [...new Set([fassung].concat(same.map(h => h.versionId)))] : [] });
   });
   for (const row of S.rows) row.proc = PROC.state(S.cfg, row);
