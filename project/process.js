@@ -99,6 +99,28 @@ const PROC = {
   eventsOf(row) { return this.events.filter(e => row.keys.includes(e.fileId)); },
 
   /* Stand eines Modells für eine Fassung (Fassung = Fingerabdruck des Inhalts; ohne Fingerabdruck die Versions-ID) */
+  /* Ergebnis einer Stufe als Farbe: g = i.O., o = i.O. mit Bemerkungen, r = zurückgewiesen, c = läuft, "" = offen */
+  stageKind(st, isCur) {
+    const vals = Object.values(st.votes).map(v => v.value);
+    if (st.complete) return st.result === "nok" ? "r" : (vals.includes("okb") ? "o" : "g");
+    return isCur ? "c" : "";
+  },
+  /* Kompakte Stufenanzeige mit Kreisen; bei mehreren Personen je ein kleiner Kreis pro Person */
+  stepsHtml(p, fmtDate) {
+    const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const sym = { g: "✓", o: "✓", r: "✕" }, vk = { ok: "g", okb: "o", nok: "r" };
+    return '<div class="steps">' + p.stages.map((st, i) => {
+      const k = this.stageKind(st, i === p.index), n = Object.keys(st.votes).length;
+      const txt = st.complete ? ({ g: "i.O.", o: "i.O. mit Bemerkungen", r: "zurückgewiesen – Überarbeitung" }[k]) + (fmtDate && st.doneTs ? " · " + fmtDate(st.doneTs) : "") : (i === p.index ? (st.persons.length ? n + " von " + st.persons.length + " geprüft" : "niemand zugewiesen") : "offen");
+      let h = '<div class="st" title="' + esc(st.name + ": " + txt) + '"><span class="ci ' + k + '">' + (sym[k] || (i + 1)) + '</span><div><b>' + esc(st.name) + '</b><span class="mut">' + esc(txt) + '</span>';
+      if (st.persons.length > 1) h += '<div class="pp">' + st.persons.map(u => {
+        const v = st.votes[u], pk = v ? vk[v.value] || "" : "";
+        return '<span title="' + esc(this.nameOf(u) + ": " + (v ? this.VOTES[v.value] : "noch offen")) + '"><i class="ci s ' + pk + '">' + (sym[pk] || "") + '</i>' + esc(this.shortName(u)) + '</span>';
+      }).join("") + '</div>';
+      return h + '</div></div>';
+    }).join("") + '</div>';
+  },
+
   state(cfg, row, fassung) {
     const res = { status: "none", index: -1, stages: [], versionId: fassung };
     if (!row.file) return res;

@@ -23,7 +23,7 @@ const PFILTER = { mine: "Freigabe: bei mir offen", running: "Freigabe: in Prüfu
 const waitsForMe = row => row.proc.status === "running" && row.proc.stages[row.proc.index].persons.includes(myId()) && !row.proc.stages[row.proc.index].votes[myId()];
 function procPill(p) {
   if (p.status === "none") return "";
-  const dots = '<span class="dots">' + p.stages.map((s, i) => '<i class="d ' + (s.complete ? (s.result === "nok" ? "r" : "g") : (i === p.index ? "a" : "")) + '" title="' + esc(s.name) + '"></i>').join("") + '</span> ';
+  const dots = '<span class="dots">' + p.stages.map((s, i) => '<i class="d ' + PROC.stageKind(s, i === p.index) + '" title="' + esc(s.name) + '"></i>').join("") + '</span> ';
   const cur = p.stages[p.index];
   if (p.status === "released") return dots + '<span class="pill p-ok">freigegeben</span>' + (p.copied ? ' <span class="mut small" title="in den Zielordner kopiert">· bereitgestellt ' + fmtDate(p.copied) + '</span>' : '');
   if (p.status === "rejected") return dots + '<span class="pill p-bad">zurückgewiesen</span>';
@@ -106,11 +106,12 @@ function renderSettings() {
   fillSelect($("sSheet"), sheets.length ? "– bitte wählen –" : "zuerst Modellplan wählen", sheets); $("sSheet").value = sheets.includes(S.cfg.sheet) ? S.cfg.sheet : "";
   const dues = S.plan ? S.plan.dateCols.map(d => d.title) : [];
   fillSelect($("sDue"), dues.length ? "– bitte wählen –" : "zuerst Tabellenblatt wählen", dues); $("sDue").value = dues.includes(S.cfg.dueCol) ? S.cfg.dueCol : "";
-  for (const [id, ext, key] of [["sIds", ".ids", "idsFileId"], ["sSv", ".bcsv", "svFileId"]]) {
+  for (const [id, ext, key, old] of [["sIds", ".ids", "idsFileIds", "idsFileId"], ["sSv", ".bcsv", "svFileIds", "svFileId"]]) {
     const fl = S.files.filter(f => f.name.toLowerCase().endsWith(ext));
-    fillSelect($(id), fl.length ? "– keine Vorgabe –" : "Keine " + ext + "-Datei im Projekt gefunden", fl.map(f => [f.id, (f.path || "/") + f.name]));
-    $(id).value = S.cfg[key] && fl.some(f => f.id === S.cfg[key]) ? S.cfg[key] : ""; $(id).disabled = !S.can.einstellungen;
-    $(id).onchange = () => { S.cfg[key] = $(id).value; };
+    if (!S.cfg[key]) S.cfg[key] = S.cfg[old] ? [S.cfg[old]] : [];
+    const draw = () => { const cur = S.cfg[key].map(x => fl.find(f => f.id === x)).filter(Boolean); $(id).textContent = cur.length ? cur.map(f => (f.path || "/") + f.name).join(" · ") : (fl.length ? "– keine Vorgabe –" : "Keine " + ext + "-Datei im Projekt gefunden"); };
+    draw(); $(id + "Btn").disabled = !S.can.einstellungen || !fl.length;
+    $(id + "Btn").onclick = async () => { const sel = await pickItems("Vorgabe: " + ext + "-Dateien", fl.map(f => ({ id: f.id, label: (f.path || "/") + f.name })), S.cfg[key]); if (sel) { S.cfg[key] = sel; draw(); } };
   }
   const fo = (TC.folders || []).filter(f => !f.path.startsWith(TC.DATA_FOLDER + "/")).sort((a, b) => a.path.localeCompare(b.path, "de"));
   fillSelect($("sZiel"), "– kein Zielordner –", fo.map(f => [f.id, f.path])); $("sZiel").value = fo.some(f => f.id === S.cfg.zielOrdnerId) ? S.cfg.zielOrdnerId : ""; $("sZiel").disabled = !S.can.einstellungen;
@@ -195,7 +196,7 @@ $("bAddStage").onclick = () => {
 };
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, idsFileId: S.cfg.idsFileId || "", svFileId: S.cfg.svFileId || "", rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, kuerzel: S.cfg.kuerzel, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, kuerzel: S.cfg.kuerzel, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -356,8 +357,7 @@ async function renderDetail(msg) {
   let h = '<div class="top"><h2 style="margin:0">' + esc(row.datei) + '</h2><button class="sm" id="dClose">Schliessen</button></div>' +
     '<p class="mut small">' + esc(row.objekt + " · " + row.modell + " · " + row.bauteil) + ' · Ordner ' + esc(row.file.path || "/") + ' · aktuelle Version vom ' + fmtDate(row.file.modifiedOn) + ' · <a href="#" id="d3d">im 3D-Viewer öffnen</a></p>';
   if (msg) h += '<div class="hint">' + esc(msg) + '</div>';
-  h += '<div class="steps">' + p.stages.map((st, i) => '<div class="st ' + (st.complete ? (st.result === "nok" ? "bad" : "done") : (i === p.index ? "cur" : "")) + '"><b>' + (i + 1) + ' ' + esc(st.name) + '</b>' +
-    (st.complete ? (st.result === "nok" ? "zurückgewiesen" : "abgeschlossen") + " " + fmtDate(st.doneTs) : (i === p.index ? Object.keys(st.votes).length + " von " + st.persons.length + " geprüft" : "offen")) + '</div>').join("") + '</div>';
+  h += PROC.stepsHtml(p, fmtDate);
   if (p.status === "released") h += '<div class="hint"><b>Freigegeben.</b> Alle Stufen sind für diese Version abgeschlossen.</div>';
   if (p.status === "rejected") h += '<div class="warn"><b>Zurückgewiesen in «' + esc(cur.name) + '».</b> Die Prüfung beginnt wieder bei der ersten Stufe, sobald eine neue Version hochgeladen ist.</div>';
   if (p.status === "unassigned") h += '<div class="warn"><b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b> ' + (S.can.verwalten ? "Bitte unten Personen zuweisen oder die Kürzel in den Einstellungen zuordnen." : "Bitte an die Projektadministration wenden.") + '</div>';

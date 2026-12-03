@@ -28,9 +28,9 @@
   <label class="f">Tabellenblatt<select id="sSheet"></select></label>
   <label class="f">Massgebender Termin (Spalte im Modellplan)<select id="sDue"></select></label>
   <h2>Prüfdateien (Vorgabe für das Panel «Prüfung» im 3D-Viewer)</h2>
-  <p class="mut small">Die Dateien müssen im Projekt abgelegt sein, z. B. im Ordner «00_Freigabe». Im Viewer kann jederzeit eine andere Datei gewählt werden.</p>
-  <label class="f">IDS-Datei (.ids)<select id="sIds"></select></label>
-  <label class="f">SmartView-Datei (.bcsv)<select id="sSv"></select></label>
+  <p class="mut small">Die Dateien müssen im Projekt abgelegt sein, z. B. im Ordner «00_Freigabe». Es können mehrere Dateien gewählt werden; im Viewer lassen sich jederzeit weitere hinzufügen oder entfernen.</p>
+  <p><b>IDS-Dateien (.ids):</b> <span id="sIds"></span> <button class="sm" id="sIdsBtn">wählen…</button></p>
+  <p><b>SmartView-Dateien (.bcsv):</b> <span id="sSv"></span> <button class="sm" id="sSvBtn">wählen…</button></p>
   <h2>Prüfstufen</h2>
   <p class="mut small">Die Stufen werden der Reihe nach durchlaufen. Eine Stufe ist abgeschlossen, wenn alle zugewiesenen Personen geprüft haben. Die Personen ergeben sich aus den Kürzeln im Modellplan (Spalte Z oder ING), aus den festen Personen der Stufe und aus den Zuweisungen je Objekt.</p>
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tStages"></table></div>
@@ -53,7 +53,7 @@
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tRights" style="min-width:0"></table></div>
   <div class="btns"><button id="bSave" class="pri">Speichern</button><span class="mut small" id="saveMsg"></span></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_Freigabe/config.json». Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 22 · 03.12.2026 14:16</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 23 · 03.12.2026 14:28</span></p>
 </section>
 </main>
 <dialog id="dlg"><div id="dlgBody"></div></dialog>

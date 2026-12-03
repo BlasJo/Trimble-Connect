@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Prüfung</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main class="panel">
-<div class="top" style="align-items:center"><h1>Prüfung</h1><img class="logo" src="../logo.png" alt="B+S Ingenieure und Planer" onerror="this.remove()"><span><button class="sm" id="bList">Prüfliste öffnen</button> <span class="mut small" id="ver">Version 22 · 03.12.2026 14:16</span></span></div>
+<div class="top" style="align-items:center"><h1>Prüfung</h1><img class="logo" src="../logo.png" alt="B+S Ingenieure und Planer" onerror="this.remove()"><span><button class="sm" id="bList">Prüfliste öffnen</button> <span class="mut small" id="ver">Version 23 · 03.12.2026 14:28</span></span></div>
 <label class="f">Modell<select id="model"><option>Lade…</option></select></label>
 <div class="small mut" id="status">Verbinde…</div>
 <div class="bar" id="bar" hidden><i></i></div>
@@ -16,23 +16,24 @@
 <section id="tab-job"><div id="job" class="small mut">Lade Freigabestand…</div></section>
 
 <section id="tab-sv" class="split" hidden>
-  <label class="f">SmartView-Datei (.bcsv)<select id="svFile"></select></label>
-  <input type="file" id="svLocal" accept=".bcsv,.xml" hidden>
-  <label class="f" id="svSetWrap" hidden>Satz<select id="svSet"></select></label>
+  <label class="f">SmartView-Dateien (.bcsv)<select id="svFile"></select></label>
+  <div class="chips" id="svFiles"></div>
+  <input type="file" id="svLocal" accept=".bcsv,.xml" multiple hidden>
   <div class="btns"><button id="svReset" class="sm">Farben zurücksetzen</button><button id="svAll" class="sm" disabled>Alle auswerten</button></div>
-  <div id="svMsg" class="small mut">Datei wählen. Ein Klick auf eine SmartView färbt das Modell ein.</div>
+  <div id="svMsg" class="small mut">Datei hinzufügen. Ein Klick auf eine SmartView färbt das Modell ein.</div>
   <div id="svList" class="lst" hidden></div>
   <div id="svSplit" role="separator" aria-orientation="horizontal" tabindex="0" title="Ziehen, um die Höhe der Bereiche zu ändern" hidden></div>
   <div id="svLegend"></div>
 </section>
 
 <section id="tab-ids" hidden>
-  <label class="f">IDS-Datei (.ids)<select id="idsFile"></select></label>
-  <input type="file" id="idsLocal" accept=".ids,.xml" hidden>
+  <label class="f">IDS-Dateien (.ids)<select id="idsFile"></select></label>
+  <div class="chips" id="idsFiles"></div>
+  <input type="file" id="idsLocal" accept=".ids,.xml" multiple hidden>
   <div class="chk small"><input type="checkbox" id="oVisible"><label for="oVisible">Nur sichtbare Bauteile prüfen</label></div>
   <div class="chk small"><input type="checkbox" id="oTypes" checked><label for="oTypes">Datentyp genau prüfen (z. B. IFCTEXT statt IFCLABEL gilt als Fehler)</label></div>
   <div class="btns"><button id="idsRun" class="pri" disabled>Prüfung starten</button></div>
-  <div id="idsMsg" class="small mut">IDS-Datei wählen und Prüfung starten.</div>
+  <div id="idsMsg" class="small mut">IDS-Datei hinzufügen und Prüfung starten.</div>
   <div id="idsOut" hidden>
     <div class="kpis s" id="idsKpi"></div>
     <div class="btns">
