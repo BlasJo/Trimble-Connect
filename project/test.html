@@ -2,7 +2,7 @@
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Freigabe – Verbindungstest</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main>
 <h1>Freigabe · Verbindungstest (Etappe 1)</h1>
-<p class="small"><b id="ver">Version 8 · 03.12.2026</b></p>
+<p class="small"><b id="ver">Version 9 · 03.12.2026</b></p>
 <p class="mut small">Diese Seite prüft, ob die Extension mit Trimble Connect arbeiten kann. Die Tests oben laufen automatisch und verändern nichts im Projekt.</p>
 <div id="auto"></div>
 <div id="lists"></div>
@@ -12,6 +12,7 @@
   <button id="bTodo" disabled>Test-ToDo für mich anlegen</button>
   <button id="bWrite" disabled>Testdatei in Ordner «00_Freigabe» schreiben</button>
   <button id="bPop" disabled>In eigenem Fenster öffnen</button>
+  <button id="bBcf" disabled>Test-BCF-Thema anlegen</button>
 </div>
 <p class="mut small">Das ToDo wird dir selbst zugewiesen. Bitte prüfe danach, ob du eine E-Mail von Trimble bekommst. Die Testdatei legt den Ordner «00_Freigabe» an, falls er fehlt.</p>
 <div id="manual"></div>
@@ -21,7 +22,7 @@
 <textarea id="reportText" hidden rows="8" style="width:100%"></textarea>
 </main>
 <script src="../vendor/trimbleconnect.workspace.api.js"></script>
-<script>document.write('<script src="../shared/tc.js?v=' + V + '"><\/script>');</script>
+<script>document.write('<script src="../shared/tc.js?v=' + V + '"><\/script><script src="../shared/bcf.js?v=' + V + '"><\/script>');</script>
 <script>
 {
 const $ = id => document.getElementById(id), auto = $("auto"), manual = $("manual");
@@ -58,7 +59,7 @@ async function run() {
     $("lists").insertAdjacentHTML("beforeend", table("Projektmitglieder", ["Name", "E-Mail", "Rolle", "Status", "ID"], members.map(m => [(m.firstName || "") + " " + (m.lastName || ""), m.email, m.role, m.status, m.id])));
     return members.length + " Personen";
   });
-  ["bTodo", "bWrite", "bPop"].forEach(b => $(b).disabled = false);
+  ["bTodo", "bWrite", "bPop", "bBcf"].forEach(b => $(b).disabled = false);
 }
 
 $("bTodo").onclick = () => TC.test(manual, "todo", "Test-ToDo anlegen", async () => {
@@ -92,6 +93,12 @@ $("bWrite").onclick = () => TC.test(manual, "write", "Testdatei schreiben und wi
 $("bPop").onclick = () => TC.test(manual, "pop", "Eigenes Fenster öffnen", async () => {
   if (!TC.openPopout("project")) throw new Error("Fenster wurde blockiert (Popup-Blocker oder von Trimble nicht erlaubt).");
   return "Fenster geöffnet. Bitte dort «Verbindung testen» klicken.";
+});
+$("bBcf").onclick = () => TC.test(manual, "bcf", "Test-BCF-Thema anlegen", async () => {
+  try {
+    const t = await BCF.createTopic({ title: "Test Freigabe-Extension", description: "Automatisch angelegtes Test-Thema. Kann gelöscht werden.", assignedTo: TC.user.email, dueDate: new Date(Date.now() + 7 * 864e5).toISOString() });
+    return "angelegt: " + (t.title || "") + " · " + (t.guid || "") + (t._hinweis ? " · " + t._hinweis : "") + " · Schnittstelle: " + BCF.base + " · Typen: " + JSON.stringify((BCF.ext || {}).topic_type) + " · Status: " + JSON.stringify((BCF.ext || {}).topic_status);
+  } catch (e) { throw new Error(e.message + " || Verlauf: " + BCF.trace.join(" | ")); }
 });
 $("bCopy").onclick = e => TC.copyReport(e.currentTarget);
 run();

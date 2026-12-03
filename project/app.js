@@ -6,6 +6,8 @@ const S = { cfg: {}, files: [], wb: null, plan: null, rows: [], extra: [], dups:
 const nameOf = id => { const m = S.members.find(x => x.id === id); return m ? ([m.firstName, m.lastName].filter(Boolean).join(" ") || m.email || id) : "Unbekannt (" + id + ")"; };
 const fmtTime = t => t ? new Date(t).toLocaleString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 const myId = () => TC.user && TC.user.id;
+const shortName = id => { const m = S.members.find(x => x.id === id); return m && m.lastName ? ((m.firstName ? m.firstName[0] + ". " : "") + m.lastName) : nameOf(id); };
+const emailOf = id => (S.members.find(x => x.id === id) || {}).email || "";
 const DAY = 864e5, SOON_DAYS = 14;
 const fmtDate = d => d ? new Date(d).toLocaleDateString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
 const norm = h => String(h ?? "").split("\n")[0].trim().toLowerCase();
@@ -67,7 +69,9 @@ function procPill(p) {
   if (p.status === "released") return dots + '<span class="pill p-ok">freigegeben</span>';
   if (p.status === "rejected") return dots + '<span class="pill p-bad">zurückgewiesen</span>';
   if (p.status === "unassigned") return dots + '<span class="pill p-wait">' + esc(cur.name) + ': niemand zugewiesen</span>';
-  return dots + '<span class="pill p-n">' + esc(cur.name) + ' ' + Object.keys(cur.votes).length + '/' + cur.persons.length + '</span>';
+  const open = cur.persons.filter(u => !cur.votes[u]).map(u => u === myId() ? "du" : shortName(u));
+  return dots + '<span class="pill p-n">' + esc(cur.name) + ' ' + Object.keys(cur.votes).length + '/' + cur.persons.length + '</span>' +
+    (open.length ? ' <span class="mut small" title="' + esc(open.join(", ")) + '">offen: ' + esc(open.slice(0, 3).join(", ")) + (open.length > 3 ? " +" + (open.length - 3) : "") + '</span>' : '');
 }
 
 /* ---- Anzeige ---- */
@@ -256,7 +260,7 @@ async function renderDetail(msg) {
   p.stages.forEach((st, i) => {
     if (i > p.index && p.status !== "released") return;
     h += '<h2>' + (i + 1) + ' ' + esc(st.name) + (st.closedEarly ? ' <span class="pill p-wait">vorzeitig abgeschlossen</span>' : '') + '</h2>';
-    h += st.persons.map(u => { const v = st.votes[u], c = v && v.content && v.content.kommentar; return '<div class="vote"><span><b>' + esc(nameOf(u)) + '</b>' + (v ? ' <span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + '</span>' + votePill(v) + (c ? '<span class="c">' + esc(c) + '</span>' : '') + '</div>'; }).join("") || '<p class="mut small">Niemand zugewiesen.</p>';
+    h += st.persons.map(u => { const v = st.votes[u], c = v && v.content && v.content.kommentar; return '<div class="vote"><span><b>' + esc(nameOf(u)) + '</b>' + (v ? ' <span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + '</span>' + votePill(v) + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.bcf ? '<span class="c">BCF-Thema: ' + esc(v.content.bcf.titel || v.content.bcf.guid || "erstellt") + '</span>' : '') + '</div>'; }).join("") || '<p class="mut small">Niemand zugewiesen.</p>';
     if (S.isAdmin && !st.complete) h += '<div class="btns"><button class="sm" data-assign="' + esc(st.key) + '">Prüfende für dieses Modell ändern</button>' + (i === p.index && Object.keys(st.votes).length && Object.keys(st.votes).length < st.persons.length ? '<button class="sm" data-early="' + esc(st.key) + '">Stufe ohne fehlende Stimmen abschliessen</button>' : '') + '</div>';
   });
   if (p.status === "running" && cur.persons.includes(me)) {
@@ -293,9 +297,22 @@ $("dlg").addEventListener("click", async e => {
       await PROC.load(); // neuesten Stand holen, bevor geschrieben wird
       const before = PROC.state(S.cfg, row), st = before.stages[before.index];
       if (before.status !== "running" || !st.persons.includes(myId())) { await renderDetail("Der Stand hat sich in der Zwischenzeit geändert; dein Votum wurde nicht gespeichert."); return; }
-      await PROC.write({ fileId: row.file.id, versionId: row.file.versionId, stage: st.key, type: "vote", value: val }, { kommentar: com, datei: row.datei, stufe: st.name });
+      const content = { kommentar: com, datei: row.datei, stufe: st.name }, prev = st.votes[myId()];
+      let bcfMsg = "";
+      if (val === "nok") {
+        const old = prev && prev.content && prev.content.bcf;
+        if (old) { content.bcf = old; bcfMsg = " Das bestehende BCF-Thema bleibt bestehen."; }
+        else try {
+          msg.textContent = "Erstelle BCF-Thema…";
+          const t = await BCF.createTopic({ title: "Nicht i.O.: " + row.datei + " (" + st.name + ")", description: com + "\n\nModell: " + row.datei + "\nStufe: " + st.name + "\nGeprüft von: " + nameOf(myId()) + "\nErstellt durch die Freigabe-Extension.",
+            assignedTo: emailOf(before.stages[0].persons[0]), dueDate: new Date(Date.now() + 7 * 864e5).toISOString() });
+          content.bcf = { guid: t.guid, titel: t.title };
+          bcfMsg = " Ein BCF-Thema wurde erstellt" + (t._hinweis ? " (" + t._hinweis + ")" : "") + ".";
+        } catch (err) { bcfMsg = " Das BCF-Thema konnte nicht erstellt werden: " + ((err && err.message) || err); }
+      }
+      await PROC.write({ fileId: row.file.id, versionId: row.file.versionId, stage: st.key, type: "vote", value: val }, content);
       await PROC.closeOwnTodo(st);
-      return afterChange("Dein Votum ist gespeichert.");
+      return afterChange("Dein Votum ist gespeichert." + bcfMsg);
     }
     if (t.dataset.early) {
       t.disabled = true;
