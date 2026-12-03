@@ -217,6 +217,7 @@ const PROC = {
   /* Gleicht die Tags der übergebenen Modelle ab. Gibt einen kurzen Hinweistext zurück (leer, wenn alles in Ordnung oder ausgeschaltet). */
   async syncTags(cfg, rows) {
     if (!cfg.tags) return "";
+    this.tagChanges = 0; this.tagError = "";
     try {
       const pid = TC.project.id, all = (await TC.rest("tags?projectId=" + encodeURIComponent(pid)) || []).filter(t => String(t.label).startsWith(this.TAG));
       const has = new Map(); // Datei-ID -> [Tag]
@@ -238,7 +239,7 @@ const PROC = {
       }
       this.tagChanges = n;
       return "";
-    } catch (e) { return " Der Status-Tag an der Datei konnte nicht gesetzt werden (" + String((e && e.message) || e).slice(0, 100) + ")."; }
+    } catch (e) { this.tagError = String((e && e.message) || e); return " Der Status-Tag an der Datei konnte nicht gesetzt werden (" + this.tagError.slice(0, 100) + ")."; }
   },
 
   /* ---- Freigegebene Modelle in den Zielordner kopieren ---- */

@@ -117,7 +117,7 @@ function renderSettings() {
   $("sZiel").onchange = () => { S.cfg.zielOrdnerId = $("sZiel").value; };
   fillSelect($("sQuelle"), "– ganzes Projekt –", fo.map(f => [f.id, f.path])); $("sQuelle").value = fo.some(f => f.id === S.cfg.quellOrdnerId) ? S.cfg.quellOrdnerId : ""; $("sQuelle").disabled = !S.can.einstellungen;
   $("sQuelle").onchange = () => { S.cfg.quellOrdnerId = $("sQuelle").value; };
-  $("bMap").disabled = !S.can.einstellungen;
+  $("bMap").disabled = !S.can.einstellungen; $("bTags").disabled = !S.can.verwalten;
   $("sTags").checked = !!S.cfg.tags; $("sTags").disabled = !S.can.einstellungen; $("sTags").onchange = () => { S.cfg.tags = $("sTags").checked; };
   renderProcSettings();
 }
@@ -247,6 +247,16 @@ $("bMap").onclick = () => {
   d.showModal();
 };
 
+/* ---- Status-Tags von Hand abgleichen (zeigt das Ergebnis oder den genauen Fehler) ---- */
+$("bTags").onclick = async () => {
+  const m = $("tagMsg"), n = S.rows.filter(r => r.file).length;
+  if (!n) { m.textContent = "Es ist noch kein Modell aus dem Modellplan geliefert."; return; }
+  $("bTags").disabled = true; m.textContent = "Gleiche Tags ab…";
+  await PROC.syncTags(Object.assign({}, S.cfg, { tags: true }), S.rows);
+  m.textContent = PROC.tagError ? "Fehler von Trimble Connect: " + PROC.tagError : n + " gelieferte Modelle geprüft, " + PROC.tagChanges + " Tag-Änderung(en) vorgenommen. Im Explorer steht der Status in der Spalte «Kennungen» (Seite neu laden).";
+  $("bTags").disabled = false;
+};
+
 /* ---- Übersicht: Klick auf eine Phase filtert die Liste ---- */
 $("phases").addEventListener("click", e => { const b = e.target.closest("button[data-phase]"); if (!b) return; S.phase = S.phase === b.dataset.phase ? "" : b.dataset.phase; renderPlan(); });
 
@@ -306,7 +316,7 @@ function show() {
   match(); for (const r of S.rows) { const c = r.proc.status === "released" && PROC.lastCopy(r); if (c) r.proc.copied = c.ts; }
   renderFilters(); renderPlan(); renderLists();
   $("bCopy").hidden = !(S.can.kopieren && S.cfg.zielOrdnerId);
-  if (S.cfg.tags && S.can.verwalten && !TC.isPopout) PROC.syncTags(S.cfg, S.rows).then(t => { if (t) console.warn(t); });
+  if (S.cfg.tags && S.can.verwalten && !TC.isPopout) PROC.syncTags(S.cfg, S.rows).then(t => { if (t) fail(new Error(t.trim())); });
   const f = S.files.find(x => x.id === S.cfg.planFileId);
   $("sub").textContent = TC.project.name + " · Modellplan: " + (f ? f.name : "?") + " (Stand " + (f ? fmtDate(f.modifiedOn) : "?") + ") · Blatt «" + S.cfg.sheet + "» · abgeglichen " + new Date().toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" });
 }
