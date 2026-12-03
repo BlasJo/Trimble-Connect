@@ -79,7 +79,7 @@ function renderPlan() {
   for (const r of rows) {
     if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="10">' + esc(r.objekt) + '</td></tr>'; }
     const s = STATUS[r.status];
-    html += '<tr><td>' + esc(r.datei) + '</td><td>' + esc(r.fach) + '</td><td>' + esc(r.modell) + '</td><td>' + esc(r.bauteil) + '</td><td>' + esc(r.z) + '</td><td>' + esc(r.ing) +
+    html += '<tr><td>' + (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="Im 3D-Viewer öffnen">' + esc(r.datei) + '</a>' : esc(r.datei)) + '</td><td>' + esc(r.fach) + '</td><td>' + esc(r.modell) + '</td><td>' + esc(r.bauteil) + '</td><td>' + esc(r.z) + '</td><td>' + esc(r.ing) +
       '</td><td class="nw">' + fmtDate(r.due) + '</td><td class="nw"><span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.copies > 1 ? ' <span class="pill p-wait">' + r.copies + '× abgelegt</span>' : '') +
       '</td><td class="nw">' + (r.file ? fmtDate(r.file.modifiedOn) : "") + '</td><td>' + esc(r.file ? r.file.path || "/" : "") + '</td></tr>';
   }
@@ -162,6 +162,17 @@ async function start() {
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 ["fObj", "fFach", "fStat"].forEach(id => $(id).onchange = renderPlan);
 let deb = null; $("fQ").oninput = () => { clearTimeout(deb); deb = setTimeout(renderPlan, 150); };
+async function open3d(file) {
+  try {
+    const ok = await TC.api.extension.goTo("3dviewer", { projectId: TC.project.id, modelId: file.id, versionId: file.versionId });
+    if (ok === false) throw new Error("Trimble Connect hat den 3D-Viewer nicht geöffnet.");
+  } catch (e) { fail(new Error("«" + file.name + "» konnte nicht im 3D-Viewer geöffnet werden: " + ((e && e.message) || e))); }
+}
+$("tPlan").addEventListener("click", e => {
+  const a = e.target.closest("a.open3d"); if (!a) return;
+  e.preventDefault();
+  const row = S.rows.find(x => String(x.n) === a.dataset.n); if (row && row.file) open3d(row.file);
+});
 $("bRefresh").onclick = refresh;
 $("bPop").onclick = () => { if (!TC.openPopout("project", "app.html")) fail(new Error("Das Fenster wurde blockiert (Popup-Blocker).")); };
 $("lTest").href = "test.html?v=" + Date.now();
