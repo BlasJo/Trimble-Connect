@@ -58,7 +58,7 @@ function phaseOf(r) {
 }
 function renderPlan() {
   const q = $("fQ").value.trim().toLowerCase(), o = $("fObj").value, f = $("fFach").value, st = $("fStat").value;
-  const rows = S.rows.filter(r => (!o || r.objekt === o) && (!f || r.fach === f) && (!st || r.status === st || r.proc.status === st || (st === "mine" && waitsForMe(r))) && (!S.phase || phaseOf(r).includes(S.phase)) && (!S.lief || r.status === S.lief) &&
+  const rows = S.rows.filter(r => (!o || r.objekt === o) && (!f || r.fach === f) && (!st || r.status === st || r.proc.status === st || (st === "mine" && waitsForMe(r))) && (!S.phase || phaseOf(r).includes(S.phase)) && (!S.lief || r.status === S.lief) && (!S.pick || S.pick.ns.has(r.n)) &&
     (!q || [r.datei, r.modell, r.bauteil, r.z, r.ing, r.buero, r.objekt].join(" ").toLowerCase().includes(q)));
   const cnt = k => S.rows.filter(r => r.status === k).length;
   $("kpis").innerHTML = [["Modelle im Plan", S.rows.length, ""], ["geliefert", cnt("geliefert"), "geliefert"], ["überfällig", cnt("ueberfaellig"), "ueberfaellig"], ["bald fällig (" + SOON_DAYS + " Tage)", cnt("bald"), "bald"], ["nicht geliefert", cnt("offen"), "offen"]]
@@ -78,6 +78,8 @@ function renderPlan() {
   }
   if (!rows.length) html += '<tr><td colspan="' + (9 + dueCols().length) + '" class="mut">Keine Modelle für diese Auswahl.</td></tr>';
   $("tPlan").innerHTML = html;
+  $("bPick").hidden = !S.pick; if (S.pick) $("bPick").textContent = "Auswahl: " + S.pick.label + "  ✕";
+  renderModes();
 }
 function renderMine() {
   const mine = S.rows.filter(waitsForMe);
@@ -430,7 +432,7 @@ $("bTags").onclick = async () => {
 };
 
 /* ---- Übersicht: Klick auf eine Phase filtert die Liste ---- */
-$("kpis").addEventListener("click", e => { const b = e.target.closest("button[data-lief]"); if (!b) return; const k = b.dataset.lief; if (!k) { S.lief = ""; S.phase = ""; } else S.lief = S.lief === k ? "" : k; renderPlan(); });
+$("kpis").addEventListener("click", e => { const b = e.target.closest("button[data-lief]"); if (!b) return; const k = b.dataset.lief; if (!k) { S.lief = ""; S.phase = ""; S.pick = null; } else S.lief = S.lief === k ? "" : k; renderPlan(); });
 $("phases").addEventListener("click", e => { const b = e.target.closest("button[data-phase]"); if (!b) return; S.phase = S.phase === b.dataset.phase ? "" : b.dataset.phase; renderPlan(); });
 
 /* ---- Doppelablagen löschen (nur mit Berechtigung, immer mit Rückfrage) ---- */
@@ -658,6 +660,184 @@ $("tPlan").addEventListener("click", async e => {
   e.preventDefault();
   const row = S.rows.find(x => String(x.n) === a.dataset.n); if (row && row.file) open3d(row.file);
 });
+
+/* ---- Ansichtsmodi der Übersicht: Liste · Reporting · Termine · Personen ---- */
+const MODES = [["list", "Liste", "mList"], ["rep", "Reporting", "mRep"], ["term", "Termine", "mTerm"], ["pers", "Personen", "mPers"]];
+const GRP = { objekt: "Objekt", fach: "Fachbereich", buero: "Büro" };
+S.mode = "list"; S.grp = "objekt"; S.termOne = false; S.termSel = null; S.pick = null;
+try { const m = localStorage.getItem("fgMode"); if (MODES.some(x => x[0] === m)) S.mode = m; S.termOne = localStorage.getItem("fgTermOne") === "1"; } catch (e) { /* ohne Speicher */ }
+function setMode(m) { S.mode = m; try { localStorage.setItem("fgMode", m); } catch (e) { /* egal */ } showTab("plan"); renderModes(); }
+/* Modelle aus einer anderen Ansicht in der Liste zeigen */
+function pickRows(label, rows) {
+  S.pick = { label, ns: new Set(rows.map(r => r.n)) }; S.lief = ""; S.phase = "";
+  ["fObj", "fFach", "fStat", "fQ"].forEach(id => $(id).value = ""); S.mode = "list"; showTab("plan"); renderPlan();
+}
+$("bPick").onclick = () => { S.pick = null; renderPlan(); };
+$("modeSeg").addEventListener("click", e => { const b = e.target.closest("button[data-mode]"); if (b) setMode(b.dataset.mode); });
+/* Ein Status je Modell: Lieferung und Freigabe zusammengefasst */
+function catOf(r) {
+  if (!r.file) return r.status === "ueberfaellig" ? ["ueb", "Lieferung überfällig", "p-bad", "r"] : ["off", "noch nicht geliefert", "p-n", ""];
+  const p = r.proc;
+  if (p.status === "released") return ["rel", p.copied ? "freigegeben · bereitgestellt" : "freigegeben", "p-ok", "g"];
+  if (p.status === "rejected") return ["rej", "zurückgewiesen", "p-bad", "r"];
+  if (p.status === "unassigned") return ["una", "niemand zugewiesen", "p-wait", "o"];
+  return ["run", "in " + p.stages[p.index].name, "p-wait", "c"];
+}
+const CATS = [["rel", "freigegeben", "p-ok"], ["run", "in Prüfung", "p-wait"], ["una", "niemand zugewiesen", "p-wait"], ["rej", "zurückgewiesen", "p-bad"], ["ueb", "überfällig", "p-bad"], ["off", "fällig", "p-n"]];
+const grpVals = () => [...new Set(S.rows.map(r => r[S.grp] || "(ohne Angabe)"))].sort((a, b) => a.localeCompare(b, "de"));
+const grpOf = r => r[S.grp] || "(ohne Angabe)";
+const grpSel = id => '<select id="' + id + '" aria-label="Gruppierung">' + Object.entries(GRP).map(([k, v]) => '<option value="' + k + '"' + (k === S.grp ? " selected" : "") + '>je ' + v + '</option>').join("") + '</select>';
+const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const days = t => Math.max(0, Math.floor((Date.now() - t) / DAY));
+const stageName = key => (PROC.stages(S.cfg).find(s => s.key === key) || {}).name || key;
+const rowOfEvent = e => S.rows.find(r => r.keys.includes(e.fileId));
+function lateList() {
+  const out = [];
+  for (const r of S.rows) {
+    const p = r.proc;
+    if (!r.file) { if (r.status === "ueberfaellig") out.push({ r, was: "Lieferung überfällig", cls: "p-bad", t: r.due, wait: r.z || r.buero || "" }); continue; }
+    const cur = p.stages[p.index];
+    if (PROC.isLate(r)) { const begin = p.index > 0 ? p.stages[p.index - 1].doneTs : Date.parse(r.file.modifiedOn); out.push({ r, was: cur.name + " verspätet", cls: "p-bad", t: begin + (cur.frist || 7) * DAY, wait: cur.persons.filter(u => !cur.votes[u]).map(shortName).join(", ") }); }
+    else if (p.status === "rejected") out.push({ r, was: "zurückgewiesen, keine neue Version", cls: "p-bad", t: cur.doneTs, wait: r.z || r.buero || "" });
+    else if (p.status === "unassigned") out.push({ r, was: cur.name + ": niemand zugewiesen", cls: "p-wait", t: p.index > 0 ? p.stages[p.index - 1].doneTs : Date.parse(r.file.modifiedOn), wait: "Zuweisung" });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+function eventText(e) {
+  const r = rowOfEvent(e), m = r ? "«" + (r.modell || r.datei) + "»" : "";
+  if (e.type === "vote") return esc(stageName(e.stage) + " " + m + ": ") + '<span class="pill ' + (e.value === "nok" ? "p-bad" : e.value === "okb" ? "p-wait" : "p-ok") + '">' + esc(PROC.VOTES[e.value] || e.value) + '</span>';
+  if (e.type === "close") return esc(stageName(e.stage) + " " + m + " vorzeitig abgeschlossen oder übersprungen");
+  if (e.type === "copy") return esc(m + " in den Zielordner kopiert");
+  if (e.type === "undo") return esc(stageName(e.stage) + " " + m + " zurückgesetzt");
+  return "";
+}
+function renderRep() {
+  const R = S.rows, del = R.filter(r => r.file), c = k => R.filter(r => catOf(r)[0] === k);
+  const late = lateList(), rel = c("rel").length, run = c("run").length + c("una").length;
+  const kp = [["Modelle im Plan", R.length, "", R], ["geliefert (" + pct(del.length, R.length) + " %)", del.length, "", del], ["freigegeben (" + pct(rel, R.length) + " %)", rel, "ok", c("rel")], ["in Prüfung", run, "", c("run").concat(c("una"))],
+    ["überfällig oder verspätet", late.filter(l => l.cls === "p-bad" && !/zurückgewiesen/.test(l.was)).length, "bad", late.filter(l => l.cls === "p-bad" && !/zurückgewiesen/.test(l.was)).map(l => l.r)], ["zurückgewiesen", c("rej").length, "bad", c("rej")]];
+  S.repPick = { kpi: kp.map(k => [k[0], k[3]]) };
+  let h = '<div class="repk">' + kp.map((k, i) => '<button class="kpi kb" data-rk="' + i + '" title="Modelle in der Liste zeigen"><b' + (k[2] && k[1] ? ' style="color:var(--' + k[2] + ')"' : '') + '>' + k[1] + '</b><span class="small mut">' + esc(k[0]) + '</span></button>').join("") + '</div>';
+  /* Stand je Gruppe: gestapelter Balken */
+  const SEG = [["rel", "freigegeben", "var(--ok)"], ["run", "in Prüfung", "#CC8400"], ["rej", "zurückgewiesen", "var(--bad)"], ["no", "noch nicht geliefert", "#C7C7CC"]];
+  const segOf = r => { const k = catOf(r)[0]; return k === "rel" ? "rel" : k === "rej" ? "rej" : (k === "run" || k === "una") ? "run" : "no"; };
+  h += '<div class="repg"><div class="card"><div class="ch"><h3>Stand ' + '</h3>' + grpSel("repGrp") + '</div><div class="leg">' + SEG.map(s => '<span><i style="background:' + s[2] + '"></i>' + s[1] + '</span>').join("") + '</div>';
+  S.repPick.bar = {};
+  h += '<div class="bars">' + grpVals().map((g, gi) => {
+    const rs = R.filter(r => grpOf(r) === g), n = rs.length;
+    return '<div class="bl" title="' + esc(g) + '">' + esc(g) + '</div><div class="bar">' + SEG.map(s => { const x = rs.filter(r => segOf(r) === s[0]); if (!x.length) return ""; S.repPick.bar[gi + "|" + s[0]] = [g + " · " + s[1], x]; return '<button data-bar="' + gi + "|" + s[0] + '" style="flex:' + x.length + ' 0 0;background:' + s[2] + '" title="' + esc(g + ": " + x.length + " " + s[1] + " (von " + n + ")") + '" aria-label="' + esc(g + ": " + x.length + " " + s[1]) + '"></button>'; }).join("") +
+      '</div><div class="bv">' + pct(rs.filter(r => segOf(r) === "rel").length, n) + ' % <span class="mut">von ' + n + '</span></div>';
+  }).join("") + '</div><p class="mut small">Prozent = Anteil freigegeben. Klick auf einen Abschnitt zeigt die Modelle in der Liste.</p></div>';
+  /* Stau je Stufe */
+  const st = PROC.stages(S.cfg).map(s => [s.name, del.filter(r => (r.proc.status === "running" || r.proc.status === "unassigned") && r.proc.stages[r.proc.index].key === s.key)]).concat([["freigegeben", c("rel")], ["zurückgewiesen", c("rej")]]);
+  const mx = Math.max(1, ...st.map(x => x[1].length)); S.repPick.st = st;
+  h += '<div class="card"><div class="ch"><h3>Wo stehen die gelieferten Modelle?</h3></div><div class="bars one">' + st.map((x, i) => '<div class="bl">' + esc(x[0]) + '</div><div class="bar plain"><button data-st="' + i + '" style="width:' + (x[1].length / mx * 100) + '%" title="' + esc(x[0] + ": " + x[1].length + " Modelle") + '" aria-label="' + esc(x[0] + ": " + x[1].length) + '"' + (x[1].length ? "" : " hidden") + '></button></div><div class="bv"><b>' + x[1].length + '</b></div>').join("") +
+    '</div><p class="mut small">Zeigt, in welcher Stufe sich Modelle stauen (' + del.length + ' geliefert).</p></div>';
+  /* In Verzug */
+  const all = S.repAll ? late : late.slice(0, 8);
+  h += '<div class="card"><div class="ch"><h3>In Verzug</h3></div><table class="plain"><tr><th>Modell</th><th>Was</th><th>seit</th><th>wartet auf</th></tr>' + (all.map(l => '<tr><td>' + (l.r.file ? '<button class="lk det" data-n="' + l.r.n + '" title="Details öffnen">' + esc(l.r.datei) + '</button>' : esc(l.r.datei)) + '</td><td><span class="pill ' + l.cls + '">' + esc(l.was) + '</span></td><td class="nw">' + (isFinite(l.t) ? days(l.t) + (days(l.t) === 1 ? " Tag" : " Tagen") : "") + '</td><td>' + esc(l.wait) + '</td></tr>').join("") || '<tr><td colspan="4" class="mut">Nichts in Verzug.</td></tr>') +
+    '</table><p class="mut small">' + late.length + (late.length === 1 ? " Eintrag" : " Einträge") + (late.length > 8 ? ' · <button class="lk" id="repAll">' + (S.repAll ? "weniger anzeigen" : "alle anzeigen") + '</button>' : '') + (late.length ? ' · <button class="lk" id="repLate">in der Liste zeigen</button>' : '') + '</p></div>';
+  /* Zuletzt gelaufen */
+  const ev = PROC.events.filter(e => e.ts > Date.now() - 7 * DAY && ["vote", "close", "copy", "undo"].includes(e.type) && rowOfEvent(e)).sort((a, b) => b.ts - a.ts).slice(0, 12);
+  h += '<div class="card"><div class="ch"><h3>Zuletzt gelaufen (7 Tage)</h3></div><table class="plain"><tr><th>Wann</th><th>Wer</th><th>Was</th></tr>' + (ev.map(e => '<tr><td class="nw">' + fmtTime(e.ts) + '</td><td class="nw">' + esc(shortName(e.user)) + '</td><td style="white-space:normal">' + eventText(e) + '</td></tr>').join("") || '<tr><td colspan="3" class="mut">In den letzten 7 Tagen ist nichts gelaufen.</td></tr>') + '</table></div></div>';
+  $("mRep").innerHTML = h;
+  const t = $("mRep").querySelector(".ch h3"); t.textContent = "Stand";
+}
+$("mRep").addEventListener("change", e => { if (e.target.id === "repGrp") { S.grp = e.target.value; renderRep(); } });
+$("mRep").addEventListener("click", e => {
+  const q = s => e.target.closest(s); let b;
+  if ((b = q("button[data-rk]"))) { const k = S.repPick.kpi[+b.dataset.rk]; if (+b.dataset.rk === 0) { S.pick = null; S.lief = ""; S.phase = ""; setMode("list"); renderPlan(); } else pickRows(k[0], k[1]); }
+  else if ((b = q("button[data-bar]"))) pickRows(...S.repPick.bar[b.dataset.bar]);
+  else if ((b = q("button[data-st]"))) pickRows(S.repPick.st[+b.dataset.st][0], S.repPick.st[+b.dataset.st][1]);
+  else if (q("#repAll")) { S.repAll = !S.repAll; renderRep(); }
+  else if (q("#repLate")) pickRows("In Verzug", lateList().map(l => l.r));
+});
+/* Termine: Wochenraster mit Status je Modell */
+const monday = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.getTime(); };
+const kw = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7); const y = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - y) / DAY - 3 + (y.getDay() + 6) % 7) / 7); };
+function termCols(unit, off) {
+  const now = new Date(); now.setHours(0, 0, 0, 0);
+  const at = i => { const d = new Date(unit === "m" ? new Date(now.getFullYear(), now.getMonth(), 1) : monday(now)); if (unit === "m") d.setMonth(d.getMonth() + i); else d.setDate(d.getDate() + 7 * i); return d.getTime(); };
+  const cols = [];
+  for (let i = off; i < off + 8; i++) { const t = at(i), e = at(i + 1) - DAY; cols.push({ k: String(t), t, end: at(i + 1), now: i === 0, label: unit === "m" ? new Date(t).toLocaleDateString("de-CH", { month: "long", year: "numeric" }) : "KW " + kw(t), sub: unit === "m" ? "" : fmtDate(t).slice(0, 6) + "–" + fmtDate(e).slice(0, 6) }); }
+  return cols;
+}
+function renderTerm() {
+  const dc = dueCols(), has = c => S.rows.some(r => r.due >= c[0].t && r.due < c[7].end);
+  if (!S.termUnit) { S.termOff = -2; S.termUnit = has(termCols("w", -2)) ? "w" : "m"; if (S.termUnit === "m") S.termOff = -1; }
+  const mid = termCols(S.termUnit, S.termOff), first = mid[0].t, last = mid[7].end;
+  const cols = [["old", "früher"]].concat(mid.map(c => [c.k, c.label + (c.now ? " (heute)" : ""), c.sub, c.now]), [["new", "später"]]), now = (mid.find(c => c.now) || {}).k;
+  const colOf = r => r.due === null || r.due === undefined ? null : r.due < first ? "old" : r.due >= last ? "new" : mid.find(c => r.due < c.end).k;
+  const cell = {}; let none = 0;
+  for (const r of S.rows) { const k = colOf(r); if (!k) { none++; continue; } (cell[grpOf(r) + "\n" + k] = cell[grpOf(r) + "\n" + k] || []).push(r); }
+  S.termCell = cell;
+  let h = '<div class="filters">' + (dc.length > 1 ? '<select id="termDue" aria-label="Termin">' + dc.map(c => '<option value="' + esc(c) + '"' + (c === S.cfg.dueCol ? " selected" : "") + '>Termin: ' + esc(c) + '</option>').join("") + '</select>' : '<span class="small"><b>Termin:</b> ' + esc(S.cfg.dueCol || "") + '</span>') + grpSel("termGrp") +
+    '<select id="termUnit" aria-label="Raster"><option value="w"' + (S.termUnit === "w" ? " selected" : "") + '>Wochen</option><option value="m"' + (S.termUnit === "m" ? " selected" : "") + '>Monate</option></select><span class="seg"><button id="termPrev" title="Früher" aria-label="Früher">‹</button><button id="termNow">Heute</button><button id="termNext" title="Später" aria-label="Später">›</button></span>' +
+    '<label class="chk" style="margin:0"><input type="checkbox" id="termOne"' + (S.termOne ? " checked" : "") + '> Modelle einzeln anzeigen</label><span class="leg">' + CATS.map(c => '<span class="pill ' + c[2] + '">' + c[1] + '</span>').join(" ") + '</span></div>';
+  h += '<div class="tblwrap" style="max-height:none"><table class="wk' + (S.termOne ? " one" : "") + '"><tr><th></th>' + cols.map(c => '<th' + (c[0] === now ? ' class="now"' : '') + '>' + esc(c[1]) + (c[2] ? '<br><span class="mut small">' + esc(c[2]) + '</span>' : '') + '</th>').join("") + '</tr>';
+  for (const g of grpVals()) {
+    if (!cols.some(c => cell[g + "\n" + c[0]])) continue;
+    h += '<tr><th class="gl">' + esc(g) + '</th>' + cols.map(c => {
+      const key = g + "\n" + c[0], rs = cell[key] || [], on = S.termSel === key;
+      let inner = "";
+      if (S.termOne && c[0] !== "old" && c[0] !== "new") inner = rs.slice(0, 8).map(r => { const k = catOf(r); return '<span class="tl" title="' + esc(r.datei + " – " + k[1] + " – Termin " + fmtDate(r.due)) + '"><i class="d ' + k[3] + '"></i><span class="tn">' + esc(r.modell || r.datei) + '</span><span class="ts">' + esc(k[1]) + '</span></span>'; }).join("") + (rs.length > 8 ? '<span class="mut small">+ ' + (rs.length - 8) + ' weitere</span>' : '');
+      else inner = CATS.map(k => { const n = rs.filter(r => catOf(r)[0] === k[0]).length; return n ? '<span class="pill ' + k[2] + '">' + n + ' ' + k[1] + '</span>' : ''; }).join(" ");
+      return '<td class="' + (c[0] === now ? "now" : "") + (on ? " on" : "") + '">' + (rs.length ? '<button class="wc" data-cell="' + esc(key) + '" aria-pressed="' + on + '" title="' + rs.length + ' Modelle – Klick zeigt sie unten mit Status">' + inner + '</button>' : '') + '</td>';
+    }).join("") + '</tr>';
+  }
+  h += '</table></div>';
+  if (none) h += '<p class="mut small">' + none + ' Modelle ohne Datum in dieser Terminspalte sind nicht dargestellt.</p>';
+  const sel = S.termSel && cell[S.termSel];
+  if (sel) {
+    const [g, k] = S.termSel.split("\n"), cl = cols.find(c => c[0] === k) || [k, ""];
+    h += '<div class="card" style="margin-top:12px"><div class="ch"><h3>' + esc(g + " · " + cl[1] + (cl[2] ? " (" + cl[2] + ")" : "")) + ' – ' + sel.length + ' Modelle</h3><button class="sm" id="termList">In der Liste zeigen</button></div><table class="plain"><tr><th>Modell</th><th>Fachmodell</th><th>Termin</th><th>Status</th><th>Freigabe</th><th></th></tr>' +
+      sel.slice().sort((a, b) => a.due - b.due).map(r => { const c = catOf(r); return '<tr><td>' + esc(r.datei) + '</td><td>' + esc(r.modell) + '</td><td class="nw">' + fmtDate(r.due) + '</td><td class="nw"><span class="pill ' + c[2] + '">' + esc(c[1]) + '</span></td><td class="nw">' + procPill(r.proc) + '</td><td>' + (r.file ? '<button class="sm det" data-n="' + r.n + '">Details</button>' : '') + '</td></tr>'; }).join("") + '</table></div>';
+  } else h += '<p class="mut small">Klick auf ein Feld zeigt die Modelle dieses Zeitraums mit ihrem Status.</p>';
+  $("mTerm").innerHTML = h;
+}
+$("mTerm").addEventListener("change", e => {
+  if (e.target.id === "termGrp") { S.grp = e.target.value; S.termSel = null; renderTerm(); }
+  else if (e.target.id === "termOne") { S.termOne = e.target.checked; try { localStorage.setItem("fgTermOne", S.termOne ? "1" : "0"); } catch (x) { /* egal */ } renderTerm(); }
+  else if (e.target.id === "termUnit") { S.termUnit = e.target.value; S.termOff = S.termUnit === "m" ? -1 : -2; S.termSel = null; renderTerm(); }
+  else if (e.target.id === "termDue") { $("fDue").value = e.target.value; S.termSel = null; $("fDue").onchange(); }
+});
+$("mTerm").addEventListener("click", e => {
+  const b = e.target.closest("button[data-cell]");
+  if (b) { S.termSel = S.termSel === b.dataset.cell ? null : b.dataset.cell; renderTerm(); }
+  else if (e.target.closest("#termList")) { const [g, k] = S.termSel.split("\n"); pickRows(g + " · " + (k === "old" ? "früher" : k === "new" ? "später" : S.termUnit === "m" ? new Date(+k).toLocaleDateString("de-CH", { month: "long", year: "numeric" }) : "KW " + kw(+k)), S.termCell[S.termSel]); }
+  else if (e.target.closest("#termPrev")) { S.termOff -= 4; S.termSel = null; renderTerm(); }
+  else if (e.target.closest("#termNext")) { S.termOff += 4; S.termSel = null; renderTerm(); }
+  else if (e.target.closest("#termNow")) { S.termOff = S.termUnit === "m" ? -1 : -2; S.termSel = null; renderTerm(); }
+});
+/* Personen: eine Kachel je Person */
+function renderPers() {
+  const P = {}, get = u => P[u] || (P[u] = { open: [], late: 0, v: { ok: 0, okb: 0, nok: 0 }, last: null });
+  for (const r of S.rows) {
+    if (!r.file) continue; const p = r.proc;
+    for (const st of p.stages) for (const u of st.persons) get(u);
+    if (p.status === "running") { const cur = p.stages[p.index]; for (const u of cur.persons) if (!cur.votes[u]) { get(u).open.push(r); if (PROC.isLate(r)) get(u).late++; } }
+  }
+  for (const e of PROC.events) {
+    if (e.type !== "vote" || !rowOfEvent(e)) continue; const s = get(e.user);
+    if (e.ts > Date.now() - 30 * DAY && s.v[e.value] !== undefined) s.v[e.value]++;
+    if (!s.last || e.ts > s.last.ts) s.last = e;
+  }
+  const ids = Object.keys(P).sort((a, b) => P[b].open.length - P[a].open.length || nameOf(a).localeCompare(nameOf(b), "de"));
+  S.persPick = P;
+  $("mPers").innerHTML = '<p class="mut small">Jede Person hat eine Kachel mit ihrer Bilanz: was bei ihr offen ist, was verspätet ist, wie sie in den letzten 30 Tagen geprüft hat und was sie zuletzt gemacht hat. Klick auf die Kachel zeigt die offenen Modelle in der Liste.</p><div class="pgrid">' +
+    (ids.map(u => { const s = P[u], n = s.v.ok + s.v.okb + s.v.nok; return '<button class="pcard" data-pers="' + esc(u) + '"' + (s.open.length ? "" : " disabled") + '><b class="pn">' + esc(nameOf(u)) + (PROC.isTest(u) ? ' <span class="pill p-n">Test</span>' : '') + '</b>' +
+      '<span class="pr big"><span>offen bei dieser Person</span><b>' + s.open.length + '</b></span><span class="pr"><span>davon verspätet</span><b' + (s.late ? ' style="color:var(--bad)"' : ' class="mut"') + '>' + s.late + '</b></span><span class="pr"><span>geprüft (30 Tage)</span><b>' + n + '</b></span>' +
+      '<span class="pv"><span class="pill p-ok">' + s.v.ok + ' i.O.</span> <span class="pill p-wait">' + s.v.okb + ' mit Bemerkungen</span> <span class="pill p-bad">' + s.v.nok + ' nicht i.O.</span></span>' +
+      '<span class="mut small pl">' + (s.last ? "Zuletzt: " + fmtDate(s.last.ts).slice(0, 6) + " " + esc(stageName(s.last.stage) + " «" + ((rowOfEvent(s.last) || {}).modell || (rowOfEvent(s.last) || {}).datei || "") + "» · " + (PROC.VOTES[s.last.value] || "")) : "Noch keine Prüfung") + '</span></button>'; }).join("") || '<p class="mut">Noch sind keine Personen einer Stufe zugewiesen.</p>') + '</div>';
+}
+$("mPers").addEventListener("click", e => { const b = e.target.closest("button[data-pers]"); if (b) pickRows("offen bei " + nameOf(b.dataset.pers), S.persPick[b.dataset.pers].open); });
+function renderModes() {
+  $("modeSeg").innerHTML = MODES.map(m => '<button data-mode="' + m[0] + '" class="' + (S.mode === m[0] ? "on" : "") + '" aria-pressed="' + (S.mode === m[0]) + '">' + m[1] + '</button>').join("");
+  MODES.forEach(m => $(m[2]).hidden = S.mode !== m[0]);
+  if (!S.plan) return;
+  if (S.mode === "rep") renderRep(); else if (S.mode === "term") renderTerm(); else if (S.mode === "pers") renderPers();
+}
+renderModes();
 $("bRefresh").onclick = refresh;
 $("bPop").onclick = () => { if (!TC.openPopout("project", "app.html")) fail(new Error("Das Fenster wurde blockiert (Popup-Blocker).")); };
 $("lTest").href = "test.html?v=" + Date.now();
