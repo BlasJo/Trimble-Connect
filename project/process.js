@@ -242,9 +242,40 @@ const PROC = {
   },
 
   /* ---- Freigegebene Modelle in den Zielordner kopieren ---- */
+  /* Zielablage eines Quellordners: ausdrücklich zugeordnet oder – als Vorgabe – dieselbe Ordnerstruktur unter dem Zielordner.
+     Ergebnis: { path, id (falls der Ordner schon besteht), fest (ausdrücklich zugeordnet) } */
+  copyTarget(cfg, srcFolderId, srcPath) {
+    const fo = TC.folders || [], ziel = fo.find(f => f.id === cfg.zielOrdnerId), map = (cfg.zielMap || {})[srcFolderId];
+    const fix = map && fo.find(f => f.id === map);
+    if (fix) return { path: fix.path, id: fix.id, fest: true };
+    if (!ziel) return null;
+    const base = (fo.find(f => f.id === cfg.quellOrdnerId) || {}).path || "", p = srcPath || "";
+    const path = ziel.path + (base && p.startsWith(base) ? p.slice(base.length) : p), hit = fo.find(f => f.path === path);
+    return { path, id: hit ? hit.id : null, fest: false };
+  },
+  /* Ordner zu einem Pfad liefern; fehlende Unterordner werden unter dem Zielordner angelegt */
+  async ensureFolder(cfg, path) {
+    const fo = TC.folders, hit = fo.find(f => f.path === path); if (hit) return hit.id;
+    const ziel = fo.find(f => f.id === cfg.zielOrdnerId);
+    if (!ziel || !path.startsWith(ziel.path)) throw new Error("Der Ordner «" + path + "» liegt nicht im Zielordner.");
+    let cur = ziel;
+    for (const name of path.slice(ziel.path.length).split("/").filter(Boolean)) {
+      let next = fo.find(f => f.path === cur.path + name + "/");
+      if (!next) {
+        let made = (await TC.items(cur.id) || []).find(i => i.type === "FOLDER" && i.name === name);
+        if (!made) made = await TC.rest("folders", { method: "POST", body: { name, parentId: cur.id } });
+        next = { id: made.id, path: cur.path + name + "/" }; fo.push(next);
+      }
+      cur = next;
+    }
+    return cur.id;
+  },
   async copyRow(cfg, row) {
-    const r = await TC.rest("files", { method: "POST", body: { parentId: cfg.zielOrdnerId, parentType: "FOLDER", fromFileVersionId: row.file.versionId, mergeExisting: true } });
-    await this.write({ fileId: row.key, versionId: row.fassung, stage: "copy", type: "copy" }, { datei: row.datei, ziel: cfg.zielOrdnerId, kopie: r && (r.id || (r[0] && r[0].id)) });
+    const t = this.copyTarget(cfg, row.file.parentId, row.file.path); if (!t) throw new Error("Kein Zielordner gewählt.");
+    if (row.file.parentId === t.id) throw new Error("Quelle und Ziel sind derselbe Ordner.");
+    const parentId = t.id || await this.ensureFolder(cfg, t.path);
+    const r = await TC.rest("files", { method: "POST", body: { parentId, parentType: "FOLDER", fromFileVersionId: row.file.versionId, mergeExisting: true } });
+    await this.write({ fileId: row.key, versionId: row.fassung, stage: "copy", type: "copy" }, { datei: row.datei, ziel: parentId, zielPfad: t.path, kopie: r && (r.id || (r[0] && r[0].id)) });
     return r;
   },
   /* Verspätet: die laufende Stufe dauert länger als ihre Frist (Beginn = Abschluss der vorherigen Stufe bzw. Hochladen der Datei) */

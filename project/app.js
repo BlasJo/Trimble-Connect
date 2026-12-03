@@ -115,6 +115,9 @@ function renderSettings() {
   const fo = (TC.folders || []).filter(f => !f.path.startsWith(TC.DATA_FOLDER + "/")).sort((a, b) => a.path.localeCompare(b.path, "de"));
   fillSelect($("sZiel"), "– kein Zielordner –", fo.map(f => [f.id, f.path])); $("sZiel").value = fo.some(f => f.id === S.cfg.zielOrdnerId) ? S.cfg.zielOrdnerId : ""; $("sZiel").disabled = !S.can.einstellungen;
   $("sZiel").onchange = () => { S.cfg.zielOrdnerId = $("sZiel").value; };
+  fillSelect($("sQuelle"), "– ganzes Projekt –", fo.map(f => [f.id, f.path])); $("sQuelle").value = fo.some(f => f.id === S.cfg.quellOrdnerId) ? S.cfg.quellOrdnerId : ""; $("sQuelle").disabled = !S.can.einstellungen;
+  $("sQuelle").onchange = () => { S.cfg.quellOrdnerId = $("sQuelle").value; };
+  $("bMap").disabled = !S.can.einstellungen;
   $("sTags").checked = !!S.cfg.tags; $("sTags").disabled = !S.can.einstellungen; $("sTags").onchange = () => { S.cfg.tags = $("sTags").checked; };
   renderProcSettings();
 }
@@ -192,7 +195,7 @@ $("bAddStage").onclick = () => {
 };
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, idsFileId: S.cfg.idsFileId || "", svFileId: S.cfg.svFileId || "", rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", tags: !!S.cfg.tags, stufen: S.cfg.stufen, kuerzel: S.cfg.kuerzel, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, idsFileId: S.cfg.idsFileId || "", svFileId: S.cfg.svFileId || "", rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, kuerzel: S.cfg.kuerzel, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -218,6 +221,30 @@ $("bSave").onclick = async () => {
     await PROC.loadRights(S.cfg);
     msg.textContent = "Gespeichert."; show(); showTab("plan");
   } catch (e) { msg.textContent = ""; fail(e); }
+};
+
+/* ---- Ablagen zuordnen: je Quellordner die Zielablage (Vorgabe: gleiche Struktur unter dem Zielordner) ---- */
+$("bMap").onclick = () => {
+  const ziel = (TC.folders || []).find(f => f.id === S.cfg.zielOrdnerId);
+  if (!ziel) { $("saveMsg").textContent = "Bitte zuerst einen Zielordner wählen."; return; }
+  const src = new Map();
+  for (const r of S.rows) if (r.file) { const e = src.get(r.file.parentId) || { id: r.file.parentId, path: r.file.path || "/", n: 0 }; e.n++; src.set(e.id, e); }
+  const list = [...src.values()].sort((a, b) => a.path.localeCompare(b.path, "de")), fo = (TC.folders || []).filter(f => !f.path.startsWith(TC.DATA_FOLDER + "/")).sort((a, b) => a.path.localeCompare(b.path, "de"));
+  const auto = { zielMap: {}, zielOrdnerId: S.cfg.zielOrdnerId, quellOrdnerId: S.cfg.quellOrdnerId }, map = S.cfg.zielMap || {};
+  const d = document.createElement("dialog"); d.style.width = "min(980px,96vw)";
+  d.innerHTML = '<h2 style="margin-top:0">Ablagen zuordnen</h2><p class="mut small">Für jeden Ordner, in dem Modelle aus dem Modellplan liegen, wird festgelegt, wohin freigegebene Modelle kopiert werden. Vorgabe ist dieselbe Ordnerstruktur unter dem Zielordner «' + esc(ziel.path) + '»; fehlende Ordner werden beim Kopieren angelegt.</p>' +
+    '<div class="tblwrap" style="max-height:55vh;min-height:0"><table style="min-width:0"><tr><th>Quellordner</th><th>Modelle</th><th>Zielablage</th></tr>' + (list.map(s => { const a = PROC.copyTarget(auto, s.id, s.path);
+      return '<tr><td>' + esc(s.path) + '</td><td>' + s.n + '</td><td><select data-src="' + esc(s.id) + '" style="max-width:460px"><option value="">Gleiche Struktur: ' + esc(a.path) + (a.id ? "" : " (wird angelegt)") + '</option>' + fo.map(f => '<option value="' + esc(f.id) + '"' + (map[s.id] === f.id ? " selected" : "") + '>' + esc(f.path) + '</option>').join("") + '</select></td></tr>'; }).join("") || '<tr><td colspan="3" class="mut">Es sind noch keine Modelle aus dem Modellplan geliefert.</td></tr>') +
+    '</table></div><div class="btns"><button class="pri" id="mapOk">Übernehmen</button><button id="mapNo">Abbrechen</button></div>';
+  document.body.appendChild(d);
+  const done = () => { d.close(); d.remove(); };
+  d.querySelector("#mapNo").onclick = done; d.addEventListener("cancel", e => { e.preventDefault(); done(); });
+  d.querySelector("#mapOk").onclick = () => {
+    const next = Object.assign({}, map);
+    for (const s of d.querySelectorAll("select[data-src]")) { if (s.value) next[s.dataset.src] = s.value; else delete next[s.dataset.src]; }
+    S.cfg.zielMap = next; done(); $("saveMsg").textContent = "Zuordnung übernommen – bitte noch «Speichern» klicken.";
+  };
+  d.showModal();
 };
 
 /* ---- Übersicht: Klick auf eine Phase filtert die Liste ---- */
@@ -257,15 +284,16 @@ $("bCopy").onclick = async () => {
     if (!ziel) return fail(new Error("Der Zielordner wurde nicht gefunden. Bitte unter «Einstellungen» neu wählen."));
     if (!rel.length) { $("copyMsg").textContent = "Es ist noch kein Modell freigegeben."; return; }
     const todo = rel.filter(r => !r.proc.copied), done = rel.filter(r => r.proc.copied);
-    const items = [{ head: "Freigegeben, noch nicht kopiert" }].concat(todo.map(r => ({ id: String(r.n), label: r.datei })), done.length ? [{ head: "Bereits kopiert (erneut kopieren legt eine neue Version an)" }] : [], done.map(r => ({ id: String(r.n), label: r.datei + " · " + fmtDate(r.proc.copied) })));
-    const sel = await pickItems("In den Zielordner kopieren: " + ziel.path, items, todo.map(r => String(r.n)));
+    const to = r => { const t = PROC.copyTarget(S.cfg, r.file.parentId, r.file.path); return " → " + t.path + (t.id ? "" : " (Ordner wird angelegt)"); };
+    const items = [{ head: "Freigegeben, noch nicht kopiert" }].concat(todo.map(r => ({ id: String(r.n), label: r.datei + to(r) })), done.length ? [{ head: "Bereits kopiert (erneut kopieren legt eine neue Version an)" }] : [], done.map(r => ({ id: String(r.n), label: r.datei + " · " + fmtDate(r.proc.copied) + to(r) })));
+    const sel = await pickItems("Freigegebene Modelle kopieren", items, todo.map(r => String(r.n)));
     if (!sel || !sel.length) return;
     $("bCopy").disabled = true; let ok = 0; const errs = [];
     for (const n of sel) {
       const row = S.rows.find(r => String(r.n) === n); $("copyMsg").textContent = "Kopiere " + (ok + errs.length + 1) + " von " + sel.length + "…";
       try { await PROC.copyRow(S.cfg, row); row.proc.copied = Date.now(); ok++; } catch (e) { errs.push(row.datei + ": " + String(e.message).slice(0, 120)); }
     }
-    $("copyMsg").textContent = ok + " Modell(e) nach «" + ziel.path + "» kopiert." + (errs.length ? " Fehlgeschlagen: " + errs.join("; ") : "");
+    $("copyMsg").textContent = ok + " Modell(e) in die Ablage unter «" + ziel.path + "» kopiert." + (errs.length ? " Fehlgeschlagen: " + errs.join("; ") : "");
     renderPlan();
   } catch (e) { fail(e); }
   $("bCopy").disabled = false;
