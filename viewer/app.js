@@ -37,7 +37,7 @@ async function pickModel() {
   const m = V.models.find(x => x.id === $("model").value) || null;
   if ((m && m.id) === (V.model && V.model.id)) return;
   V.model = m; V.read = null; V.res = null; V.svRes = null; V.failIndex = null; V.fileId = null; V.versionId = null;
-  $("idsOut").hidden = true; $("svLegend").innerHTML = ""; markView(null);
+  $("idsOut").hidden = true; $("svLegend").innerHTML = ""; markView(null); V.svAll = null; $("svBcfAll").hidden = true;
   if (!m) { status("Bitte im Viewer ein IFC-Modell einblenden."); renderJob(); updateButtons(); return; }
   let lf = null; try { lf = await TC.api.viewer.getLoadedModel(m.id); } catch (e) { /* ohne Angaben weiter */ }
   V.cand = [[lf && lf.file && lf.file.id, lf && lf.versionId], [lf && lf.id, lf && lf.versionId], [m.id, m.versionId], [m.id, null]].filter(c => c[0]);
@@ -226,7 +226,7 @@ async function loadDefaults(kind, ids, rebuild) {
 /* ---------- Farbansichten ---------- */
 /* Alle geladenen Dateien zusammen: Sätze mit ihren Farbansichten, wie in BIMcollab Zoom */
 function svLoad() {
-  V.svViews = []; V.svRes = null; $("svLegend").innerHTML = "";
+  V.svViews = []; V.svRes = null; V.svAll = null; $("svBcfAll").hidden = true; $("svLegend").innerHTML = "";
   for (const f of SRC.sv.files) for (const set of f.data) for (const view of set.views) V.svViews.push({ view, set, file: f.name });
   const has = V.svViews.length > 0;
   $("svList").hidden = !has; $("svSplit").hidden = !has; $("svAll").disabled = !has;
@@ -283,7 +283,7 @@ function svLegend() {
   $("svLegend").innerHTML = '<h2>' + esc(view.title) + '</h2>' + (r.unsupported.length ? '<div class="warn small">Nicht unterstützt und darum übersprungen: ' + esc(r.unsupported.join(", ")) + '</div>' : '') +
     (!r.shown.size ? '<p><span class="pill p-none">keine Elemente</span> <span class="small mut">Diese Farbansicht trifft im gewählten Modell auf kein Bauteil zu.</span></p>' : '') +
     '<p class="small mut" style="margin:2px 0">' + r.shown.size + ' Bauteile' + (r.missing ? ' · <b style="color:var(--bad)">' + r.missing + ' ohne Wert</b>' : ' · alle mit Wert') + ' · Klick wählt aus, Rechtsklick isoliert.' +
-    (V.isolated !== null && V.isolated !== undefined ? ' <button class="sm" id="svUndo">Isolierung aufheben</button>' : '') + '</p>' +
+    (V.isolated !== null && V.isolated !== undefined ? ' <button class="sm" id="svUndo">Isolierung aufheben</button>' : '') + (r.missing ? ' <button class="sm" id="svBcf1" title="BCF-Thema für die Bauteile ohne Wert in dieser Farbansicht">BCF erstellen</button>' : '') + '</p>' +
     '<div class="lst">' + r.groups.map((g, k) => '<button class="it' + (V.isolated === k ? " on" : "") + '" data-g="' + k + '"><span class="sw" style="background:' + (g.color ? SV.hex(g.color) : "#fff") + ';opacity:' + (g.color && g.color.a < 255 ? .45 : 1) + '"></span><span class="n">' + esc(g.label) + '</span><span class="c">' + g.els.length + '</span></button>').join("") + '</div>';
 }
 function svCount(i, r) { const c = $("svc" + i); if (c) c.innerHTML = !r.shown.size ? '<span class="pill p-none">keine Elemente</span>' : r.missing ? '<span class="pill p-bad">' + r.missing + ' ohne Wert</span>' : '<span class="pill p-ok">vollständig</span>'; }
@@ -327,10 +327,37 @@ $("ctx").addEventListener("click", async e => {
 document.addEventListener("click", e => { if (!e.target.closest("#ctx")) $("ctx").hidden = true; });
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("ctx").hidden = true; });
 $("svReset").onclick = $("idsReset").onclick = () => resetColors().then(() => { markView(null); V.isolated = null; if (V.svRes) svLegend(); status("Farben zurückgesetzt."); }).catch(fail);
+/* Bauteile ohne Wert einer ausgewerteten Farbansicht */
+const svMissing = r => r.groups.filter(g => g.missing).reduce((a, g) => a.concat(g.els), []);
+/* BCF für eine einzelne Farbansicht (Bauteile ohne Wert) */
+$("svLegend").addEventListener("click", async e => {
+  if (e.target.id !== "svBcf1" || !V.svRes) return;
+  try {
+    const els = svMissing(V.svRes), view = V.svView; await select(els);
+    const t = await askBcf({ title: "Fehlende Werte: " + view.title + " – " + V.model.name, description: "Farbansicht «" + view.title + "» im Modell «" + V.model.name + "»: " + els.length + " von " + V.svRes.shown.size + " Bauteilen haben keinen Wert.\n\nGeprüft am: " + new Date().toLocaleString("de-CH") + "\nAktueller Stand: Modell im 3D-Viewer öffnen → Panel «Prüfung» → Farbansichten → «" + view.title + "».", assignedTo: modellierer(), intro: "Ein Thema für die Bauteile ohne Wert in dieser Farbansicht." }, els.slice(0, 1000).map(x => x.guid));
+    status(t ? "BCF-Thema erstellt" + (t.hinweis ? " (" + t.hinweis + ")" : "") + "." : "Abgebrochen – kein Thema erstellt.");
+  } catch (err) { fail(err); }
+});
+/* Ein gemeinsames BCF für alles, was «Alle auswerten» ergeben hat */
+$("svBcfAll").onclick = async e => {
+  const b = e.currentTarget; if (!V.svAll || !V.svAll.length) return; b.disabled = true;
+  try {
+    const MAXL = 60, list = V.svAll.slice().sort((x, y) => y.els.length - x.els.length), all = new Set(); for (const v of list) for (const el of v.els) all.add(el);
+    const lines = list.slice(0, MAXL).map(v => "- " + (v.set ? v.set + " › " : "") + v.title + ": " + v.els.length + " Bauteile ohne Wert");
+    const text = "Auswertung der Farbansichten für das Modell «" + V.model.name + "»: " + list.length + " von " + V.svViews.length + " Farbansichten haben Bauteile ohne Wert, " + all.size + " Bauteile sind betroffen.\n\nGeprüft am: " + new Date().toLocaleString("de-CH") + "\n\nFehlende Werte:\n" + lines.join("\n") + (list.length > MAXL ? "\n… und " + (list.length - MAXL) + " weitere" : "") +
+      "\n\nAktueller Stand: Modell im 3D-Viewer öffnen → Panel «Prüfung» → Farbansichten → «Alle auswerten».";
+    await select([...all]);
+    const t = await askBcf({ title: "Farbansichten: " + V.model.name + " – " + list.length + " mit fehlenden Werten", description: text, assignedTo: modellierer(), intro: "Ein gemeinsames Thema für alle Farbansichten mit fehlenden Werten. Angehängt werden die betroffenen Bauteile (höchstens 1000)." }, [...all].slice(0, 1000).map(x => x.guid));
+    status(t ? "BCF-Thema für alle fehlenden Werte erstellt" + (t.hinweis ? " (" + t.hinweis + ")" : "") + "." : "Abgebrochen – kein Thema erstellt.");
+  } catch (err) { fail(err); }
+  b.disabled = false;
+};
 $("svAll").onclick = async () => {
   try {
     await ensureModel(); const set = { views: V.svViews.map(x => x.view) }; let bad = 0;
-    for (let i = 0; i < set.views.length; i++) { const r = SV.evaluate(set.views[i], MODEL.elements); svCount(i, r); if (r.missing) bad++; if (i % 3 === 2) await new Promise(x => setTimeout(x, 0)); }
+    V.svAll = [];
+    for (let i = 0; i < set.views.length; i++) { const r = SV.evaluate(set.views[i], MODEL.elements); svCount(i, r); if (r.missing) { bad++; V.svAll.push({ title: set.views[i].title, set: (V.svViews[i].set || {}).title || "", els: svMissing(r) }); } if (i % 3 === 2) await new Promise(x => setTimeout(x, 0)); }
+    $("svBcfAll").hidden = !bad;
     status(set.views.length + " Farbansichten ausgewertet: " + (set.views.length - bad) + " vollständig, " + bad + " mit fehlenden Werten.");
   } catch (e) { fail(e); }
 };

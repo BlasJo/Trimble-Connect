@@ -20,9 +20,9 @@ const PROC = {
     try { const me = await TC.rest("projects/" + TC.project.id + "/users/me"); this.isAdmin = !!me && me.role === "ADMIN"; if (me && me.id) TC.user.id = me.id; } catch (e) { this.isAdmin = false; }
   },
   /* ---- Berechtigungen: Projekt-Admins dürfen immer alles; sonst gemäss Einstellung (alle / nur Admins / gewählte Gruppen und Personen) ---- */
-  RIGHTS: { nutzen: ["Extension benutzen (Übersicht sehen, prüfen)", "alle"], verwalten: ["Prüfende zuweisen, Stufen vorzeitig abschliessen, IDS-Fehler zulassen", "admin"], kopieren: ["Freigegebene Modelle in den Zielordner kopieren", "admin"], loeschen: ["Doppelablagen löschen", "admin"], einstellungen: ["Einstellungen ändern", "admin"],
+  RIGHTS: { nutzen: ["Extension benutzen (Übersicht sehen, prüfen)", "alle"], verwalten: ["Prüfende zuweisen, Stufen vorzeitig abschliessen, IDS-Fehler zulassen", "admin"], kopieren: ["Freigegebene Dokumente bereitstellen (in die Zielordner kopieren)", "admin"], extra: ["Reiter «Nicht im Modellplan» sehen", "alle"], dup: ["Reiter «Doppelablagen» sehen", "alle"], loeschen: ["Doppelablagen löschen", "admin"], einstellungen: ["Reiter «Einstellungen» sehen und Einstellungen ändern", "admin"],
     superadmin: ["Super Admin: Stufen überspringen, Modell direkt freigeben, Prüfungen und Stufen rückgängig machen", "auswahl"] },
-  groups: [], can: { nutzen: true, verwalten: false, kopieren: false, loeschen: false, einstellungen: false, superadmin: false }, _groupUsers: {},
+  groups: [], can: { nutzen: true, verwalten: false, kopieren: false, extra: true, dup: true, loeschen: false, einstellungen: false, superadmin: false }, _groupUsers: {},
   rightOf(cfg, key) { const r = (cfg.rechte || {})[key] || {}; return { modus: r.modus || this.RIGHTS[key][1], gruppen: r.gruppen || [], personen: r.personen || [] }; },
   async loadGroups() { try { this.groups = await TC.rest("groups?projectId=" + encodeURIComponent(TC.project.id)) || []; } catch (e) { this.groups = []; } return this.groups; },
   async groupUsers(id) {
@@ -360,6 +360,11 @@ const PROC = {
   /* ---- Freigegebene Modelle in den Zielordner kopieren ---- */
   /* Zielablage eines Quellordners: ausdrücklich zugeordnet oder – als Vorgabe – dieselbe Ordnerstruktur unter dem Zielordner.
      Ergebnis: { path, id (falls der Ordner schon besteht), fest (ausdrücklich zugeordnet) } */
+  /* Bereitstellungen: für wen freigegebene Dokumente kopiert werden (je Empfänger ein Zielordner). Ältere Einstellungen kennen nur einen Zielordner. */
+  ziele(cfg) {
+    if (Array.isArray(cfg.ziele)) return cfg.ziele;
+    return cfg.zielOrdnerId ? [{ key: "copy", name: "Unternehmer", zielOrdnerId: cfg.zielOrdnerId, quellOrdnerId: cfg.quellOrdnerId || "", zielMap: cfg.zielMap || {} }] : [];
+  },
   copyTarget(cfg, srcFolderId, srcPath) {
     const fo = TC.folders || [], ziel = fo.find(f => f.id === cfg.zielOrdnerId), map = (cfg.zielMap || {})[srcFolderId];
     const fix = map && fo.find(f => f.id === map);
@@ -397,7 +402,7 @@ const PROC = {
       const bt = this.copyTarget(cfg, f.parentId, f.path); if (!bt || f.parentId === bt.id) continue;
       await TC.rest("files", { method: "POST", body: { parentId: bt.id || await this.ensureFolder(cfg, bt.path), parentType: "FOLDER", fromFileVersionId: f.versionId, mergeExisting: true } }); mit.push(f.name);
     }
-    await this.write({ fileId: row.key, versionId: row.fassung, stage: "copy", type: "copy" }, { datei: row.datei, ziel: parentId, zielPfad: t.path, kopie: r && (r.id || (r[0] && r[0].id)), begleitdateien: mit });
+    await this.write({ fileId: row.key, versionId: row.fassung, stage: cfg.key || "copy", type: "copy" }, { datei: row.datei, fuer: cfg.name || "", ziel: parentId, zielPfad: t.path, kopie: r && (r.id || (r[0] && r[0].id)), begleitdateien: mit });
     return r;
   },
   /* Verspätet: die laufende Stufe dauert länger als ihre Frist (Beginn = Abschluss der vorherigen Stufe bzw. Hochladen der Datei) */
@@ -406,7 +411,7 @@ const PROC = {
     const st = p.stages[p.index], begin = p.index > 0 ? p.stages[p.index - 1].doneTs : Date.parse(row.file.modifiedOn);
     return isFinite(begin) && Date.now() > begin + (st.frist || 7) * 864e5;
   },
-  lastCopy(row) { const evs = this.events.filter(e => e.type === "copy" && row.keys.includes(e.fileId) && row.fassungen.includes(e.versionId)); return evs[evs.length - 1] || null; },
+  lastCopy(row, key) { const evs = this.events.filter(e => e.type === "copy" && (!key || e.stage === key) && row.keys.includes(e.fileId) && row.fassungen.includes(e.versionId)); return evs[evs.length - 1] || null; },
 
   /* ---- Prüfergebnisse (IDS) im Protokoll ---- */
   async saveCheck(key, fassung, summary, content) {

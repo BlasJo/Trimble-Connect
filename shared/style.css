@@ -154,3 +154,19 @@ table.edt td.nr{color:var(--mut);width:22px;text-align:right}table.edt tr.and td
 button.x{border:0;background:none;color:var(--mut);font-size:14px;padding:2px 5px}table.edt td.nw{white-space:nowrap}
 @media(max-width:900px){.edb{grid-template-columns:1fr}.eds{max-height:180px;border-right:0;border-bottom:1px solid var(--line)}}
 table.edt th{white-space:nowrap}table.edt select{min-width:74px}table.edt input.txt{min-width:60px}
+
+/* Übersicht: fester Tabellenkopf mit Gruppen- und Filterzeile, Spaltenfilter, Knöpfe rechts */
+#tPlan thead{position:sticky;top:0;z-index:2}#tPlan thead th{position:static;background:var(--pan)}
+#tPlan th.gh{text-align:center;border-bottom:1px solid var(--line);border-left:1px solid var(--line)}
+#tPlan th.cf{padding:3px 4px;font-weight:400}#tPlan th.cf span{display:flex;gap:2px;min-width:74px}
+#tPlan th.cf input{flex:1;min-width:0;width:100%;font:inherit;font-size:12px;padding:3px 5px;border:1px solid var(--line);border-radius:4px;background:#fff}
+#tPlan th.cf button[data-cfop]{flex:none;min-width:24px;padding:0 4px;font-size:12px;line-height:1;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--mut)}
+#tPlan th.cf button[data-cfop].on{color:var(--red);border-color:var(--red);font-weight:700}
+.cfmenu{position:absolute;z-index:50;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.18);padding:4px;display:grid;min-width:180px}
+.cfmenu button{border:0;background:none;text-align:left;padding:5px 8px;border-radius:4px;font-size:13px;display:flex;gap:8px}.cfmenu button span{width:22px;color:var(--mut);text-align:center}
+.cfmenu button:hover{background:var(--pan)}.cfmenu button.on{font-weight:700}
+.filters .fr{margin-left:auto;display:flex;gap:8px;align-items:center}
+.zcard{border:1px solid var(--line);border-radius:6px;padding:8px 12px 10px;margin:0 0 10px}.zcard legend{font-weight:600;padding:0 6px}
+/* Panel «Prüfung»: schlanker Kopf */
+.panel .phead{align-items:center;flex-wrap:nowrap;gap:8px;margin:0 0 4px}.panel .phead h1{margin:0}.panel .phead img.logo{height:20px}
+.panel #model{margin:0 0 2px;padding-top:4px;padding-bottom:4px}.panel .tabs{margin-top:4px}

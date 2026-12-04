@@ -38,6 +38,7 @@ function revInfo(r) {
   else for (const f of old.slice().reverse()) { const p = PROC.state(S.cfg, r, f); if (p.status === "released") { r.rel = { rev: revOf(f), ts: doneOf(p), cur: false, f }; break; } }
   const cps = PROC.eventsOf(r).filter(e => e.type === "copy").sort((a, b) => a.ts - b.ts), c = cps[cps.length - 1];
   if (c) r.cp = { rev: revOf(c.versionId), ts: c.ts, f: c.versionId };
+  r.cps = {}; for (const e of cps) r.cps[e.stage] = { rev: revOf(e.versionId), ts: e.ts, f: e.versionId };
 }
 /* Versionsnummern früherer Fassungen bei Trimble Connect nachschlagen (nur für Dateien mit geprüften Vorversionen) */
 S.revMap = {};
@@ -59,15 +60,20 @@ const ICO_UN = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="tru
 /* Spalte «Freigegebener Stand»: welche Revision ist freigegeben, seit wann, und liegt sie beim Unternehmer? */
 function relCell(r) {
   if (!r.file) return "";
-  const rel = r.rel, d6 = t => fmtDate(t).slice(0, 6);
+  const rel = r.rel;
   if (!rel) return '<span class="mut">– noch nichts freigegeben –</span>';
-  let h = '<b>' + revTxt(rel.rev) + '</b> · ' + fmtDate(rel.ts) + ' · <span style="color:var(--ok);font-weight:600">' + (rel.cur ? "gültig" : "noch gültig") + '</span>';
-  if (!S.cfg.zielOrdnerId) return h;
-  const cp = r.cp, there = cp && (rel.cur ? r.fassungen.includes(cp.f) : cp.f === rel.f), can = S.can.kopieren && rel.cur;
-  if (there) { const t = revTxt(rel.rev) + " liegt seit " + fmtDate(cp.ts) + " im Zielordner." + (can ? " Klick kopiert erneut (legt eine neue Version an)." : ""); h += can ? '<button class="un ok" data-copy1="' + r.n + '" title="' + t + '">' + ICO_UN + 'bereitgestellt ' + d6(cp.ts) + '</button>' : '<span class="un ok" title="' + t + '">' + ICO_UN + 'bereitgestellt ' + d6(cp.ts) + '</span>'; }
-  else if (rel.cur) { const txt = (cp ? "UN hat " + revTxt(cp.rev) + " · " : "") + (can ? "bereitstellen" : "noch nicht bereitgestellt"), t = (cp ? "Im Zielordner liegt noch " + revTxt(cp.rev) + " vom " + fmtDate(cp.ts) + ". " : "Noch nicht im Zielordner. ") + (can ? "Klick kopiert " + revTxt(rel.rev) + " in den Zielordner." : ""); h += can ? '<button class="un old" data-copy1="' + r.n + '" title="' + t + '">' + ICO_UN + txt + '</button>' : '<span class="un old" title="' + t + '">' + ICO_UN + txt + '</span>'; }
-  else h += '<span class="un old" title="Diese Revision wurde nie in den Zielordner kopiert.">' + ICO_UN + (cp ? "UN hat " + revTxt(cp.rev) : "nicht bereitgestellt") + '</span>';
-  return h;
+  return '<b>' + revTxt(rel.rev) + '</b> · ' + fmtDate(rel.ts) + ' · <span style="color:var(--ok);font-weight:600">' + (rel.cur ? "gültig" : "noch gültig") + '</span>';
+}
+/* Ist die freigegebene Revision für diesen Empfänger bereitgestellt? */
+const provided = (r, z) => { const rel = r.rel, cp = (r.cps || {})[z.key]; return !!(rel && cp && (rel.cur ? r.fassungen.includes(cp.f) : cp.f === rel.f)); };
+const openZiele = r => r.file && !r.mit && r.proc.status === "released" ? PROC.ziele(S.cfg).filter(z => z.zielOrdnerId && !provided(r, z)) : [];
+/* Unterspalte je Empfänger: liegt die freigegebene Revision in dessen Zielordner? */
+function zielCell(r, z) {
+  if (!r.file || r.mit || !r.rel) return "";
+  const rel = r.rel, cp = (r.cps || {})[z.key], d6 = t => fmtDate(t).slice(0, 6), can = S.can.kopieren && rel.cur && z.zielOrdnerId, at = ' data-copy1="' + r.n + '" data-ziel="' + esc(z.key) + '"', nm = esc(z.name);
+  if (provided(r, z)) { const t = revTxt(rel.rev) + " liegt seit " + fmtDate(cp.ts) + " im Zielordner von «" + nm + "»." + (can ? " Klick kopiert erneut (legt eine neue Version an)." : ""); return can ? '<button class="un ok"' + at + ' title="' + t + '">' + ICO_UN + 'bereitgestellt ' + d6(cp.ts) + '</button>' : '<span class="un ok" title="' + t + '">' + ICO_UN + 'bereitgestellt ' + d6(cp.ts) + '</span>'; }
+  if (rel.cur) { const txt = (cp ? "hat " + revTxt(cp.rev) + " · " : "") + (can ? "bereitstellen" : "noch nicht bereitgestellt"), t = (cp ? "Im Zielordner von «" + nm + "» liegt noch " + revTxt(cp.rev) + " vom " + fmtDate(cp.ts) + ". " : "Noch nicht im Zielordner von «" + nm + "». ") + (can ? "Klick kopiert " + revTxt(rel.rev) + " in den Zielordner." : ""); return can ? '<button class="un old"' + at + ' title="' + t + '">' + ICO_UN + txt + '</button>' : '<span class="un old" title="' + t + '">' + ICO_UN + txt + '</span>'; }
+  return '<span class="un old" title="Diese Revision wurde für «' + nm + '» nie bereitgestellt.">' + ICO_UN + (cp ? "hat " + revTxt(cp.rev) : "nicht bereitgestellt") + '</span>';
 }
 function procPill(p, row) {
   if (p.status === "none") return "";
@@ -103,6 +109,61 @@ function phaseOf(r) {
   if (PROC.isLate(r)) out.push("late");
   return out;
 }
+/* ---- Tabelle der Übersicht: Spalten (ein-/ausblendbar), Filterzeile, Zeilen ---- */
+const strip = h => String(h).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
+const FOPS = [["c", "enthält", "≈"], ["nc", "enthält nicht", "≉"], ["eq", "ist gleich", "="], ["ne", "ist nicht gleich", "≠"], ["sw", "beginnt mit", "a…"], ["ew", "endet mit", "…a"], ["lt", "vor (Datum)", "<"], ["gt", "nach (Datum)", ">"], ["e", "ist leer", "∅"], ["n", "ist nicht leer", "≠∅"]];
+S.cf = {}; S.hide = new Set();
+const colKey = () => "fgCols." + ((TC.project || {}).id || "") + "." + (PROC.realId || myId() || "");
+function loadCols() { try { S.hide = new Set(JSON.parse(localStorage.getItem(colKey()) || "[]")); } catch (e) { S.hide = new Set(); } }
+function planCols() {
+  const dc = dueCols(), multi = dc.length > 1, ziele = PROC.ziele(S.cfg), G = "Freigegebener Stand";
+  const cols = [
+    { id: "datei", title: "Modell (Dateiname gemäss Modellplan)", fix: true, text: r => r.datei + " " + (r.art !== "Modell" ? r.art : ""), html: r => (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="' + (r.art === "Modell" ? "Im 3D-Viewer öffnen" : "Datei öffnen (neues Fenster)") + '">' + esc(r.datei) + '</a>' : esc(r.datei)) + (r.art !== "Modell" ? ' <span class="pill p-none">' + esc(r.art) + '</span>' : '') },
+    { id: "fach", title: "Fachbereich", html: r => esc(r.fach) }, { id: "modell", title: "Fachmodell", html: r => esc(r.modell) }, { id: "bauteil", title: "Bauteil", html: r => esc(r.bauteil) }, { id: "z", title: "Z", html: r => esc(r.z) }, { id: "ing", title: "ING", html: r => esc(r.ing) }
+  ].concat(dc.map(c => ({ id: "due:" + c, title: (c || "Termin") + (c === S.cfg.dueCol && multi ? " ●" : ""), tip: c === S.cfg.dueCol && multi ? "massgebend für «überfällig» und «bald fällig»" : "", nw: true, date: r => c === S.cfg.dueCol ? r.due : (r.dates || {})[c], html: r => c === S.cfg.dueCol ? fmtDate(r.due) : '<span class="mut">' + fmtDate((r.dates || {})[c]) + '</span>' })), [
+    { id: "lief", title: "Lieferung", nw: true, html: r => { const s = STATUS[r.status]; return '<span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.file ? ' <span class="pill p-n" title="' + (typeof r.file.revision === "number" ? "Version " + r.rev + " in Trimble Connect" : "Revision " + r.rev) + ', hochgeladen am ' + fmtDate(r.file.modifiedOn) + '">Rev. ' + r.rev + ' · ' + fmtDate(r.file.modifiedOn).slice(0, 6) + '</span>' : '') + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Fassung vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : ''); } },
+    { id: "frei", title: "Freigabe", nw: true, html: r => r.mit ? (r.file ? procPill(r.proc, r) + ' ' : '') + '<span class="mut small" title="Gleicher Plan in anderem Format. Geprüft wird «' + esc(r.mit.datei) + '»; diese Datei übernimmt den Stand und wird mitkopiert.">Begleitdatei zu ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : procPill(r.proc, r) + (r.begleit && r.begleit.length ? ' <span class="mut small" title="' + esc("Begleitdateien: " + r.begleit.map(f => f.name).join(", ")) + '">+ ' + esc([...new Set(r.begleit.map(f => PLAN.ext(f.name).toUpperCase()))].join(", ")) + '</span>' : '') },
+    { id: "rel", title: ziele.length ? "Revision" : G, grp: ziele.length ? G : "", tip: "Welche Revision ist freigegeben und seit wann?", nw: true, html: r => r.mit ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : relCell(r) }
+  ], ziele.map(z => ({ id: "ziel:" + z.key, title: z.name || "Empfänger", grp: G, tip: "Bereitstellung für «" + (z.name || "") + "»: liegt die freigegebene Revision im Zielordner?", nw: true, html: r => zielCell(r, z) })));
+  return cols;
+}
+const visCols = () => planCols().filter(c => c.fix || !S.hide.has(c.id));
+function cfMatch(col, r, f) {
+  if (!f) return true; const op = f.op || "c", v = String(f.v || "").trim().toLowerCase();
+  const t = (col.text ? col.text(r) : strip(col.html(r))).toLowerCase();
+  if (op === "e") return !t; if (op === "n") return !!t; if (!v) return true;
+  if (op === "lt" || op === "gt") { const m = /^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/.exec(v), d = col.date ? col.date(r) : null; if (!m || !col.date) return true; const lim = new Date(+(m[3].length === 2 ? "20" + m[3] : m[3]), m[2] - 1, +m[1]).getTime(), x = d ? new Date(d).getTime() : NaN; return isFinite(x) && (op === "lt" ? x < lim : x >= lim + DAY); }
+  return op === "c" ? t.includes(v) : op === "nc" ? !t.includes(v) : op === "eq" ? t === v : op === "ne" ? t !== v : op === "sw" ? t.startsWith(v) : t.endsWith(v);
+}
+const cfActive = () => Object.values(S.cf).some(f => f && (f.v || f.op === "e" || f.op === "n"));
+function renderHead() {
+  const cols = visCols(), two = cols.some(c => c.grp); let r1 = "", r2 = "", last = null;
+  for (const c of cols) {
+    const th = '<th' + (c.tip ? ' title="' + esc(c.tip) + '"' : '');
+    if (c.grp) { if (c.grp !== last) r1 += '<th class="gh" colspan="' + cols.filter(x => x.grp === c.grp).length + '">' + esc(c.grp) + '</th>'; r2 += th + '>' + esc(c.title) + '</th>'; }
+    else r1 += th + (two ? ' rowspan="2"' : '') + '>' + esc(c.title) + '</th>';
+    last = c.grp || null;
+  }
+  const fr = cols.map(c => { const f = S.cf[c.id] || {}, op = FOPS.find(o => o[0] === (f.op || "c")), noVal = op[0] === "e" || op[0] === "n";
+    return '<th class="cf"><span><input type="text" data-cf="' + esc(c.id) + '" value="' + esc(f.v || "") + '"' + (noVal ? ' disabled placeholder="' + op[1] + '"' : ' placeholder="Filter"') + ' aria-label="Filter ' + esc(c.title) + '"><button type="button" data-cfop="' + esc(c.id) + '"' + (op[0] !== "c" ? ' class="on"' : '') + ' title="Filterart: ' + op[1] + ' (Klick ändert)" aria-label="Filterart ' + esc(c.title) + ': ' + op[1] + '">' + op[2] + '</button></span></th>'; }).join("");
+  $("tPlan").innerHTML = '<thead><tr>' + r1 + '<th' + (two ? ' rowspan="2"' : '') + '></th></tr>' + (two ? '<tr>' + r2 + '</tr>' : '') + '<tr class="cfr">' + fr + '<th class="cf"><button type="button" class="sm" id="cfReset" title="Alle Spaltenfilter löschen"' + (cfActive() ? "" : " hidden") + '>✕</button></th></tr></thead><tbody></tbody>';
+}
+function renderBody() {
+  const cols = visCols(), act = cols.filter(c => { const f = S.cf[c.id]; return f && (f.v || f.op === "e" || f.op === "n"); });
+  const rows = (S.planRows || []).filter(r => act.every(c => cfMatch(c, r, S.cf[c.id])));
+  $("count").textContent = rows.length + " von " + S.rows.length + " angezeigt";
+  let html = "", last = null;
+  for (const r of rows) {
+    if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="' + (cols.length + 1) + '">' + esc(r.objekt) + '</td></tr>'; }
+    html += '<tr>' + cols.map(c => '<td' + (c.nw ? ' class="nw"' : '') + '>' + c.html(r) + '</td>').join("") + '<td class="nw">' + ((r.mit ? r.mit.file : r.file) ? '<button class="sm det" data-n="' + (r.mit || r).n + '">' + (waitsForMe(r) ? "Prüfen" : "Details") + '</button>' : "") + '</td></tr>';
+  }
+  if (!rows.length) html += '<tr><td colspan="' + (cols.length + 1) + '" class="mut">Keine Einträge für diese Auswahl.</td></tr>';
+  $("tPlan").tBodies[0].innerHTML = html;
+  const r = $("cfReset"); if (r) r.hidden = !cfActive();
+  /* Knopf «Bereitstellen»: hervorgehoben, sobald freigegebene Dokumente noch nicht bei allen Empfängern liegen */
+  const n = S.rows.filter(x => openZiele(x).length).length, b = $("bCopy");
+  b.classList.toggle("pri", n > 0); b.textContent = "Bereitstellen…" + (n ? " (" + n + ")" : ""); b.title = n ? n + " freigegebene(s) Dokument(e) sind noch nicht für alle Empfänger bereitgestellt." : "Freigegebene Dokumente für die Empfänger bereitstellen (in deren Zielordner kopieren)";
+}
 function renderPlan() {
   const q = $("fQ").value.trim().toLowerCase(), art = $("fArt").value, o = $("fObj").value, f = $("fFach").value, st = $("fStat").value;
   const rows = S.rows.filter(r => (!o || r.objekt === o) && (!art || r.art === art) && (!f || r.fach === f) && (!st || r.status === st || r.proc.status === st || (st === "mine" && waitsForMe(r))) && (!S.phase || phaseOf(r).includes(S.phase)) && (!S.lief || r.status === S.lief) && (!S.pick || S.pick.ns.has(r.n)) &&
@@ -114,17 +175,7 @@ function renderPlan() {
   const stages = PROC.stages(S.cfg), pc = k => S.rows.filter(r => phaseOf(r).includes(k)).length;
   const ph = stages.map(s => ["s:" + s.key, "in " + s.name, ""]).concat([["released", "freigegeben", "ok"], ["rejected", "zurückgewiesen", "bad"], ["unassigned", "niemand zugewiesen", "wait"], ["late", "verspätet in Prüfung", "bad"]]);
   $("phases").innerHTML = ph.map(k => { const n = pc(k[0]); return '<button class="kpi kb' + (S.phase === k[0] ? " on" : "") + '" data-phase="' + esc(k[0]) + '" aria-pressed="' + (S.phase === k[0]) + '"' + (n ? "" : " data-zero") + '><b' + (k[2] && n ? ' style="color:var(--' + k[2] + ')"' : '') + '>' + n + '</b><span class="small mut">' + esc(k[1]) + '</span></button>'; }).join("");
-  $("count").textContent = rows.length + " von " + S.rows.length + " angezeigt";
-  let html = '<tr><th>Modell (Dateiname gemäss Modellplan)</th><th>Fachbereich</th><th>Fachmodell</th><th>Bauteil</th><th>Z</th><th>ING</th>' + dueCols().map(c => '<th' + (c === S.cfg.dueCol && dueCols().length > 1 ? ' title="massgebend für «überfällig» und «bald fällig»"' : '') + '>' + esc(c || "Termin") + (c === S.cfg.dueCol && dueCols().length > 1 ? " ●" : "") + '</th>').join("") + '<th>Lieferung</th><th>Freigabe</th><th title="Welche Revision ist freigegeben, seit wann, und liegt sie im Zielordner?">Freigegebener Stand</th><th></th></tr>', last = null;
-  for (const r of rows) {
-    if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="' + (10 + dueCols().length) + '">' + esc(r.objekt) + '</td></tr>'; }
-    const s = STATUS[r.status];
-    html += '<tr><td>' + (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="' + (r.art === "Modell" ? "Im 3D-Viewer öffnen" : "Datei öffnen (neues Fenster)") + '">' + esc(r.datei) + '</a>' : esc(r.datei)) + (r.art !== "Modell" ? ' <span class="pill p-none">' + esc(r.art) + '</span>' : '') + '</td><td>' + esc(r.fach) + '</td><td>' + esc(r.modell) + '</td><td>' + esc(r.bauteil) + '</td><td>' + esc(r.z) + '</td><td>' + esc(r.ing) +
-      '</td>' + dueCols().map(c => '<td class="nw">' + (c === S.cfg.dueCol ? fmtDate(r.due) : '<span class="mut">' + fmtDate((r.dates || {})[c]) + '</span>') + '</td>').join("") + '<td class="nw"><span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.file ? ' <span class="pill p-n" title="' + (typeof r.file.revision === "number" ? "Version " + r.rev + " in Trimble Connect" : "Revision " + r.rev) + ', hochgeladen am ' + fmtDate(r.file.modifiedOn) + '">Rev. ' + r.rev + ' · ' + fmtDate(r.file.modifiedOn).slice(0, 6) + '</span>' : '') + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Fassung vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : '') +
-      '</td><td class="nw">' + (r.mit ? (r.file ? procPill(r.proc, r) + ' ' : '') + '<span class="mut small" title="Gleicher Plan in anderem Format. Geprüft wird «' + esc(r.mit.datei) + '»; diese Datei übernimmt den Stand und wird mitkopiert.">Begleitdatei zu ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : procPill(r.proc, r) + (r.begleit && r.begleit.length ? ' <span class="mut small" title="' + esc("Begleitdateien: " + r.begleit.map(f => f.name).join(", ")) + '">+ ' + esc([...new Set(r.begleit.map(f => PLAN.ext(f.name).toUpperCase()))].join(", ")) + '</span>' : '')) + '</td><td class="nw">' + (r.mit ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : relCell(r)) + '</td><td class="nw">' + ((r.mit ? r.mit.file : r.file) ? '<button class="sm det" data-n="' + (r.mit || r).n + '">' + (waitsForMe(r) ? "Prüfen" : "Details") + '</button>' : "") + '</td></tr>';
-  }
-  if (!rows.length) html += '<tr><td colspan="' + (10 + dueCols().length) + '" class="mut">Keine Modelle für diese Auswahl.</td></tr>';
-  $("tPlan").innerHTML = html;
+  S.planRows = rows; renderHead(); renderBody();
   $("bPick").hidden = !S.pick; if (S.pick) $("bPick").textContent = "Auswahl: " + S.pick.label + "  ✕";
   renderModes();
 }
@@ -140,10 +191,15 @@ function renderLists() {
   $("tExtra").innerHTML = '<tr><th>Datei</th><th>Ordner</th><th>Geändert</th></tr>' + (S.extra.map(f => '<tr><td>' + esc(f.name) + '</td><td>' + esc(f.path || "/") + '</td><td class="nw">' + fmtDate(f.modifiedOn) + '</td></tr>').join("") || '<tr><td colspan="3" class="mut">Alle IFC-Dateien im Projekt stehen im Modellplan.</td></tr>');
   const kind = (g, f, i) => i === 0 ? '<span class="pill p-ok">massgebend (neueste)</span>' : (f.hash && f.hash === g[0].hash ? '<span class="pill p-n">identische Kopie</span>' : (f.hash && g[0].hash ? '<span class="pill p-wait">andere Fassung</span>' : '<span class="pill p-n">nicht vergleichbar</span>'));
   $("nDup").textContent = "(" + (S.dups.length + S.sameContent.length) + ")";
-  const delBtn = f => (S.can.loeschen ? '<button class="sm" data-delfile="' + esc(f.id) + '">löschen</button>' : "");
-  $("tDup").innerHTML = '<tr><th>Datei</th><th>Ordner</th><th>Geändert</th><th>Art</th><th></th></tr>' + (S.dups.map(g => g.map((f, i) => '<tr><td>' + (i ? "" : esc(f.name)) + '</td><td>' + esc(f.path || "/") + '</td><td class="nw">' + fmtDate(f.modifiedOn) + '</td><td>' + kind(g, f, i) + '</td><td>' + (i ? delBtn(f) : "") + '</td></tr>').join("")).join("") +
+  const delBtn = (f, newest) => (S.can.loeschen ? '<button class="sm" data-delfile="' + esc(f.id) + '"' + (newest ? ' data-newest="1" title="Die neuere Datei löschen (mit zusätzlicher Rückfrage)"' : '') + '>' + (newest ? "neuere löschen…" : "löschen") + '</button>' : "");
+  $("tDup").innerHTML = '<tr><th>Datei</th><th>Ordner</th><th>Geändert</th><th>Art</th><th></th></tr>' + (S.dups.map(g => g.map((f, i) => '<tr><td>' + (i ? "" : esc(f.name)) + '</td><td>' + esc(f.path || "/") + '</td><td class="nw">' + fmtDate(f.modifiedOn) + '</td><td>' + kind(g, f, i) + '</td><td>' + delBtn(f, i === 0) + '</td></tr>').join("")).join("") +
     S.sameContent.map(g => g.map((f, i) => '<tr><td>' + esc(f.name) + '</td><td>' + esc(f.path || "/") + '</td><td class="nw">' + fmtDate(f.modifiedOn) + '</td><td>' + (i ? "" : '<span class="pill p-wait">gleicher Inhalt, anderer Name</span>') + '</td><td>' + delBtn(f) + '</td></tr>').join("")).join("") || '<tr><td colspan="4" class="mut">Keine Doppelablagen gefunden.</td></tr>') +
     (S.noHash ? '<tr><td colspan="4" class="mut">Hinweis: Trimble Connect liefert für diese Dateien keinen Fingerabdruck. Identische Kopien können deshalb nicht erkannt werden.</td></tr>' : '');
+}
+/* Reiter «Nicht im Modellplan», «Doppelablagen» und «Einstellungen» nur mit der jeweiligen Berechtigung */
+function applyTabs() {
+  const ok = { extra: S.can.extra, dup: S.can.dup, set: S.can.einstellungen };
+  for (const b of document.querySelectorAll(".tabs button")) if (b.dataset.tab in ok) { b.hidden = !ok[b.dataset.tab]; if (b.hidden && b.classList.contains("on")) showTab("plan"); }
 }
 function showTab(name) {
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
@@ -174,7 +230,7 @@ async function logHtml(row) {
     if (e.type === "notify") return [e.stage === "rej" ? "Rückweisung gemeldet" : st + ": Prüfende benachrichtigt", "", Object.keys(c.todos || {}).map(nameOf).join(", "), null];
     if (e.type === "ids") { const m = /^p(\d+)f(\d+)n(\d+)$/.exec(e.value || ""); return ["IDS-Prüfung gespeichert", m ? m[1] + " bestanden · " + m[2] + " nicht bestanden" : "", c.ids || "", c.bcf]; }
     if (e.type === "todos") return ["Offene ToDos geschlossen (neue Version geliefert)", "", (e.value || "").replace(/^n/, "") + " ToDo(s)", null];
-    if (e.type === "copy") return ["In den Zielordner kopiert", "", c.zielPfad || "", null];
+    if (e.type === "copy") return ["Bereitgestellt" + (c.fuer ? " für «" + c.fuer + "»" : "") + " (in den Zielordner kopiert)", "", c.zielPfad || "", null];
     return [e.type, e.value || "", "", null];
   };
   const pill = v => (v === PROC.VOTES.ok ? "p-ok" : v === PROC.VOTES.okb ? "p-wait" : v === PROC.VOTES.nok ? "p-bad" : "p-n");
@@ -246,16 +302,32 @@ function renderSettings() {
     };
     $(id + "Btn").onclick = async () => { const sel = await pickItems("Vorgabe: " + ext + "-Dateien", fl.map(f => ({ id: f.id, label: (f.path || "/") + f.name })), S.cfg[key]); if (sel) { S.cfg[key] = sel; draw(); } };
   }
-  const fo = (TC.folders || []).filter(f => !f.path.startsWith(TC.DATA_FOLDER + "/")).sort((a, b) => a.path.localeCompare(b.path, "de"));
-  fillSelect($("sZiel"), "– kein Zielordner –", fo.map(f => [f.id, f.path])); $("sZiel").value = fo.some(f => f.id === S.cfg.zielOrdnerId) ? S.cfg.zielOrdnerId : ""; $("sZiel").disabled = !S.can.einstellungen;
-  $("sZiel").onchange = () => { S.cfg.zielOrdnerId = $("sZiel").value; };
-  fillSelect($("sQuelle"), "– ganzes Projekt –", fo.map(f => [f.id, f.path])); $("sQuelle").value = fo.some(f => f.id === S.cfg.quellOrdnerId) ? S.cfg.quellOrdnerId : ""; $("sQuelle").disabled = !S.can.einstellungen;
-  $("sQuelle").onchange = () => { S.cfg.quellOrdnerId = $("sQuelle").value; };
-  $("bMap").disabled = !S.can.einstellungen; $("bTags").disabled = !S.can.verwalten;
+  renderZiele();
+  $("bTags").disabled = !S.can.verwalten;
   $("sTags").checked = !!S.cfg.tags; $("sTags").disabled = !S.can.einstellungen; $("sTags").onchange = () => { S.cfg.tags = $("sTags").checked; };
   renderProcSettings();
 }
 const personNames = ids => (ids || []).map(nameOf).join(", ") || "–";
+/* Bereitstellung: je Empfänger (z. B. Unternehmer, Bauleitung) ein Zielordner; in der Übersicht je eine Unterspalte */
+function renderZiele() {
+  const list = S.cfg.ziele = PROC.ziele(S.cfg), dis = S.can.einstellungen ? "" : " disabled";
+  const fo = (TC.folders || []).filter(f => !f.path.startsWith(TC.DATA_FOLDER + "/")).sort((a, b) => a.path.localeCompare(b.path, "de"));
+  const opts = (first, cur) => '<option value="">' + first + '</option>' + fo.map(f => '<option value="' + esc(f.id) + '"' + (f.id === cur ? " selected" : "") + '>' + esc(f.path) + '</option>').join("");
+  $("zielBox").innerHTML = (list.map((z, i) => '<fieldset class="zcard" data-z="' + esc(z.key) + '"><legend>Bereitstellung ' + (i + 1) + '</legend>' +
+    '<label class="f">Für wen (Titel der Unterspalte in der Übersicht)<input class="txt" data-zf="name" value="' + esc(z.name || "") + '" placeholder="z. B. Unternehmer, Bauleitung"' + dis + '></label>' +
+    '<label class="f">Zielordner<select data-zf="zielOrdnerId"' + dis + '>' + opts("– kein Zielordner –", z.zielOrdnerId) + '</select></label>' +
+    '<label class="f">Ausgangsordner (ab hier wird die Ordnerstruktur übernommen)<select data-zf="quellOrdnerId"' + dis + '>' + opts("– ganzes Projekt –", z.quellOrdnerId) + '</select></label>' +
+    '<div class="btns"><button class="sm" data-zmap' + dis + '>Ablagen zuordnen…</button><button class="sm" data-zdel' + dis + '>Bereitstellung entfernen</button></div></fieldset>').join("") || '<p class="mut">Noch keine Bereitstellung eingerichtet.</p>');
+  $("bAddZiel").disabled = !S.can.einstellungen;
+}
+$("zielBox").addEventListener("change", e => { const k = e.target.dataset.zf, c = e.target.closest("[data-z]"); if (!k || !c) return; const z = S.cfg.ziele.find(x => x.key === c.dataset.z); if (z) z[k] = e.target.value; });
+$("zielBox").addEventListener("input", e => { if (e.target.dataset.zf !== "name") return; const z = S.cfg.ziele.find(x => x.key === e.target.closest("[data-z]").dataset.z); if (z) z.name = e.target.value; });
+$("zielBox").addEventListener("click", async e => {
+  const c = e.target.closest("[data-z]"); if (!c) return; const z = S.cfg.ziele.find(x => x.key === c.dataset.z);
+  if (e.target.closest("[data-zmap]")) mapDlg(z);
+  else if (e.target.closest("[data-zdel]")) { if (await confirmDlg("Bereitstellung entfernen?", "<p>«" + esc(z.name || "") + "» wird aus den Einstellungen entfernt. Bereits kopierte Dateien bleiben im Zielordner liegen. Wirksam wird es mit «Speichern».</p>", "Entfernen")) { S.cfg.ziele = S.cfg.ziele.filter(x => x !== z); renderZiele(); renderSetNav(); } }
+});
+$("bAddZiel").onclick = () => { S.cfg.ziele = PROC.ziele(S.cfg).concat([{ key: "z" + Date.now().toString(36), name: "", zielOrdnerId: "", quellOrdnerId: "", zielMap: {} }]); renderZiele(); const i = $("zielBox").querySelectorAll('input[data-zf="name"]'); i[i.length - 1].focus(); };
 function pickPersons(title, current) {
   return new Promise(res => {
     const d = $("pick"); $("pickTitle").textContent = title;
@@ -396,7 +468,7 @@ function renderProcSettings() {
         '<tr><td class="mut">' + (S.plan ? "Oben eine Spalte des Modellplans wählen." : "Zuerst einen Modellplan wählen.") + '</td></tr>') + '</table></div>';
     return h;
   }).join("") + '<div class="btns"><button id="zuwNew"' + (dis || !cols.length ? " disabled" : "") + '>Weitere Liste hinzufügen</button></div>';
-  $("bSave").disabled = !S.can.einstellungen; $("bAddStage").disabled = !S.can.einstellungen; ["sFile", "sSheet", "sDue"].forEach(id => $(id).disabled = !S.can.einstellungen);
+  $("bSave").disabled = !S.can.einstellungen; $("bAddStage").disabled = !S.can.einstellungen; ["sFile", "sSheet", "sDue", "sPlanUp"].forEach(id => $(id).disabled = !S.can.einstellungen);
   if (!S.can.einstellungen) $("saveMsg").textContent = "Du hast keine Berechtigung, die Einstellungen zu ändern.";
   renderRights();
 }
@@ -449,7 +521,7 @@ async function openCheckFile(kind, file) {
 }
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, zielOrdnerId: S.cfg.zielOrdnerId || "", quellOrdnerId: S.cfg.quellOrdnerId || "", zielMap: S.cfg.zielMap || {}, tags: !!S.cfg.tags, stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -462,15 +534,28 @@ async function loadWorkbook() {
   S.plan = PLAN.load(S.wb, S.cfg);
   if (!S.plan.dateCols.some(d => d.title === S.cfg.dueCol)) S.cfg.dueCol = defaultDue(S.plan);
 }
+$("sPlanUp").onclick = () => $("sPlanFile").click();
+$("sPlanFile").onchange = async () => {
+  const f = $("sPlanFile").files[0]; $("sPlanFile").value = ""; if (!f) return; const m = $("sPlanMsg");
+  try {
+    $("sPlanUp").disabled = true; m.textContent = "Lade «" + f.name + "» hoch…";
+    const up = await TC.uploadText(await uploadFolder([]), f.name, f), id = up && (up.fileId || (up.file && up.file.id));
+    S.files = await TC.listAllFiles(); const hit = S.files.find(x => x.id === id) || S.files.find(x => x.name === f.name && (x.path || "").startsWith(TC.DATA_FOLDER));
+    if (!hit) throw new Error("Die Datei wurde hochgeladen, aber im Projekt nicht gefunden.");
+    if (S.cfg.planFileId !== hit.id) { S.cfg.planFileId = hit.id; S.cfg.sheet = ""; S.cfg.sheets = []; S.cfg.dueCol = ""; }
+    await loadWorkbook(); renderSettings(); m.textContent = "«" + f.name + "» liegt jetzt in «" + TC.DATA_FOLDER + "» und ist als Modellplan gewählt – bitte noch «Speichern» klicken.";
+  } catch (e) { m.textContent = "Hochladen fehlgeschlagen: " + ((e && e.message) || e); }
+  $("sPlanUp").disabled = !S.can.einstellungen;
+};
 $("sFile").onchange = async () => { try { S.cfg.planFileId = $("sFile").value; S.cfg.sheet = ""; S.cfg.sheets = []; S.cfg.dueCol = ""; await loadWorkbook(); renderSettings(); } catch (e) { fail(e); } };
 $("sSheet").onchange = () => { try { S.cfg.sheet = $("sSheet").value; S.cfg.sheets = (S.cfg.sheets || []).filter(n => n !== S.cfg.sheet); S.plan = PLAN.load(S.wb, S.cfg); S.cfg.dueCol = defaultDue(S.plan); renderSettings(); } catch (e) { fail(e); } };
 $("fDue").onchange = () => { S.cfg.dueCol = $("fDue").value; match(); for (const r of S.rows) { const c = r.proc.status === "released" && PROC.lastCopy(r); if (c) r.proc.copied = c.ts; revInfo(r); } renderFilters(); renderPlan(); renderLists(); };
 async function saveSettings() {
   const msg = $("saveMsg");
-  if (!S.cfg.planFileId || !S.plan) { msg.textContent = "Bitte zuerst einen Modellplan wählen."; S.setCh = "plan"; renderSetNav(); return; }
+  if (!S.cfg.planFileId || !S.plan) { msg.textContent = "Bitte zuerst einen Modellplan wählen."; S.setCh = "files"; renderSetNav(); return; }
   try {
     msg.textContent = "Speichere…";
-    if (S.cfg.stufen.some(st => !String(st.name).trim())) { msg.textContent = "Jede Stufe braucht eine Bezeichnung."; S.setCh = "stufen"; renderSetNav(); return; }
+    if (S.cfg.stufen.some(st => !String(st.name).trim())) { msg.textContent = "Jede Stufe braucht eine Bezeichnung."; S.setCh = "prozess"; renderSetNav(); return; }
     await TC.writeJson("config.json", cfgForSave());
     await PROC.loadRights(S.cfg);
     show(); showTab("set"); msg.textContent = "Gespeichert."; return true;
@@ -478,17 +563,15 @@ async function saveSettings() {
 }
 /* ---- Einstellungen als geführte Einrichtung: links die Kapitel, rechts das gewählte ---- */
 const SETCH = [
-  ["plan", "Modellplan und Termine", () => [!!(S.cfg.planFileId && S.cfg.sheet && S.cfg.dueCol), S.plan ? S.plan.items.length + " Modelle · " + dueCols().filter(Boolean).length + " Termin(e)" : "Datei, Blatt, Terminspalten"]],
-  ["stufen", "Prüfstufen", () => [!!(S.cfg.stufen && S.cfg.stufen.length && S.cfg.stufen.every(x => String(x.name).trim())), (S.cfg.stufen || []).length + " Stufen"]],
-  ["kuerzel", "Kürzel", () => { const k = allKuerzel(), n = k.filter(x => (S.cfg.kuerzel || {})[x]).length; return [k.length > 0 && n === k.length, k.length ? n + " von " + k.length + " zugeordnet" : "keine Kürzel in den gewählten Spalten"]; }],
-  ["zuw", "Prüfende (Listen)", () => { const l = PROC.zuwLists(S.cfg), n = l.filter(x => Object.values(x.map).some(m => Object.values(m).some(y => y && y.length))).length; return [n > 0, l.length + " Liste(n)" + (n ? "" : " · noch keine Zuweisung")]; }],
-  ["files", "Prüfdateien", () => { const a = (S.cfg.svFileIds || []).length, b = (S.cfg.idsFileIds || []).length; return [a + b > 0, a + " Farbansicht-Datei(en) · " + b + " IDS"]; }],
-  ["bereit", "Bereitstellung und Status", () => [!!S.cfg.zielOrdnerId, (S.cfg.zielOrdnerId ? "Zielordner gewählt" : "kein Zielordner") + " · Kennung " + (S.cfg.tags ? "an" : "aus")]],
-  ["rechte", "Berechtigungen", () => { const r = PROC.rightOf(S.cfg, "superadmin"), n = r.personen.length + r.gruppen.length; return [true, r.modus === "auswahl" ? n + " Super Admin (Auswahl)" : "Super Admin: " + (r.modus === "alle" ? "alle" : "Administratoren")]; }],
-  ["logo", "Logo und Testmodus", () => [true, (S.cfg.logo ? "eigenes Logo" : "Standard-Logo") + " · Testmodus " + ((S.cfg.test || {}).an ? "an" : "aus")]]
+  ["files", "Dateien", () => { const a = (S.cfg.svFileIds || []).length, b = (S.cfg.idsFileIds || []).length; return [!!(S.cfg.planFileId && S.cfg.sheet && S.cfg.dueCol), (S.plan ? S.plan.items.length + " Einträge im Modellplan" : "Modellplan wählen") + " · " + b + " IDS · " + a + " Farbansicht-Datei(en)"]; }],
+  ["prozess", "Freigabeprozess", () => { const l = PROC.zuwLists(S.cfg); return [!!(S.cfg.stufen && S.cfg.stufen.length && S.cfg.stufen.every(x => String(x.name).trim())), (S.cfg.stufen || []).length + " Stufen · " + l.length + " Liste(n) Prüfende"]; }],
+  ["team", "Team", () => { const k = allKuerzel(), n = k.filter(x => (S.cfg.kuerzel || {})[x]).length; return [!k.length || n === k.length, (k.length ? n + " von " + k.length + " Kürzeln zugeordnet" : "keine Kürzel") + " · Berechtigungen"]; }],
+  ["bereit", "Bereitstellung", () => { const z = PROC.ziele(S.cfg), n = z.filter(x => x.zielOrdnerId).length; return [n > 0, z.length ? z.map(x => x.name || "?").join(" · ") : "kein Empfänger eingerichtet"]; }],
+  ["allg", "Allgemein", () => [true, (S.cfg.logo ? "eigenes Logo" : "Standard-Logo") + " · Status im Explorer " + (S.cfg.tags ? "an" : "aus")]],
+  ["test", "Testmodus", () => [true, "Testmodus " + ((S.cfg.test || {}).an ? "an" : "aus")]]
 ];
 function renderSetNav() {
-  if (!SETCH.some(c => c[0] === S.setCh)) S.setCh = "plan";
+  if (!SETCH.some(c => c[0] === S.setCh)) S.setCh = "files";
   const i = SETCH.findIndex(c => c[0] === S.setCh);
   $("setNav").innerHTML = SETCH.map((c, n) => { let st = [false, ""]; try { st = c[2](); } catch (e) { /* Kapitel noch nicht bereit */ }
     return '<button class="card' + (n === i ? " on" : "") + '" data-ch="' + c[0] + '" aria-current="' + (n === i) + '"><span class="num' + (n === i ? " cur" : st[0] ? " ok" : "") + '">' + (st[0] && n !== i ? "✓" : n + 1) + '</span><span><b>' + esc(c[1]) + '</b><br><span class="mut small">' + esc(st[1]) + '</span></span><span class="mut">›</span></button>'; }).join("");
@@ -510,13 +593,13 @@ $("tab-set").addEventListener("change", () => setTimeout(renderSetNav, 0));
 $("tab-set").addEventListener("click", e => { if (!e.target.closest("#setNav")) setTimeout(renderSetNav, 0); });
 
 /* ---- Ablagen zuordnen: je Quellordner die Zielablage (Vorgabe: gleiche Struktur unter dem Zielordner) ---- */
-$("bMap").onclick = () => {
-  const ziel = (TC.folders || []).find(f => f.id === S.cfg.zielOrdnerId);
+function mapDlg(Z) {
+  const ziel = (TC.folders || []).find(f => f.id === Z.zielOrdnerId);
   if (!ziel) { $("saveMsg").textContent = "Bitte zuerst einen Zielordner wählen."; return; }
   const src = new Map();
   for (const r of S.rows) if (r.file) { const e = src.get(r.file.parentId) || { id: r.file.parentId, path: r.file.path || "/", n: 0 }; e.n++; src.set(e.id, e); }
   const list = [...src.values()].sort((a, b) => a.path.localeCompare(b.path, "de")), fo = (TC.folders || []).filter(f => !f.path.startsWith(TC.DATA_FOLDER + "/")).sort((a, b) => a.path.localeCompare(b.path, "de"));
-  const auto = { zielMap: {}, zielOrdnerId: S.cfg.zielOrdnerId, quellOrdnerId: S.cfg.quellOrdnerId }, map = S.cfg.zielMap || {};
+  const auto = { zielMap: {}, zielOrdnerId: Z.zielOrdnerId, quellOrdnerId: Z.quellOrdnerId }, map = Z.zielMap || {};
   const d = document.createElement("dialog"); d.style.width = "min(980px,96vw)";
   d.innerHTML = '<h2 style="margin-top:0">Ablagen zuordnen</h2><p class="mut small">Für jeden Ordner, in dem Modelle aus dem Modellplan liegen, wird festgelegt, wohin freigegebene Modelle kopiert werden. Vorgabe ist dieselbe Ordnerstruktur unter dem Zielordner «' + esc(ziel.path) + '»; fehlende Ordner werden beim Kopieren angelegt.</p>' +
     '<div class="tblwrap" style="max-height:55vh;min-height:0"><table style="min-width:0"><tr><th>Quellordner</th><th>Modelle</th><th>Zielablage</th></tr>' + (list.map(s => { const a = PROC.copyTarget(auto, s.id, s.path);
@@ -528,10 +611,10 @@ $("bMap").onclick = () => {
   d.querySelector("#mapOk").onclick = () => {
     const next = Object.assign({}, map);
     for (const s of d.querySelectorAll("select[data-src]")) { if (s.value) next[s.dataset.src] = s.value; else delete next[s.dataset.src]; }
-    S.cfg.zielMap = next; done(); $("saveMsg").textContent = "Zuordnung übernommen – bitte noch «Speichern» klicken.";
+    Z.zielMap = next; done(); $("saveMsg").textContent = "Zuordnung übernommen – bitte noch «Speichern» klicken.";
   };
   d.showModal();
-};
+}
 
 /* ---- Status-Tags von Hand abgleichen (zeigt das Ergebnis oder den genauen Fehler) ---- */
 $("bTags").onclick = async () => {
@@ -567,6 +650,7 @@ $("tDup").addEventListener("click", async e => {
     (row ? '<div class="warn">Achtung: Diese Datei ist die massgebende Fassung im Modellplan.</div>' : '') +
     '<p class="small mut">Die Datei wird in Trimble Connect gelöscht und liegt danach im Papierkorb des Projekts. Der Freigabestand der verbleibenden Datei bleibt erhalten.</p>', "Löschen");
   if (!ok) return;
+  if (b.dataset.newest && !await confirmDlg("Wirklich die NEUERE Datei löschen?", '<div class="warn"><b>Du löschst die neuere Fassung.</b> Übrig bleibt die ältere Datei; sie wird danach die massgebende Fassung im Modellplan.</div><p><b>' + esc(f.name) + '</b><br>Ordner: ' + esc(f.path || "/") + '<br>Geändert: ' + fmtDate(f.modifiedOn) + '</p><p class="small mut">Prüfungen und Freigaben, die für die neuere Fassung erfasst sind, gelten für die ältere Datei nicht.</p>', "Ja, neuere Datei löschen")) return;
   b.disabled = true;
   try {
     await TC.rest("files/" + encodeURIComponent(f.id), { method: "DELETE" });
@@ -577,36 +661,67 @@ $("tDup").addEventListener("click", async e => {
 /* ---- Freigegebene Modelle in den Zielordner kopieren ---- */
 $("bCopy").onclick = async () => {
   try {
-    const rel = S.rows.filter(r => r.file && !r.mit && r.proc.status === "released"), ziel = (TC.folders || []).find(f => f.id === S.cfg.zielOrdnerId);
-    if (!ziel) return fail(new Error("Der Zielordner wurde nicht gefunden. Bitte unter «Einstellungen» neu wählen."));
-    if (!rel.length) { $("copyMsg").textContent = "Es ist noch kein Modell freigegeben."; return; }
-    const todo = rel.filter(r => !r.proc.copied), done = rel.filter(r => r.proc.copied);
-    const to = r => { const t = PROC.copyTarget(S.cfg, r.file.parentId, r.file.path); return " → " + t.path + (t.id ? "" : " (Ordner wird angelegt)"); };
-    const items = [{ head: "Freigegeben, noch nicht kopiert" }].concat(todo.map(r => ({ id: String(r.n), label: r.datei + to(r) })), done.length ? [{ head: "Bereits kopiert (erneut kopieren legt eine neue Version an)" }] : [], done.map(r => ({ id: String(r.n), label: r.datei + " · " + fmtDate(r.proc.copied) + to(r) })));
-    const sel = await pickItems("Freigegebene Modelle kopieren", items, todo.map(r => String(r.n)));
+    const ziele = PROC.ziele(S.cfg).filter(z => z.zielOrdnerId && (TC.folders || []).some(f => f.id === z.zielOrdnerId));
+    if (!ziele.length) return fail(new Error("Es ist kein Zielordner eingerichtet oder er wurde nicht gefunden. Bitte unter «Einstellungen › Bereitstellung» wählen."));
+    const rel = S.rows.filter(r => r.file && !r.mit && r.proc.status === "released");
+    if (!rel.length) { $("copyMsg").textContent = "Es ist noch nichts freigegeben."; return; }
+    const items = [], pre = [];
+    for (const z of ziele) {
+      const to = r => { const t = PROC.copyTarget(z, r.file.parentId, r.file.path); return " → " + t.path + (t.id ? "" : " (Ordner wird angelegt)"); };
+      const todo = rel.filter(r => !provided(r, z)), done = rel.filter(r => provided(r, z));
+      items.push({ head: "Für «" + z.name + "»: noch nicht bereitgestellt" + (todo.length ? "" : " – nichts offen") });
+      for (const r of todo) { items.push({ id: z.key + "|" + r.n, label: r.datei + to(r) }); pre.push(z.key + "|" + r.n); }
+      if (done.length) items.push({ head: "Für «" + z.name + "»: bereits bereitgestellt (erneut kopieren legt eine neue Version an)" });
+      for (const r of done) items.push({ id: z.key + "|" + r.n, label: r.datei + " · " + fmtDate(r.cps[z.key].ts) + to(r) });
+    }
+    const sel = await pickItems("Freigegebene Dokumente bereitstellen", items, pre);
     if (!sel || !sel.length) return;
     $("bCopy").disabled = true; let ok = 0; const errs = [];
-    for (const n of sel) {
-      const row = S.rows.find(r => String(r.n) === n); $("copyMsg").textContent = "Kopiere " + (ok + errs.length + 1) + " von " + sel.length + "…";
-      try { await PROC.copyRow(S.cfg, row); row.proc.copied = Date.now(); revInfo(row); ok++; } catch (e) { errs.push(row.datei + ": " + String(e.message).slice(0, 120)); }
+    for (const id of sel) {
+      const i = id.lastIndexOf("|"), z = ziele.find(x => x.key === id.slice(0, i)), row = S.rows.find(r => String(r.n) === id.slice(i + 1)); $("copyMsg").textContent = "Kopiere " + (ok + errs.length + 1) + " von " + sel.length + "…";
+      try { await PROC.copyRow(z, row); row.proc.copied = Date.now(); revInfo(row); ok++; } catch (e) { errs.push(row.datei + " (" + z.name + "): " + String(e.message).slice(0, 120)); }
     }
-    $("copyMsg").textContent = ok + " Modell(e) in die Ablage unter «" + ziel.path + "» kopiert." + (errs.length ? " Fehlgeschlagen: " + errs.join("; ") : "");
+    $("copyMsg").textContent = ok + " Bereitstellung(en) ausgeführt." + (errs.length ? " Fehlgeschlagen: " + errs.join("; ") : "");
     renderPlan();
   } catch (e) { fail(e); }
   $("bCopy").disabled = false;
+};
+/* ---- Spaltenfilter und Spaltenauswahl der Übersicht ---- */
+let cfDeb = null;
+$("tPlan").addEventListener("input", e => { const k = e.target.dataset.cf; if (!k) return; S.cf[k] = Object.assign(S.cf[k] || {}, { v: e.target.value }); clearTimeout(cfDeb); cfDeb = setTimeout(renderBody, 150); });
+$("tPlan").addEventListener("click", e => {
+  if (e.target.id === "cfReset") { S.cf = {}; renderHead(); renderBody(); return; }
+  const b = e.target.closest("button[data-cfop]"); if (!b) return;
+  const id = b.dataset.cfop, col = planCols().find(c => c.id === id), cur = (S.cf[id] || {}).op || "c";
+  document.querySelectorAll(".cfmenu").forEach(m => m.remove());
+  const m = document.createElement("div"); m.className = "cfmenu"; m.setAttribute("role", "menu");
+  m.innerHTML = FOPS.filter(o => col.date || (o[0] !== "lt" && o[0] !== "gt")).map(o => '<button type="button" role="menuitemradio" aria-checked="' + (o[0] === cur) + '" data-op="' + o[0] + '"' + (o[0] === cur ? ' class="on"' : '') + '><span>' + o[2] + '</span>' + o[1] + '</button>').join("");
+  document.body.appendChild(m);
+  const r = b.getBoundingClientRect(); m.style.top = (r.bottom + window.scrollY + 2) + "px"; m.style.left = Math.max(4, Math.min(r.right + window.scrollX - m.offsetWidth, window.innerWidth - m.offsetWidth - 4)) + "px";
+  const close = ev => { if (ev && m.contains(ev.target)) return; m.remove(); document.removeEventListener("mousedown", close, true); };
+  setTimeout(() => document.addEventListener("mousedown", close, true), 0);
+  m.onclick = ev => { const o = ev.target.closest("button[data-op]"); if (!o) return; S.cf[id] = Object.assign(S.cf[id] || {}, { op: o.dataset.op }); close(); renderHead(); renderBody(); const inp = document.querySelector('#tPlan input[data-cf="' + CSS.escape(id) + '"]'); if (inp && !inp.disabled) inp.focus(); };
+});
+$("bCols").onclick = async () => {
+  const cols = planCols().filter(c => !c.fix);
+  const sel = await pickItems("Spalten ein- und ausblenden", cols.map(c => ({ id: c.id, label: (c.grp ? c.grp + " › " : "") + c.title.replace(" ●", "") })), cols.filter(c => !S.hide.has(c.id)).map(c => c.id));
+  if (!sel) return;
+  S.hide = new Set(cols.filter(c => !sel.includes(c.id)).map(c => c.id));
+  try { localStorage.setItem(colKey(), JSON.stringify([...S.hide])); } catch (e) { /* ohne Speicher gilt die Wahl nur für diese Sitzung */ }
+  renderHead(); renderBody();
 };
 
 /* ---- Ablauf ---- */
 function show() {
   $("err").hidden = true;
-  if (!S.plan) { $("sub").textContent = TC.project.name + " · noch kein Modellplan gewählt"; $("tPlan").innerHTML = '<tr><td class="mut">Bitte unter «Einstellungen» den Modellplan wählen und speichern.</td></tr>'; $("kpis").innerHTML = ""; renderLists(); showTab("set"); return; }
+  applyTabs(); loadCols();
+  if (!S.plan) { $("sub").textContent = "Noch kein Modellplan gewählt"; $("tPlan").innerHTML = '<tr><td class="mut">' + (S.can.einstellungen ? "Bitte unter «Einstellungen» den Modellplan wählen und speichern." : "Es ist noch kein Modellplan eingerichtet. Bitte wende dich an die Projektadministration.") + '</td></tr>'; $("kpis").innerHTML = ""; renderLists(); if (S.can.einstellungen) showTab("set"); return; }
   match(); for (const r of S.rows) { const c = r.proc.status === "released" && PROC.lastCopy(r); if (c) r.proc.copied = c.ts; revInfo(r); }
   renderFilters(); renderPlan(); renderLists(); renderTestBar(); loadRevs();
-  $("bCopy").hidden = !(S.can.kopieren && S.cfg.zielOrdnerId);
+  $("bCopy").hidden = !(S.can.kopieren && PROC.ziele(S.cfg).some(z => z.zielOrdnerId));
   if (S.cfg.tags && S.can.verwalten && !TC.isPopout) PROC.syncTags(S.cfg, S.rows).then(t => { if (t) fail(new Error(t.trim())); });
   if (!TC.isPopout) PROC.closeOldTodos(S.rows, S.can.verwalten).then(r => { if (r.errors.length) console.warn("ToDos nicht geschlossen", r.errors); }).catch(e => console.warn(e));
-  const f = S.files.find(x => x.id === S.cfg.planFileId);
-  $("sub").textContent = TC.project.name + " · Modellplan: " + (f ? f.name : "?") + " (Stand " + (f ? fmtDate(f.modifiedOn) : "?") + ") · Blatt «" + S.cfg.sheet + "» · abgeglichen " + new Date().toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" });
+  $("sub").textContent = "Letzter Abgleich mit dem Modellplan: " + fmtTime(Date.now());
 }
 async function refresh() {
   $("bRefresh").disabled = true;
@@ -620,7 +735,7 @@ async function refresh() {
     if (S.cfg.planFileId && !S.files.some(f => f.id === S.cfg.planFileId)) throw new Error("Der gespeicherte Modellplan wurde im Projekt nicht mehr gefunden. Bitte unter «Einstellungen» neu wählen.");
     await loadWorkbook();
     renderSettings(); show();
-  } catch (e) { fail(e); renderSettings(); showTab("set"); $("sub").textContent = TC.project ? TC.project.name : ""; }
+  } catch (e) { fail(e); renderSettings(); applyTabs(); if (S.can.einstellungen || !S.cfg.planFileId) { document.querySelector('.tabs [data-tab=set]').hidden = false; showTab("set"); } $("sub").textContent = ""; }
   $("bRefresh").disabled = false;
 }
 async function start() {
@@ -770,9 +885,9 @@ $("tPlan").addEventListener("click", async e => {
   if (cp) { // einzelnes freigegebenes Modell in den Zielordner kopieren
     const row = S.rows.find(x => String(x.n) === cp.dataset.copy1); if (!row || !row.file) return;
     try {
-      const t = PROC.copyTarget(S.cfg, row.file.parentId, row.file.path);
-      if (!await confirmDlg("Modell kopieren?", esc("«" + row.datei + "» wird nach «" + t.path + "» kopiert" + (t.id ? "" : " (der Ordner wird angelegt)") + "." + (row.proc.copied ? " Es wurde bereits am " + fmtDate(row.proc.copied) + " kopiert; es entsteht eine neue Version." : "")), "Kopieren")) return;
-      cp.disabled = true; await PROC.copyRow(S.cfg, row); row.proc.copied = Date.now(); revInfo(row); renderPlan(); toast("«" + row.datei + "» wurde nach «" + t.path + "» kopiert.");
+      const z = PROC.ziele(S.cfg).find(x => x.key === cp.dataset.ziel), t = PROC.copyTarget(z, row.file.parentId, row.file.path), had = (row.cps || {})[z.key];
+      if (!await confirmDlg("Für «" + z.name + "» bereitstellen?", esc("«" + row.datei + "» wird nach «" + t.path + "» kopiert" + (t.id ? "" : " (der Ordner wird angelegt)") + "." + (had && provided(row, z) ? " Es wurde bereits am " + fmtDate(had.ts) + " bereitgestellt; es entsteht eine neue Version." : "")), "Bereitstellen")) return;
+      cp.disabled = true; await PROC.copyRow(z, row); row.proc.copied = Date.now(); revInfo(row); renderPlan(); toast("«" + row.datei + "» wurde für «" + z.name + "» nach «" + t.path + "» kopiert.");
     } catch (x) { cp.disabled = false; fail(x); }
     return;
   }
@@ -952,7 +1067,7 @@ function renderPers() {
 }
 $("mPers").addEventListener("click", e => { const b = e.target.closest("button[data-pers]"); if (b) pickRows("offen bei " + nameOf(b.dataset.pers), S.persPick[b.dataset.pers].open); });
 function renderModes() {
-  $("modeSeg").innerHTML = MODES.map(m => '<option value="' + m[0] + '"' + (S.mode === m[0] ? " selected" : "") + '>Ansicht: ' + m[1] + '</option>').join("");
+  $("modeSeg").innerHTML = MODES.map(m => '<option value="' + m[0] + '"' + (S.mode === m[0] ? " selected" : "") + '>' + m[1] + '</option>').join("");
   MODES.forEach(m => $(m[2]).hidden = S.mode !== m[0]);
   if (!S.plan) return;
   if (S.mode === "rep") renderRep(); else if (S.mode === "term") renderTerm(); else if (S.mode === "pers") renderPers();
