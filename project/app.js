@@ -445,7 +445,7 @@ function renderProcSettings() {
   S.cfg.kuerzel = S.cfg.kuerzel || {}; S.cfg.modell = S.cfg.modell || {};
   const dis = S.can.einstellungen ? "" : " disabled";
   $("tStages").innerHTML = '<tr><th>Nr.</th><th>Bezeichnung</th><th>Personen aus Modellplan</th><th>Feste Personen</th><th title="Für welche Dokumentarten gilt die Stufe? Modell = IFC, Plan = PDF/DWG, Liste = Excel/Word">Gilt für</th><th>Frist (Tage)</th><th></th></tr>' + S.cfg.stufen.map((st, i) =>
-    '<tr><td>' + (i + 1) + '</td><td><input class="txt" data-i="' + i + '" data-f="name" value="' + esc(st.name) + '"' + dis + '></td><td><select data-i="' + i + '" data-f="rolle"' + dis + '>' +
+    '<tr><td class="nw">' + (i + 1) + ' <button class="sm" data-mv="-1" data-i="' + i + '" title="Stufe nach oben verschieben" aria-label="Stufe ' + (i + 1) + ' nach oben"' + (i === 0 ? " disabled" : dis) + '>▲</button><button class="sm" data-mv="1" data-i="' + i + '" title="Stufe nach unten verschieben" aria-label="Stufe ' + (i + 1) + ' nach unten"' + (i === S.cfg.stufen.length - 1 ? " disabled" : dis) + '>▼</button></td><td><input class="txt" data-i="' + i + '" data-f="name" value="' + esc(st.name) + '"' + dis + '></td><td><select data-i="' + i + '" data-f="rolle"' + dis + '>' +
     colOpts(st.rolle).map(o => '<option value="' + o[0] + '"' + (st.rolle === o[0] ? " selected" : "") + '>' + o[1] + '</option>').join("") +
     '</select></td><td>' + esc(personNames(st.personen)) + ' <button class="sm" data-pick="stage" data-i="' + i + '"' + dis + '>ändern</button></td><td>' + esc(st.arten && st.arten.length ? st.arten.join(", ") : "alle") + ' <button class="sm" data-pick="art" data-i="' + i + '"' + dis + '>ändern</button></td><td><input class="txt" style="width:70px" type="number" min="1" data-i="' + i + '" data-f="frist" value="' + esc(st.frist || 7) + '"' + dis + '></td><td>' +
     (S.cfg.stufen.length > 1 ? '<button class="sm" data-del="' + i + '"' + dis + '>entfernen</button>' : "") + '</td></tr>').join("");
@@ -482,6 +482,7 @@ $("tab-set").addEventListener("click", async e => {
   if (t.dataset.pick === "stage") { const st = S.cfg.stufen[+t.dataset.i], sel = await pickPersons("Feste Personen: " + st.name, st.personen); if (sel) { st.personen = sel; renderProcSettings(); } }
   if (t.dataset.pick === "art") { const st = S.cfg.stufen[+t.dataset.i], sel = await pickItems("«" + st.name + "» gilt für (nichts gewählt = alle)", PLAN.ARTEN.map(a => ({ id: a, label: a + ({ Modell: " (IFC)", Plan: " (PDF, DWG, DXF …)", Liste: " (Excel, Word, CSV)", Dokument: " (übrige Dateien)" }[a]) })), st.arten || []); if (sel) { st.arten = sel.length === PLAN.ARTEN.length ? [] : sel; renderProcSettings(); } }
   if (t.dataset.del !== undefined) { S.cfg.stufen.splice(+t.dataset.del, 1); renderProcSettings(); }
+  if (t.dataset.mv) { const i = +t.dataset.i, j = i + +t.dataset.mv, l = S.cfg.stufen; if (j >= 0 && j < l.length) { [l[i], l[j]] = [l[j], l[i]]; renderProcSettings(); const b = document.querySelector('#tStages button[data-mv="' + t.dataset.mv + '"][data-i="' + j + '"]'); if (b && !b.disabled) b.focus(); } }
 });
 $("bAddStage").onclick = () => {
   let n = 1; while (S.cfg.stufen.some(st => st.key === "s" + n)) n++;
