@@ -98,7 +98,7 @@ function renderFilters() {
   $("fDue").innerHTML = dc.map(c => '<option value="' + esc(c) + '"' + (c === S.cfg.dueCol ? " selected" : "") + '>Termin: ' + esc(c) + '</option>').join("");
   const uniq = k => [...new Set(S.rows.map(r => r[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "de"));
   fillSelect($("fObj"), "Objekt: alle", uniq("objekt"), true);
-  fillSelect($("fArt"), "Art: alle", PLAN.ARTEN.filter(a => S.rows.some(r => r.art === a)), true); $("fArt").hidden = $("fArt").options.length < 3;
+  fillSelect($("fArt"), "Dokumenttyp: alle", PLAN.ARTEN.filter(a => S.rows.some(r => r.art === a)), true); $("fArt").hidden = $("fArt").options.length < 3;
   fillSelect($("fFach"), "Fachbereich: alle", uniq("fach"), true);
   fillSelect($("fStat"), "Status: alle", Object.entries(STATUS).map(([k, v]) => [k, v[0]]).concat(Object.entries(PFILTER)), true);
 }
