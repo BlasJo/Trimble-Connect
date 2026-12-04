@@ -171,7 +171,7 @@ table.edt th{white-space:nowrap}table.edt select{min-width:74px}table.edt input.
 .panel .phead{align-items:center;flex-wrap:nowrap;gap:8px;margin:0 0 4px}.panel .phead h1{margin:0}.panel .phead img.logo{height:20px}
 .panel #model{margin:0 0 2px;padding-top:4px;padding-bottom:4px}.panel .tabs{margin-top:4px}
 /* Übersicht rechts oben: Ablauf als Kette, darunter Hinweise */
-#phases.kpis.right{display:block;flex:1 1 380px;min-width:0;max-width:max-content;margin:8px 0 8px auto}
+#phases.kpis.right{display:block;flex:1 1 380px;min-width:0;max-width:max-content;margin:8px 0}
 #phases .phl{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);margin:0 0 3px}
 #phases .pipe,#phases .att{display:flex;flex-wrap:wrap;gap:4px 0}#phases .att{gap:5px}#phases .pipe{margin-bottom:8px}
 #phases .pipe .kpi{border:0;border-radius:0;padding:5px 20px 5px 22px;margin-right:-4px;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%,10px 50%)}
