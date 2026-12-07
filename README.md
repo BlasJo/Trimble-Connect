@@ -30,8 +30,9 @@ Projekt öffnen → Einstellungen → Apps und Funktionen → Benutzerdefiniert 
 
 ## Wo die Daten liegen
 
-Alles liegt im Projekt selbst, im Ordner `00_Freigabe`:
-`config.json` (Einstellungen), `ids-ausnahmen.json` (zugelassene IDS-Fehler), `Protokoll/` (je Stimme, Abschluss, Benachrichtigung und Prüfergebnis eine Datei), `Berichte/` (Excel-Berichte).
+Alles liegt im Projekt selbst, im Ordner `00_BS-Extensions/Prüfung und Freigabe`:
+`Einstellungen/` (`config.json`, `ids-ausnahmen.json` für zugelassene IDS-Fehler), `Protokoll/` (je Stimme, Abschluss, Benachrichtigung, Prüfergebnis und Bereitstellung eine Datei), `Prüfdateien/IDS` und `Prüfdateien/Farbansichten` (in den Einstellungen hochgeladene oder erstellte Prüfdateien), `Berichte/` (Excel-Berichte), `Modellplan/` (nur, wenn der Modellplan über die Einstellungen hochgeladen wird).
+Die frühere Ablage `00_Freigabe` wird weiterhin gelesen (Einstellungen und Protokoll), geschrieben wird nur noch in die neue.
 Es gibt keinen eigenen Server.
 
 ## Aufbau

@@ -103,8 +103,9 @@ const TC = {
     return r.url;
   },
 
-  /* ---- Projektdateien und Ablage «00_Freigabe» ---- */
-  DATA_FOLDER: "00_Freigabe", rootId: null, dataFolder: null,
+  /* ---- Projektdateien und Ablage «00_BS-Extensions/Prüfung und Freigabe» ----
+     Einstellungen/ (config.json, ids-ausnahmen.json) · Protokoll/ · Prüfdateien/IDS, …/Farbansichten · Berichte/ · Modellplan/ (nur bei Upload aus den Einstellungen) */
+  DATA_FOLDER: "00_BS-Extensions", EXT_FOLDER: "Prüfung und Freigabe", OLD_FOLDER: "00_Freigabe", DATA_PATH: "00_BS-Extensions/Prüfung und Freigabe", rootId: null,
 
   async getRootId() {
     if (!this.rootId) this.rootId = (await this.rest("projects/" + (this.project || await this.getProject()).id)).rootId;
@@ -136,21 +137,41 @@ const TC = {
     return files;
   },
 
-  async getDataFolder(create) {
-    if (this.dataFolder) return this.dataFolder;
-    const root = await this.getRootId(), items = await this.items(root);
-    let f = items.find(i => i.type === "FOLDER" && i.name === this.DATA_FOLDER);
-    if (!f && create) f = await this.rest("folders", { method: "POST", body: { name: this.DATA_FOLDER, parentId: root } });
-    return (this.dataFolder = f || null);
+  /* Ordner unter «00_BS-Extensions/Prüfung und Freigabe/…» suchen oder anlegen (names: Unterordner in dieser Reihenfolge) */
+  _sub: {},
+  async dataSub(names, create) {
+    const path = [this.DATA_FOLDER, this.EXT_FOLDER].concat(names || []); let cur = { id: await this.getRootId() }, key = "";
+    for (const name of path) {
+      key += "/" + name;
+      if (!this._sub[key]) {
+        let f = (await this.items(cur.id) || []).find(i => i.type === "FOLDER" && i.name === name);
+        if (!f && create) f = await this.rest("folders", { method: "POST", body: { name, parentId: cur.id } });
+        if (!f) return null;
+        this._sub[key] = f;
+      }
+      cur = this._sub[key];
+    }
+    return cur;
   },
+  /* Ordner der Extension: «00_BS-Extensions/Prüfung und Freigabe» */
+  getDataFolder(create) { return this.dataSub([], create); },
+  /* Frühere Ablage «00_Freigabe» (wird nur noch gelesen) */
+  async oldFolder() {
+    if (this._old === undefined) { try { this._old = (await this.items(await this.getRootId()) || []).find(i => i.type === "FOLDER" && i.name === this.OLD_FOLDER) || null; } catch (e) { this._old = null; } }
+    return this._old;
+  },
+  inData(path) { const p = String(path || ""); return p.startsWith(this.DATA_FOLDER + "/") || p.startsWith(this.OLD_FOLDER + "/"); },
+  /* Einstellungsdateien liegen in «…/Einstellungen»; fehlt die Datei dort, wird die frühere Ablage gelesen */
   async readJson(name) {
-    const f = await this.getDataFolder(false); if (!f) return null;
-    const hit = (await this.items(f.id)).find(i => i.type !== "FOLDER" && i.name === name); if (!hit) return null;
+    let hit = null; const f = await this.dataSub(["Einstellungen"], false);
+    if (f) hit = (await this.items(f.id)).find(i => i.type !== "FOLDER" && i.name === name);
+    if (!hit) { const o = await this.oldFolder(); if (o) hit = (await this.items(o.id)).find(i => i.type !== "FOLDER" && i.name === name); }
+    if (!hit) return null;
     const res = await fetch(await this.downloadUrl(hit.id)); if (!res.ok) throw new Error("Download HTTP " + res.status);
     return res.json();
   },
   async writeJson(name, obj) {
-    const f = await this.getDataFolder(true);
+    const f = await this.dataSub(["Einstellungen"], true);
     return this.uploadText(f.id, name, JSON.stringify(obj, null, 1));
   },
   async downloadBytes(fileId, versionId) {

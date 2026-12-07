@@ -486,7 +486,7 @@ $("idsBcfAll").onclick = async e => {
     const s = sum(), w = workbook(), MAXL = 60;
     const lines = s.valid.slice().sort((x, y) => y.failEls.length - x.failEls.length).slice(0, MAXL).map(r => "- " + r.spec.name + ": " + r.failEls.length + " von " + r.applicable + " Bauteilen");
     const text = "IDS-Prüfung des Modells «" + V.model.name + "»: " + s.fail + " Anforderungen nicht erfüllt, " + s.failedElements + " von " + V.res.elements + " Bauteilen betroffen.\n\nIDS: " + V.idsName + "\nGeprüft am: " + new Date().toLocaleString("de-CH") + "\n\nNoch zu erfüllen:\n" + lines.join("\n") +
-      (s.valid.length > MAXL ? "\n… und " + (s.valid.length - MAXL) + " weitere" : "") + "\n\nVollständige Liste je Bauteil (Excel): " + TC.DATA_FOLDER + "/Berichte/" + w.name +
+      (s.valid.length > MAXL ? "\n… und " + (s.valid.length - MAXL) + " weitere" : "") + "\n\nVollständige Liste je Bauteil (Excel): " + TC.DATA_PATH + "/Berichte/" + w.name +
       "\nAktueller Stand: Modell im 3D-Viewer öffnen → Panel «Prüfung» → IDS-Prüfung starten.";
     const guids = [...s.failedSet].slice(0, 1000).map(x => MODEL.elements[x].guid);
     await select([...s.failedSet]);
@@ -494,7 +494,7 @@ $("idsBcfAll").onclick = async e => {
     if (!t) status("Abgebrochen – kein Thema erstellt.");
     else {
       let extra = "";
-      try { const f = await subFolder("Berichte"); await TC.uploadText(f.id, w.name, w.bytes); extra = " Excel-Bericht abgelegt: " + TC.DATA_FOLDER + "/Berichte/" + w.name; } catch (err) { extra = " Der Excel-Bericht konnte nicht abgelegt werden: " + err.message; }
+      try { const f = await subFolder("Berichte"); await TC.uploadText(f.id, w.name, w.bytes); extra = " Excel-Bericht abgelegt: " + TC.DATA_PATH + "/Berichte/" + w.name; } catch (err) { extra = " Der Excel-Bericht konnte nicht abgelegt werden: " + err.message; }
       status("BCF-Thema für alle Fehler erstellt" + (t.hinweis ? " (" + t.hinweis + ")" : "") + "." + extra);
     }
   } catch (err) { fail(err); }
@@ -546,7 +546,7 @@ async function subFolder(name) {
 }
 $("idsXlsUp").onclick = async e => {
   const b = e.currentTarget; b.disabled = true;
-  try { const w = workbook(), f = await subFolder("Berichte"); await TC.uploadText(f.id, w.name, w.bytes); status("Excel-Bericht abgelegt: " + TC.DATA_FOLDER + "/Berichte/" + w.name); } catch (err) { fail(err); }
+  try { const w = workbook(), f = await subFolder("Berichte"); await TC.uploadText(f.id, w.name, w.bytes); status("Excel-Bericht abgelegt: " + TC.DATA_PATH + "/Berichte/" + w.name); } catch (err) { fail(err); }
   b.disabled = false;
 };
 $("idsSave").onclick = async e => {

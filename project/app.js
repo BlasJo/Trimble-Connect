@@ -11,7 +11,7 @@ const emailOf = id => PROC.emailOf(id);
 const DAY = 864e5, SOON_DAYS = 14;
 const fmtDate = d => d ? new Date(d).toLocaleDateString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
 const norm = h => String(h ?? "").split("\n")[0].trim().toLowerCase();
-const isIfc = f => /\.ifc$/i.test(f.name) && !f.path.startsWith(TC.DATA_FOLDER + "/");
+const isIfc = f => /\.ifc$/i.test(f.name) && !TC.inData(f.path);
 
 function fail(e) { const el = $("err"); el.hidden = false; el.textContent = (e && e.message) || String(e); console.error(e); }
 
@@ -121,7 +121,7 @@ function planCols() {
     { id: "datei", title: "Modell (Dateiname gemäss Modellplan)", fix: true, text: r => r.datei + " " + (r.art !== "Modell" ? r.art : ""), html: r => (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="' + (r.art === "Modell" ? "Im 3D-Viewer öffnen" : "Datei öffnen (neues Fenster)") + '">' + esc(r.datei) + '</a>' : esc(r.datei)) + (r.art !== "Modell" ? ' <span class="pill p-none">' + esc(r.art) + '</span>' : '') },
     { id: "fach", title: "Fachbereich", html: r => esc(r.fach) }, { id: "modell", title: "Fachmodell", html: r => esc(r.modell) }, { id: "bauteil", title: "Bauteil", html: r => esc(r.bauteil) }, { id: "z", title: "Z", html: r => esc(r.z) }, { id: "ing", title: "ING", html: r => esc(r.ing) }
   ].concat(dc.map(c => ({ id: "due:" + c, title: (c || "Termin") + (c === S.cfg.dueCol && multi ? " ●" : ""), tip: c === S.cfg.dueCol && multi ? "massgebend für «überfällig» und «bald fällig»" : "", nw: true, date: r => c === S.cfg.dueCol ? r.due : (r.dates || {})[c], html: r => c === S.cfg.dueCol ? fmtDate(r.due) : '<span class="mut">' + fmtDate((r.dates || {})[c]) + '</span>' })), [
-    { id: "lief", title: "Lieferung", nw: true, html: r => { const s = STATUS[r.status]; return '<span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.file ? ' <span class="pill p-n" title="' + (typeof r.file.revision === "number" ? "Version " + r.rev + " in Trimble Connect" : "Revision " + r.rev) + ', hochgeladen am ' + fmtDate(r.file.modifiedOn) + '">Rev. ' + r.rev + ' · ' + fmtDate(r.file.modifiedOn).slice(0, 6) + '</span>' : '') + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Fassung vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : ''); } },
+    { id: "lief", title: "Lieferung", nw: true, html: r => { const s = STATUS[r.status]; return '<span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.file ? ' <span class="pill p-n" title="' + (typeof r.file.revision === "number" ? "Version " + r.rev + " in Trimble Connect" : "Revision " + r.rev + " – von der Extension gezählt, NICHT die Versionsnummer von Trimble Connect") + ', hochgeladen am ' + fmtDate(r.file.modifiedOn) + '">Rev. ' + r.rev + (typeof r.file.revision === "number" ? "" : "*") + ' · ' + fmtDate(r.file.modifiedOn).slice(0, 6) + '</span>' : '') + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Fassung vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : ''); } },
     { id: "frei", title: "Freigabe", nw: true, html: r => r.mit ? (r.file ? procPill(r.proc, r) + ' ' : '') + '<span class="mut small" title="Gleicher Plan in anderem Format. Geprüft wird «' + esc(r.mit.datei) + '»; diese Datei übernimmt den Stand und wird mitkopiert.">Begleitdatei zu ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : procPill(r.proc, r) + (r.begleit && r.begleit.length ? ' <span class="mut small" title="' + esc("Begleitdateien: " + r.begleit.map(f => f.name).join(", ")) + '">+ ' + esc([...new Set(r.begleit.map(f => PLAN.ext(f.name).toUpperCase()))].join(", ")) + '</span>' : '') },
     { id: "rel", title: G, tip: "Welche Revision ist freigegeben und seit wann?", nw: true, html: r => r.mit ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : relCell(r) }
   ], ziele.map(z => ({ id: "ziel:" + z.key, title: "Bereitgestellt: " + (z.name || "Empfänger"), tip: "Bereitstellung für «" + (z.name || "") + "»: liegt die freigegebene Revision im Zielordner?", nw: true, html: r => zielCell(r, z) })));
@@ -160,6 +160,9 @@ function renderBody() {
   if (!rows.length) html += '<tr><td colspan="' + (cols.length + 1) + '" class="mut">Keine Einträge für diese Auswahl.</td></tr>';
   $("tPlan").tBodies[0].innerHTML = html;
   const r = $("cfReset"); if (r) r.hidden = !cfActive();
+  /* Hinweis, wenn Revisionsnummern nicht von Trimble Connect stammen */
+  const own = S.rows.filter(x => x.file && typeof x.file.revision !== "number").length, rn = $("revNote");
+  rn.hidden = !own; if (own) rn.textContent = "* Hinweis zu den Revisionen: Für " + own + " gelieferte Datei(en) liefert Trimble Connect keine Versionsnummer. «Rev. n*» ist dort von der Extension gezählt (Anzahl der Fassungen, die in die Prüfung gingen) und kann von der Versionsnummer im Explorer abweichen.";
   /* Knopf «Bereitstellen»: hervorgehoben, sobald freigegebene Dokumente noch nicht bei allen Empfängern liegen */
   const n = S.rows.filter(x => openZiele(x).length).length, b = $("bCopy");
   b.classList.toggle("pri", n > 0); b.textContent = "Bereitstellen…" + (n ? " (" + n + ")" : ""); b.title = n ? n + " freigegebene(s) Dokument(e) sind noch nicht für alle Empfänger bereitgestellt." : "Freigegebene Dokumente für die Empfänger bereitstellen (in deren Zielordner kopieren)";
@@ -287,7 +290,7 @@ function renderSettings() {
       const bad = list.filter(f => !f.name.toLowerCase().endsWith(ext)); if (bad.length) { toast("Nur " + ext + "-Dateien: «" + bad[0].name + "» passt nicht."); return; }
       const msg = $("sUpMsg"), sub = id === "sIds" ? "IDS" : "Farbansichten"; $(id + "Up").disabled = true;
       try {
-        const folder = await uploadFolder(["Prüfdateien", sub]), path = TC.DATA_FOLDER + "/Prüfdateien/" + sub + "/";
+        const folder = await uploadFolder(["Prüfdateien", sub]), path = TC.DATA_PATH + "/Prüfdateien/" + sub + "/";
         for (let i = 0; i < list.length; i++) {
           msg.textContent = "Lade hoch: " + list[i].name + " (" + (i + 1) + " von " + list.length + ")…";
           const r = await TC.uploadText(folder, list[i].name, list[i]);
@@ -313,7 +316,7 @@ const personNames = ids => (ids || []).map(nameOf).join(", ") || "–";
 /* Bereitstellung: je Empfänger (z. B. Unternehmer, Bauleitung) ein Zielordner; in der Übersicht je eine Unterspalte */
 function renderZiele() {
   const list = S.cfg.ziele = PROC.ziele(S.cfg), dis = S.can.einstellungen ? "" : " disabled";
-  const fo = (TC.folders || []).filter(f => !f.path.startsWith(TC.DATA_FOLDER + "/")).sort((a, b) => a.path.localeCompare(b.path, "de"));
+  const fo = (TC.folders || []).filter(f => !TC.inData(f.path)).sort((a, b) => a.path.localeCompare(b.path, "de"));
   const opts = (first, cur) => '<option value="">' + first + '</option>' + fo.map(f => '<option value="' + esc(f.id) + '"' + (f.id === cur ? " selected" : "") + '>' + esc(f.path) + '</option>').join("");
   $("zielBox").innerHTML = (list.map((z, i) => '<fieldset class="zcard" data-z="' + esc(z.key) + '"><legend>Bereitstellung ' + (i + 1) + '</legend>' +
     '<label class="f">Für wen (erscheint im Spaltentitel der Übersicht)<input class="txt" data-zf="name" value="' + esc(z.name || "") + '" placeholder="z. B. Unternehmer, Bauleitung"' + dis + '></label>' +
@@ -490,7 +493,7 @@ $("bAddStage").onclick = () => {
   let n = 1; while (S.cfg.stufen.some(st => st.key === "s" + n)) n++;
   S.cfg.stufen.push({ key: "s" + n, name: "Neue Stufe", rolle: "", personen: [], frist: 7 }); renderProcSettings();
 };
-/* Unterordner in «00_Freigabe» suchen oder anlegen; liefert die Ordner-ID */
+/* Unterordner in der Ablage der Extension suchen oder anlegen; liefert die Ordner-ID */
 async function uploadFolder(names) {
   let cur = (await TC.getDataFolder(true)).id;
   for (const name of names) {
@@ -509,7 +512,7 @@ async function openCheckFile(kind, file) {
     EDIT.open({ kind, name: file ? file.name : (kind === "ids" ? "Neue_Pruefvorgabe.ids" : "Neue_Farbansichten.bcsv"), text, canSave: S.can.einstellungen, user: nameOf(PROC.realId || myId()),
       save: async (name, out) => {
         const same = orig && orig.name.toLowerCase() === name.toLowerCase();
-        const folder = orig ? orig.parentId : await uploadFolder(["Prüfdateien", sub]), path = orig ? orig.path : TC.DATA_FOLDER + "/Prüfdateien/" + sub + "/";
+        const folder = orig ? orig.parentId : await uploadFolder(["Prüfdateien", sub]), path = orig ? orig.path : TC.DATA_PATH + "/Prüfdateien/" + sub + "/";
         const r = await TC.uploadText(folder, name, out);
         if (same) return "Gespeichert als neue Version von «" + name + "».";
         const it = (await TC.items(folder) || []).find(x => x.name === name), fid = (it && it.id) || (r && (r.fileId || r.id));
@@ -542,11 +545,11 @@ $("sPlanFile").onchange = async () => {
   const f = $("sPlanFile").files[0]; $("sPlanFile").value = ""; if (!f) return; const m = $("sPlanMsg");
   try {
     $("sPlanUp").disabled = true; m.textContent = "Lade «" + f.name + "» hoch…";
-    const up = await TC.uploadText(await uploadFolder([]), f.name, f), id = up && (up.fileId || (up.file && up.file.id));
-    S.files = await TC.listAllFiles(); const hit = S.files.find(x => x.id === id) || S.files.find(x => x.name === f.name && (x.path || "").startsWith(TC.DATA_FOLDER));
+    const up = await TC.uploadText(await uploadFolder(["Modellplan"]), f.name, f), id = up && (up.fileId || (up.file && up.file.id));
+    S.files = await TC.listAllFiles(); const hit = S.files.find(x => x.id === id) || S.files.find(x => x.name === f.name && (x.path || "").startsWith(TC.DATA_PATH + "/Modellplan"));
     if (!hit) throw new Error("Die Datei wurde hochgeladen, aber im Projekt nicht gefunden.");
     if (S.cfg.planFileId !== hit.id) { S.cfg.planFileId = hit.id; S.cfg.sheet = ""; S.cfg.sheets = []; S.cfg.dueCol = ""; }
-    await loadWorkbook(); renderSettings(); m.textContent = "«" + f.name + "» liegt jetzt in «" + TC.DATA_FOLDER + "» und ist als Modellplan gewählt – bitte noch «Speichern» klicken.";
+    await loadWorkbook(); renderSettings(); m.textContent = "«" + f.name + "» liegt jetzt in «" + TC.DATA_PATH + "/Modellplan» und ist als Modellplan gewählt – bitte noch «Speichern» klicken.";
   } catch (e) { m.textContent = "Hochladen fehlgeschlagen: " + ((e && e.message) || e); }
   $("sPlanUp").disabled = !S.can.einstellungen;
 };
@@ -601,7 +604,7 @@ function mapDlg(Z) {
   if (!ziel) { $("saveMsg").textContent = "Bitte zuerst einen Zielordner wählen."; return; }
   const src = new Map();
   for (const r of S.rows) if (r.file) { const e = src.get(r.file.parentId) || { id: r.file.parentId, path: r.file.path || "/", n: 0 }; e.n++; src.set(e.id, e); }
-  const list = [...src.values()].sort((a, b) => a.path.localeCompare(b.path, "de")), fo = (TC.folders || []).filter(f => !f.path.startsWith(TC.DATA_FOLDER + "/")).sort((a, b) => a.path.localeCompare(b.path, "de"));
+  const list = [...src.values()].sort((a, b) => a.path.localeCompare(b.path, "de")), fo = (TC.folders || []).filter(f => !TC.inData(f.path)).sort((a, b) => a.path.localeCompare(b.path, "de"));
   const auto = { zielMap: {}, zielOrdnerId: Z.zielOrdnerId, quellOrdnerId: Z.quellOrdnerId }, map = Z.zielMap || {};
   const d = document.createElement("dialog"); d.style.width = "min(980px,96vw)";
   d.innerHTML = '<h2 style="margin-top:0">Ablagen zuordnen</h2><p class="mut small">Für jeden Ordner, in dem Modelle aus dem Modellplan liegen, wird festgelegt, wohin freigegebene Modelle kopiert werden. Vorgabe ist dieselbe Ordnerstruktur unter dem Zielordner «' + esc(ziel.path) + '»; fehlende Ordner werden beim Kopieren angelegt.</p>' +

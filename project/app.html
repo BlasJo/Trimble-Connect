@@ -20,6 +20,7 @@
     <span id="count" hidden></span><button id="bPick" class="sm" hidden></button>
     <span class="fr"><span class="mut small" id="copyMsg"></span><button id="bCols" class="sm" title="Spalten der Tabelle ein- und ausblenden (wird für dich in diesem Browser gespeichert)">Spalten…</button><button id="bCopy" class="sm" hidden>Bereitstellen…</button></span>
   </div>
+  <div class="warn small" id="revNote" hidden></div>
   <div class="tblwrap"><table id="tPlan"></table></div>
 </div>
 <div id="mRep" hidden></div>
@@ -34,14 +35,14 @@
 <div class="sc" data-c="files">
   <h2>Modellplan und Termine</h2>
   <label class="f">Modellplan (Excel-Datei im Projekt)<select id="sFile"></select></label>
-  <p><button class="sm" id="sPlanUp">Modellplan hochladen…</button><input type="file" id="sPlanFile" accept=".xlsx,.xlsm" hidden> <span class="small mut" id="sPlanMsg">Legt die Excel-Datei von deinem Computer im Projekt unter «00_Freigabe» ab und wählt sie als Modellplan. Eine Datei mit gleichem Namen wird als neue Version abgelegt.</span></p>
+  <p><button class="sm" id="sPlanUp">Modellplan hochladen…</button><input type="file" id="sPlanFile" accept=".xlsx,.xlsm" hidden> <span class="small mut" id="sPlanMsg">Legt die Excel-Datei von deinem Computer im Projekt unter «00_BS-Extensions/Prüfung und Freigabe/Modellplan» ab und wählt sie als Modellplan. Eine Datei mit gleichem Namen wird als neue Version abgelegt.</span></p>
   <label class="f">Tabellenblatt<select id="sSheet"></select></label>
   <p><b>Weitere Blätter (z. B. Planliste):</b> <span id="sSheets"></span> <button class="sm" id="sSheetsBtn">wählen…</button><br><span class="mut small">Im Plan dürfen neben Modellen (IFC) auch 2D-Pläne und Listen stehen – mit vollem Dateinamen samt Endung, im gleichen oder in einem weiteren Blatt. Jedes Blatt braucht eine Spalte, deren Titel mit «Dateiname» beginnt.</span></p>
   <p><b>Massgebende Termine (Spalten im Modellplan):</b> <span id="sDue"></span> <button class="sm" id="sDueBtn">wählen…</button><br><span class="mut small">Mehrere Spalten sind möglich. In der Übersicht erscheint jede als eigene Spalte; über «Termin» wählst du dort, welche für «überfällig» und «bald fällig» gilt.</span></p>
 </div>
 <div class="sc" data-c="files">
   <h2>Prüfdateien (Vorgabe für das Panel «Prüfung» im 3D-Viewer)</h2>
-  <p class="mut small">Die Dateien müssen im Projekt abgelegt sein, z. B. im Ordner «00_Freigabe». Es können mehrere Dateien gewählt werden; im Viewer lassen sich jederzeit weitere hinzufügen oder entfernen. Mit «hochladen…» wählst du Dateien von deinem Computer; sie werden im Projekt unter «00_Freigabe/Prüfdateien/IDS» bzw. «…/Farbansichten» abgelegt und gleich als Vorgabe gespeichert. Eine Datei mit gleichem Namen wird als neue Version abgelegt. Mit «Öffnen / bearbeiten» siehst du alle Regeln einer Datei und kannst sie anpassen; gespeichert wird als neue Version der Datei (oder unter neuem Namen als Kopie).</p><p class="small" id="sUpMsg"></p>
+  <p class="mut small">Die Dateien müssen im Projekt abgelegt sein, an beliebiger Stelle. Es können mehrere Dateien gewählt werden; im Viewer lassen sich jederzeit weitere hinzufügen oder entfernen. Mit «hochladen…» wählst du Dateien von deinem Computer; sie werden im Projekt unter «00_BS-Extensions/Prüfung und Freigabe/Prüfdateien/IDS» bzw. «…/Farbansichten» abgelegt und gleich als Vorgabe gespeichert. Eine Datei mit gleichem Namen wird als neue Version abgelegt. Mit «Öffnen / bearbeiten» siehst du alle Regeln einer Datei und kannst sie anpassen; gespeichert wird als neue Version der Datei (oder unter neuem Namen als Kopie).</p><p class="small" id="sUpMsg"></p>
   <p><b>IDS-Dateien (.ids):</b> <span id="sIds" class="flist"></span> <button class="sm" id="sIdsBtn">wählen…</button> <button class="sm" id="sIdsUp">hochladen…</button> <button class="sm" id="sIdsNew">neu erstellen…</button><input type="file" id="sIdsFile" accept=".ids" multiple hidden></p>
   <p><b>Farbansicht-Dateien (.bcsv, Format BIMcollab SmartView):</b> <span id="sSv" class="flist"></span> <button class="sm" id="sSvBtn">wählen…</button> <button class="sm" id="sSvUp">hochladen…</button> <button class="sm" id="sSvNew">neu erstellen…</button><input type="file" id="sSvFile" accept=".bcsv" multiple hidden></p>
 </div>
@@ -88,12 +89,12 @@
 </div>
 <div class="sc" data-c="team">
   <h2>Berechtigungen</h2>
-  <p class="mut small">Rollen und Gruppen stammen aus der Benutzerverwaltung von Trimble Connect. Projekt-Administratoren dürfen immer alles. Wichtig: Der Menüpunkt selbst wird von Trimble Connect allen angezeigt; wer keine Berechtigung hat, sieht nur einen Hinweis. Wer die Daten gar nicht lesen darf, wird zusätzlich über die Ordnerrechte von «00_Freigabe» gesteuert.</p>
+  <p class="mut small">Rollen und Gruppen stammen aus der Benutzerverwaltung von Trimble Connect. Projekt-Administratoren dürfen immer alles. Wichtig: Der Menüpunkt selbst wird von Trimble Connect allen angezeigt; wer keine Berechtigung hat, sieht nur einen Hinweis. Wer die Daten gar nicht lesen darf, wird zusätzlich über die Ordnerrechte von «00_BS-Extensions» gesteuert.</p>
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tRights" style="min-width:0"></table></div>
 </div>
   <div class="foot"><button id="bPrev">‹ Zurück</button><button id="bSave" class="pri">Speichern und weiter ›</button><button id="bSaveOnly">Speichern</button><span class="mut small" id="setStep"></span><span class="mut small" id="saveMsg"></span></div>
-  <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_Freigabe/config.json». Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 53 · 04.12.2026 13:29</span></p>
+  <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_BS-Extensions/Prüfung und Freigabe/Einstellungen/config.json». Der Modellplan kann an beliebiger Stelle im Projekt liegen. Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 54 · 07.12.2026 08:48</span></p>
 </div></div>
 </section>
 </main>

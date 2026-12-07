@@ -3,7 +3,7 @@
 const PLAN = {
   DAY: 864e5, SOON_DAYS: 14,
   norm(h) { return String(h ?? "").split("\n")[0].trim().toLowerCase(); },
-  isIfc(f) { return /\.ifc$/i.test(f.name) && !f.path.startsWith(TC.DATA_FOLDER + "/"); },
+  isIfc(f) { return /\.ifc$/i.test(f.name) && !TC.inData(f.path); },
   /* Dokumentart aus der Dateiendung: Modelle (IFC), Pläne (2D), Listen, übrige Dokumente */
   ARTEN: ["Modell", "Plan", "Liste", "Dokument"],
   ext(name) { const m = /\.([a-z0-9]{1,6})$/i.exec(String(name || "")); return m ? m[1].toLowerCase() : ""; },
@@ -56,7 +56,7 @@ const PLAN = {
   match(plan, files, cfg) {
     /* Abgeglichen werden alle Dateitypen, die im Plan vorkommen (IFC immer) */
     const exts = new Set(["ifc"].concat(plan.items.map(it => this.ext(it.datei))));
-    const ifc = files.filter(f => exts.has(this.ext(f.name)) && !f.path.startsWith(TC.DATA_FOLDER + "/") && f.id !== cfg.planFileId), byName = new Map();
+    const ifc = files.filter(f => exts.has(this.ext(f.name)) && !TC.inData(f.path) && f.id !== cfg.planFileId), byName = new Map();
     for (const f of ifc) { const k = f.name.toLowerCase(); byName.has(k) ? byName.get(k).push(f) : byName.set(k, [f]); }
     const planned = new Set(), today = new Date().setHours(0, 0, 0, 0), due = cfg.dueCol;
     const rows = plan.items.map(it => {
@@ -78,7 +78,7 @@ const PLAN = {
       const lead = grp.find(r => this.ext(r.datei) === "pdf") || grp[0];
       for (const r of grp) if (r !== lead) r.mit = lead;
       const seen = new Set([lead.datei.toLowerCase()]);
-      lead.begleit = files.filter(f => this.base(f.name) === b && this.ext(f.name) !== "ifc" && !f.path.startsWith(TC.DATA_FOLDER + "/")).sort((x, y) => String(y.modifiedOn).localeCompare(String(x.modifiedOn)))
+      lead.begleit = files.filter(f => this.base(f.name) === b && this.ext(f.name) !== "ifc" && !TC.inData(f.path)).sort((x, y) => String(y.modifiedOn).localeCompare(String(x.modifiedOn)))
         .filter(f => { const k = f.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); begleitNames.add(k); return true; });
     }
     for (const row of rows) row.proc = PROC.state(cfg, row);

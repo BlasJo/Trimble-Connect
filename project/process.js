@@ -1,4 +1,4 @@
-/* Freigabeprozess: Ereignisprotokoll in «00_Freigabe/Protokoll» und daraus berechneter Stand je Modell.
+/* Freigabeprozess: Ereignisprotokoll in «00_BS-Extensions/Prüfung und Freigabe/Protokoll» und daraus berechneter Stand je Modell.
    Jede Aktion ist eine eigene Datei; der Dateiname trägt alle Angaben, die für die Übersicht nötig sind:
    <Zeit>.<Datei-ID>.<Versions-ID>.<Stufe>.<Art>.<Wert>.<Benutzer-ID>.json  (Art: vote | close | notify) */
 "use strict";
@@ -76,7 +76,10 @@ const PROC = {
   },
   async load() {
     const f = await this.getFolder(false);
-    this.events = f ? (await TC.items(f.id) || []).map(i => this.parseName(i)).filter(Boolean).sort((a, b) => a.ts - b.ts) : [];
+    let items = f ? await TC.items(f.id) || [] : [];
+    /* Protokoll aus der früheren Ablage «00_Freigabe/Protokoll» weiterhin mitlesen */
+    try { const o = await TC.oldFolder(), of = o && (await TC.items(o.id) || []).find(i => i.type === "FOLDER" && i.name === this.FOLDER); if (of) items = items.concat(await TC.items(of.id) || []); } catch (e) { console.warn("Altes Protokoll nicht lesbar", e); }
+    this.events = items.map(i => this.parseName(i)).filter(Boolean).sort((a, b) => a.ts - b.ts);
     return this.events;
   },
   async write(ev, content) {

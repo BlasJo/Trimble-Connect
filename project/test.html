@@ -2,7 +2,7 @@
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Freigabe – Verbindungstest</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main>
 <h1>Freigabe · Verbindungstest (Etappe 1)</h1>
-<p class="small"><b id="ver">Version 53 · 04.12.2026 13:29</b></p>
+<p class="small"><b id="ver">Version 54 · 07.12.2026 08:48</b></p>
 <p class="mut small">Diese Seite prüft, ob die Extension mit Trimble Connect arbeiten kann. Die Tests oben laufen automatisch und verändern nichts im Projekt.</p>
 <div id="auto"></div>
 <div id="lists"></div>
@@ -10,11 +10,11 @@
 <h2>Tests mit Wirkung im Projekt (nur per Klick)</h2>
 <div class="btns">
   <button id="bTodo" disabled>Test-ToDo für mich anlegen</button>
-  <button id="bWrite" disabled>Testdatei in Ordner «00_Freigabe» schreiben</button>
+  <button id="bWrite" disabled>Testdatei in Ordner «00_BS-Extensions» schreiben</button>
   <button id="bPop" disabled>In eigenem Fenster öffnen</button>
   <button id="bBcf" disabled>Test-BCF-Thema anlegen</button>
 </div>
-<p class="mut small">Das ToDo wird dir selbst zugewiesen. Bitte prüfe danach, ob du eine E-Mail von Trimble bekommst. Die Testdatei legt den Ordner «00_Freigabe» an, falls er fehlt.</p>
+<p class="mut small">Das ToDo wird dir selbst zugewiesen. Bitte prüfe danach, ob du eine E-Mail von Trimble bekommst. Die Testdatei legt den Ordner «00_BS-Extensions» an, falls er fehlt.</p>
 <div id="manual"></div>
 
 <h2>Bericht</h2>
@@ -78,16 +78,14 @@ $("bTodo").onclick = () => TC.test(manual, "todo", "Test-ToDo anlegen", async ()
 });
 
 $("bWrite").onclick = () => TC.test(manual, "write", "Testdatei schreiben und wieder lesen", async () => {
-  const items = await TC.rest("folders/" + rootId + "/items");
-  let f = items.find(i => i.type === "FOLDER" && i.name === "00_Freigabe");
-  if (!f) f = await TC.rest("folders", { method: "POST", body: { name: "00_Freigabe", parentId: rootId } });
+  const f = await TC.dataSub(["Diagnose"], true);
   const name = "test_" + new Date().toISOString().replace(/[:.]/g, "-") + ".json", content = JSON.stringify({ test: true, von: TC.user.email, zeit: new Date().toISOString() });
   const up = await TC.uploadText(f.id, name, content);
   const fileId = up.fileId || (up.file && up.file.id);
   if (!fileId) return "geschrieben, Status " + up.status + " (keine Datei-ID in der Antwort: " + JSON.stringify(up).slice(0, 200) + ")";
   const back = await (await fetch(await TC.downloadUrl(fileId))).text();
   if (back !== content) throw new Error("Inhalt weicht ab: " + back.slice(0, 100));
-  return "00_Freigabe/" + name + " geschrieben und identisch zurückgelesen";
+  return TC.DATA_PATH + "/Diagnose/" + name + " geschrieben und identisch zurückgelesen";
 });
 
 $("bPop").onclick = () => TC.test(manual, "pop", "Eigenes Fenster öffnen", async () => {
