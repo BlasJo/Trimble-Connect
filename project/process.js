@@ -230,7 +230,7 @@ const PROC = {
       const counted = {};
       for (const v of votes) if (doneTs === null || v.ts <= doneTs) counted[v.user] = v;
       const complete = doneTs !== null, result = Object.values(counted).some(v => v.value === "nok") ? "nok" : "ok";
-      res.stages.push({ key: st.key, name: st.name, frist: st.frist, persons, votes: counted, complete, result: complete ? result : null, doneTs, closedEarly: !!(close && close.ts === doneTs), closedBy: close && close.ts === doneTs ? close.user : null, notify: evs.find(e => e.stage === st.key && e.type === "notify" && e.ts > cut) });
+      res.stages.push({ key: st.key, name: st.name, frist: st.frist, persons, votes: counted, complete, result: complete ? result : null, doneTs, closedEarly: !!(close && close.ts === doneTs), closedBy: close && close.ts === doneTs ? close.user : null, notify: evs.find(e => e.stage === st.key && e.type === "notify" && e.ts > cut), notifies: evs.filter(e => e.stage === st.key && e.type === "notify" && e.ts > cut) });
       if (!complete) { res.status = persons.length ? "running" : "unassigned"; res.index = i; break; }
       if (result === "nok") { res.status = "rejected"; res.index = i; break; }
     }
@@ -254,10 +254,10 @@ const PROC = {
     const nameOf = id => this.nameOf(id);
     const st = this.state(cfg, row), fileId = row.key, versionId = row.fassung, errors = [], todos = {};
     let stage = null, targets = [], title = "", text = "", days = 7;
-    if (st.status === "running" && (st.index > 0 || this.firstWanted(cfg, row)) && !st.stages[st.index].notify) {
+    if (st.status === "running" && !st.stages[st.index].notify) {
       const s = st.stages[st.index]; stage = s.key; targets = s.persons.filter(u => !s.votes[u]); days = s.frist;
       title = s.name + ": " + row.datei;
-      text = "Das Modell «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»). Bitte in Trimble Connect unter «Prüfung & Freigabe» das Modell öffnen, prüfen und das Ergebnis melden.";
+      text = "Das Dokument «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»). Bitte in Trimble Connect unter «Prüfung & Freigabe» das Dokument öffnen, prüfen und das Ergebnis melden.";
     } else if (st.status === "rejected" && !st.rejectNotify) {
       const s = st.stages[st.index], lines = [];
       for (const v of Object.values(s.votes)) { const c = await this.content(v); lines.push("- " + nameOf(v.user) + ": " + this.VOTES[v.value] + (c.kommentar ? " – " + c.kommentar : "")); }
@@ -289,6 +289,29 @@ const PROC = {
     }
     return { closed, errors };
   },
+  /* Alle ToDos einer Stufe: aus sämtlichen Benachrichtigungen der laufenden Runde (auch nachträglich erstellte) */
+  async stageTodos(st) { const out = {}; for (const e of st.notifies || (st.notify ? [st.notify] : [])) { try { Object.assign(out, (await this.content(e)).todos || {}); } catch (x) { /* Eintrag nicht lesbar */ } } return out; },
+  /* Wo fehlt eine Aufgabe? Jede Person, die in einer laufenden Stufe noch prüfen muss, braucht ein ToDo –
+     auch wenn sie erst später zugewiesen wurde oder das Erstellen einmal fehlschlug. */
+  async missingTodos(cfg, rows) {
+    const list = [];
+    for (const row of rows) {
+      if (!row.file) continue; const p = this.state(cfg, row); if (p.status !== "running") continue;
+      const st = p.stages[p.index], open = st.persons.filter(u => !st.votes[u] && !this.isTest(u)); if (!open.length) continue;
+      const have = (st.notifies || []).length ? await this.stageTodos(st) : {}, users = open.filter(u => !have[u]);
+      if (users.length) list.push({ row, stage: st, users });
+    }
+    return list;
+  },
+  async createTodos(cfg, list) {
+    let sent = 0; const errors = [];
+    for (const { row, stage: s, users } of list) {
+      const todos = {}, title = s.name + ": " + row.datei, text = "Das Dokument «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»). Bitte in Trimble Connect unter «Prüfung & Freigabe» das Dokument öffnen, prüfen und das Ergebnis melden.";
+      for (const u of users) { try { const t = await this.todo(title, text, u, s.frist); todos[u] = t.id; sent++; } catch (e) { errors.push(this.nameOf(u) + " (" + row.datei + "): " + e.message); } }
+      if (Object.keys(todos).length) await this.write({ fileId: row.key, versionId: row.fassung, stage: s.key, type: "notify" }, { todos, datei: row.datei, nachtrag: true });
+    }
+    return { sent, errors };
+  },
   /* Erste Stufe: nur wenn in den Einstellungen eingeschaltet, und nur für Lieferungen nach dem Einschalten (sonst entstünden ToDos für alles, was schon im Projekt liegt) */
   firstWanted(cfg, row) { const ab = Date.parse(cfg.notifyFirst || ""); return isFinite(ab) && !!row.file && Date.parse(row.file.modifiedOn) >= ab; },
   async notifyFirstAll(cfg, rows) {
@@ -303,7 +326,7 @@ const PROC = {
   async remind(cfg, row, by, only) {
     const p = this.state(cfg, row), out = { sent: 0, ohne: [], errors: [] };
     if (p.status !== "running") return out;
-    const st = p.stages[p.index], c = st.notify ? await this.content(st.notify) : {}, an = [];
+    const st = p.stages[p.index], c = { todos: await this.stageTodos(st) }, an = [];
     const text = "Erinnerung: Das Modell «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + st.name + "»)." + (by ? " Erinnert von " + by + "." : "");
     for (const u of st.persons) {
       if (st.votes[u] || this.isTest(u) || (only && !only.has(u))) continue;
@@ -360,7 +383,7 @@ const PROC = {
   /* Eigenes ToDo nach der Prüfung abschliessen (wenn eines angelegt wurde) */
   async closeOwnTodo(stageState) {
     if (!stageState.notify) return;
-    try { const c = await this.content(stageState.notify), id = c.todos && c.todos[TC.user.id]; if (id) await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); } catch (e) { console.warn("ToDo nicht geschlossen", e); }
+    try { const id = (await this.stageTodos(stageState))[TC.user.id]; if (id) await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); } catch (e) { console.warn("ToDo nicht geschlossen", e); }
   },
 
   /* ---- Prüfstatus als Tag an der Datei (sichtbar im Explorer von Trimble Connect, Spalte «Tags») ---- */

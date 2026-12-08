@@ -352,11 +352,11 @@ function renderZiele() {
   const list = S.cfg.ziele = PROC.ziele(S.cfg), dis = S.can.einstellungen ? "" : " disabled";
   const fo = (TC.folders || []).filter(f => !TC.inData(f.path)).sort((a, b) => a.path.localeCompare(b.path, "de"));
   const opts = (first, cur) => '<option value="">' + first + '</option>' + fo.map(f => '<option value="' + esc(f.id) + '"' + (f.id === cur ? " selected" : "") + '>' + esc(f.path) + '</option>').join("");
-  $("zielBox").innerHTML = (list.map((z, i) => '<fieldset class="zcard" data-z="' + esc(z.key) + '"><legend>Bereitstellung ' + (i + 1) + '</legend>' +
+  $("zielBox").innerHTML = (list.map((z, i) => '<section class="scard zcard" data-k="z:' + esc(z.key) + '" data-z="' + esc(z.key) + '"><header><span class="num">' + (i + 1) + '</span><b>Bereitstellung' + (z.name ? ': ' + esc(z.name) : '') + '</b><span class="st ' + (z.name && z.zielOrdnerId ? 'ok">✓ ' + esc(((TC.folders || []).find(f => f.id === z.zielOrdnerId) || {}).path || "Zielordner gewählt") : 'miss">! ' + (z.name ? "Zielordner fehlt" : "Name fehlt")) + '</span></header><div class="sbody">' +
     '<label class="f">Für wen (erscheint im Spaltentitel der Übersicht)<input class="txt" data-zf="name" value="' + esc(z.name || "") + '" placeholder="z. B. Unternehmer, Bauleitung"' + dis + '></label>' +
     '<label class="f">Zielordner<select data-zf="zielOrdnerId"' + dis + '>' + opts("– kein Zielordner –", z.zielOrdnerId) + '</select></label>' +
     '<label class="f">Ausgangsordner (ab hier wird die Ordnerstruktur übernommen)<select data-zf="quellOrdnerId"' + dis + '>' + opts("– ganzes Projekt –", z.quellOrdnerId) + '</select></label>' +
-    '<div class="btns"><button class="sm" data-zmap' + dis + '>Ablagen zuordnen…</button><button class="sm" data-zdel' + dis + '>Bereitstellung entfernen</button></div></fieldset>').join("") || '<p class="mut">Noch keine Bereitstellung eingerichtet.</p>');
+    '<div class="btns"><button class="sm" data-zmap' + dis + '>Ablagen zuordnen…</button><button class="sm" data-zdel' + dis + '>Bereitstellung entfernen</button></div></div></section>').join("") || '<p class="mut">Noch keine Bereitstellung eingerichtet.</p>'); applyCards();
   $("bAddZiel").disabled = !S.can.einstellungen;
 }
 $("zielBox").addEventListener("change", e => { const k = e.target.dataset.zf, c = e.target.closest("[data-z]"); if (!k || !c) return; const z = S.cfg.ziele.find(x => x.key === c.dataset.z); if (z) z[k] = e.target.value; });
@@ -387,11 +387,15 @@ function pickItems(title, items, current) {
 function renderRights() {
   setTimeout(renderSetNav, 0);
   const dis = S.can.einstellungen ? "" : " disabled";
-  $("tRights").innerHTML = '<tr><th>Berechtigung</th><th>Wer</th><th>Auswahl</th></tr>' + Object.entries(PROC.RIGHTS).map(([key, def]) => {
+  const row = key => { const def = PROC.RIGHTS[key];
     const r = PROC.rightOf(S.cfg, key), names = r.gruppen.map(g => "Gruppe " + ((PROC.groups.find(x => x.id === g) || {}).name || "?")).concat(r.personen.map(nameOf));
-    return '<tr><td>' + esc(def[0]) + '</td><td><select data-right="' + key + '"' + dis + '>' + [["alle", "Alle Projektmitglieder"], ["admin", "Nur Projekt-Administratoren"], ["auswahl", key === "superadmin" ? "Nur Auswahl" : "Administratoren und Auswahl"]].map(o => '<option value="' + o[0] + '"' + (r.modus === o[0] ? " selected" : "") + '>' + o[1] + '</option>').join("") +
-      '</select></td><td>' + (r.modus === "auswahl" ? esc(names.join(", ") || "– niemand gewählt –") + ' <button class="sm" data-rpick="' + key + '"' + dis + '>ändern</button>' : '<span class="mut">–</span>') + '</td></tr>';
-  }).join("");
+    return '<tr><td>' + esc(def[0]) + '</td><td><select data-right="' + key + '"' + dis + '>' + [["alle", "Alle Projektmitglieder"], ["admin", "Nur Projekt-Administratoren"], ["auswahl", key === "superadmin" ? "Nur gewählte Gruppen / Personen" : "Administratoren + gewählte Gruppen / Personen"]].map(o => '<option value="' + o[0] + '"' + (r.modus === o[0] ? " selected" : "") + '>' + o[1] + '</option>').join("") +
+      '</select></td><td>' + (r.modus === "auswahl" ? '<span class="chips">' + (names.map(n => '<span class="chip">' + esc(n) + '</span>').join("") || '<span class="miss">noch niemand gewählt</span>') + '</span> <button class="sm" data-rpick="' + key + '"' + dis + '>Gruppen und Personen wählen …</button>' : '<span class="mut">–</span>') + '</td></tr>'; };
+  const G = [["Benutzen", ["nutzen"]], ["Prüfung verwalten", ["verwalten", "kopieren", "superadmin"]], ["Ansichten und Ablage-Hinweise", ["ansichten", "extra", "dup", "loeschen"]], ["Einstellungen", ["einstellungen"]]], known = new Set(G.flatMap(g => g[1]));
+  const rest = Object.keys(PROC.RIGHTS).filter(k => !known.has(k)); if (rest.length) G.push(["Weitere", rest]);
+  const short = { alle: "alle", admin: "nur Administratoren", auswahl: "Auswahl" };
+  $("tRights").innerHTML = G.map(([t, keys], i) => { const leer = keys.filter(k => { const r = PROC.rightOf(S.cfg, k); return r.modus === "auswahl" && !r.gruppen.length && !r.personen.length && k !== "superadmin"; }), m = [...new Set(keys.map(k => short[PROC.rightOf(S.cfg, k).modus]))];
+    return '<section class="scard" data-k="r' + i + '"><header><span class="num">' + (i + 1) + '</span><b>' + t + '</b><span class="st ' + (leer.length ? "miss" : "mut2") + '">' + (leer.length ? "! Auswahl ohne Personen" : esc(m.join(" · "))) + '</span></header><div class="sbody"><table class="rt"><tr><th>Berechtigung</th><th>Wer</th><th>Gewählte Gruppen und Personen</th></tr>' + keys.map(row).join("") + '</table>' + (keys[0] === "nutzen" ? '<p class="small mut" style="margin:8px 0 0">Einzelnen Nutzergruppen den Zugriff sperren: «Administratoren + gewählte Gruppen / Personen» wählen und nur jene Gruppen ankreuzen, die Zugriff haben sollen. Alle anderen sehen die Extension nicht.</p>' : '') + '</div></section>'; }).join(""); applyCards();
 }
 function setRight(key, patch) { S.cfg.rechte = S.cfg.rechte || {}; S.cfg.rechte[key] = Object.assign(PROC.rightOf(S.cfg, key), patch); renderRights(); }
 $("tRights").addEventListener("change", e => { const k = e.target.dataset.right; if (k) setRight(k, { modus: e.target.value }); });
@@ -410,12 +414,17 @@ const baseTxt = o => { const r = o && o.rolle ? "gemäss Spalte «" + (o.rolle.s
 function renderArtBox() {
   const box = $("artBox"), dis = S.can.einstellungen ? "" : " disabled";
   if (!S.plan || !S.cfg.zuwArt) { box.innerHTML = '<p class="mut">Zuerst einen Modellplan wählen.</p>'; return; }
-  const a = S.artTab = PLAN.ARTEN.includes(S.artTab) ? S.artTab : "Modell", cols = S.plan.cols || [], sts = S.cfg.stufen, on = st => PROC.artenOf(st).includes(a);
+  box.innerHTML = PLAN.ARTEN.map((a, n) => artCard(a, n + 2, dis)).join(""); applyCards();
+}
+function artCard(a, num, dis) {
+  const cols = S.plan.cols || [], sts = S.cfg.stufen, on = st => PROC.artenOf(st).includes(a);
   const l = S.cfg.zuwArt[a] = S.cfg.zuwArt[a] || { cols: [], map: {} };
   if (!l.cols.length && !Object.keys(l.map).length) { const c = cols.find(t => t.toLowerCase() === "objekt"); if (c) l.cols = [c]; }
-  let h = '<div class="arttabs" role="tablist">' + PLAN.ARTEN.map(x => '<button role="tab" data-arttab="' + x + '"' + (x === a ? ' class="on" aria-selected="true"' : '') + '>' + x + ' <small>' + ART_HINT[x] + '</small></button>').join("") + '</div><div class="artpane">';
+  const act = sts.filter(on), leer = act.filter(st => { const o = st.artP[a] || {}; return !o.rolle && !(o.personen || []).length && !Object.values(l.map).some(m => (m[st.key] || []).length); });
+  const stat = !act.length ? ['mut2', 'keine Stufe gilt'] : leer.length ? ['miss', '! Stufe «' + leer[0].name + '» ohne Prüfende' + (leer.length > 1 ? ' (+' + (leer.length - 1) + ')' : '')] : ['ok', '✓ ' + act.length + ' von ' + sts.length + ' Stufen · alle besetzt'];
+  let h = '<section class="scard" data-k="art:' + a + '" data-artcard="' + a + '"><header><span class="num">' + num + '</span><b>Wer prüft: ' + a + ' <span class="art">' + ART_HINT[a] + '</span></b><span class="st ' + stat[0] + '">' + esc(stat[1]) + '</span></header><div class="sbody">';
   h += '<div class="flowl"><b>Stufen für ' + a + ':</b>' + sts.map((st, i) => '<label class="chip' + (on(st) ? "" : " offc") + '"><input type="checkbox" data-art="' + a + '" data-i="' + i + '"' + (on(st) ? " checked" : "") + dis + '> ' + (i + 1) + ' ' + esc(st.name) + '</label><span class="arr">→</span>').join("") + '<span class="chip end">freigegeben</span>' +
-    '<span class="cp">Alles übernehmen von <select id="artFrom"' + dis + '>' + PLAN.ARTEN.filter(x => x !== a).map(x => '<option>' + x + '</option>').join("") + '</select> <button class="sm" id="artCopy"' + dis + '>übernehmen</button></span></div>';
+    '<span class="cp">Alles übernehmen von <select data-artfrom' + dis + '>' + PLAN.ARTEN.filter(x => x !== a).map(x => '<option>' + x + '</option>').join("") + '</select> <button class="sm" data-artcopy' + dis + '>übernehmen</button></span></div>';
   const val = (it, c) => (it.raw || {})[c] || "", rows = [], walk = (items, d, id) => { if (d >= l.cols.length) return; for (const v of [...new Set(items.map(i => val(i, l.cols[d])).filter(Boolean))]) { const nid = id ? id + "|" + v : v; rows.push([d, v, nid]); walk(items.filter(i => val(i, l.cols[d]) === v), d + 1, nid); } };
   walk(S.plan.items, 0, "");
   const own = (id, k) => ((l.map[id] || {})[k] || []), inh = (id, st) => { const parts = id.split("|"); for (let n = parts.length - 1; n > 0; n--) { const p = own(parts.slice(0, n).join("|"), st.key); if (p.length) return personNames(p); } return baseTxt(st.artP[a]); };
@@ -426,11 +435,11 @@ function renderArtBox() {
       return '<td>' + (p.length ? '<span class="own">' + esc(personNames(p)) + '</span>' : '<span class="inh">' + esc(inh(id, st)) + '</span>') + ' <button class="lk" data-zo="' + esc(id) + '" data-s="' + esc(st.key) + '"' + dis + '>ändern</button></td>'; }).join("") + '</tr>').join("") ||
       '<tr><td colspan="' + (sts.length + 1) + '" class="mut">' + (l.cols.length ? "Der Modellplan enthält in dieser Spalte keine Werte." : "Unten eine Spalte für die Gruppierung wählen, um je Objekt eigene Prüfende festzulegen.") + '</td></tr>') + '</table></div>';
   const sel = (cur, d) => '<select data-al="' + d + '" aria-label="Gruppierung, Ebene ' + (d + 1) + '"' + dis + '><option value="">' + (d ? "– Ebene entfernen –" : "– keine –") + '</option>' + cols.map(t => '<option value="' + esc(t) + '"' + (t === cur ? " selected" : "") + '>' + esc(t) + '</option>').join("") + '</select>';
-  h += '<div class="artleg"><span><span class="inh">grau</span> = übernommen aus der Zeile «Alle Objekte» (oder der Ebene darüber)</span><span><span class="own">fett mit Punkt</span> = eigens festgelegt, ersetzt die Grundeinstellung</span><span>Gruppierung: ' + (l.cols.length ? l.cols.map(sel).join(" › ") : sel("", 0)) + ' <button class="sm" id="artLvl"' + (dis || !l.cols.length || l.cols.length >= cols.length ? " disabled" : "") + '>+ Ebene</button></span></div></div>';
-  box.innerHTML = h;
+  h += '<div class="artleg"><span><span class="inh">grau</span> = übernommen aus der Zeile «Alle Objekte» (oder der Ebene darüber)</span><span><span class="own">fett mit Punkt</span> = eigens festgelegt, ersetzt die Grundeinstellung</span><span>Gruppierung: ' + (l.cols.length ? l.cols.map(sel).join(" › ") : sel("", 0)) + ' <button class="sm" data-artlvl' + (dis || !l.cols.length || l.cols.length >= cols.length ? " disabled" : "") + '>+ Ebene</button></span></div></div></section>';
+  return h;
 }
 $("artBox").addEventListener("change", async e => {
-  const t = e.target, a = S.artTab, l = S.cfg.zuwArt[a];
+  const t = e.target, ac = t.closest("[data-artcard]"); if (!ac) return; const a = ac.dataset.artcard, l = S.cfg.zuwArt[a];
   if (t.dataset.ar !== undefined) { S.cfg.stufen[+t.dataset.ar].artP[a].rolle = t.value; renderProcSettings(); }
   if (t.dataset.al !== undefined) {
     const d = +t.dataset.al;
@@ -440,13 +449,12 @@ $("artBox").addEventListener("change", async e => {
   }
 });
 $("artBox").addEventListener("click", async e => {
-  const t = e.target.closest("button"); if (!t) return; const a = S.artTab, l = S.cfg.zuwArt[a];
-  if (t.dataset.arttab) { S.artTab = t.dataset.arttab; renderArtBox(); const b = $("artBox").querySelector('[data-arttab="' + S.artTab + '"]'); if (b) b.focus(); }
+  const t = e.target.closest("button"), ac = t && t.closest("[data-artcard]"); if (!ac || t.closest("header")) return; const a = ac.dataset.artcard, l = S.cfg.zuwArt[a];
   if (t.dataset.ap !== undefined) { const st = S.cfg.stufen[+t.dataset.ap], sel = await pickPersons("Feste Personen: " + st.name + " (" + a + ")", st.artP[a].personen); if (sel) { st.artP[a].personen = sel; renderProcSettings(); } }
   if (t.dataset.zo !== undefined) { const id = t.dataset.zo, k = t.dataset.s, st = S.cfg.stufen.find(x => x.key === k), sel = await pickPersons("Prüfende «" + st.name + "» · " + id.split("|").join(" · ") + " (" + a + ") – nichts gewählt = Grundeinstellung", (l.map[id] || {})[k] || []);
     if (sel) { l.map[id] = l.map[id] || {}; if (sel.length) l.map[id][k] = sel; else delete l.map[id][k]; if (!Object.keys(l.map[id]).length) delete l.map[id]; renderArtBox(); } }
-  if (t.id === "artLvl") { const free = (S.plan.cols || []).find(c => !l.cols.includes(c)); if (free) { l.cols.push(free); renderArtBox(); } }
-  if (t.id === "artCopy") { const src = $("artFrom").value;
+  if (t.dataset.artlvl !== undefined) { const free = (S.plan.cols || []).find(c => !l.cols.includes(c)); if (free) { l.cols.push(free); renderArtBox(); } }
+  if (t.dataset.artcopy !== undefined) { const src = ac.querySelector("select[data-artfrom]").value;
     if (!await confirmDlg("Alles von «" + src + "» übernehmen?", "Stufen, Grundeinstellung und die Prüfenden je Objekt von «" + esc(a) + "» werden durch die Einstellungen von «" + esc(src) + "» ersetzt.", "Übernehmen")) return;
     for (const st of S.cfg.stufen) { const set = new Set(PROC.artenOf(st)); PROC.artenOf(st).includes(src) ? set.add(a) : set.delete(a); st.arten = set.size === PLAN.ARTEN.length ? [] : PLAN.ARTEN.filter(x => set.has(x)); if (st.artP[src] && set.has(a)) st.artP[a] = JSON.parse(JSON.stringify(st.artP[src])); else delete st.artP[a]; if (!set.size) st.arten = [src]; }
     S.cfg.zuwArt[a] = JSON.parse(JSON.stringify(S.cfg.zuwArt[src] || { cols: [], map: {} })); renderProcSettings(); toast("Einstellungen von «" + src + "» für «" + a + "» übernommen."); }
@@ -686,13 +694,56 @@ const SETCH = [
 ];
 /* Der Testmodus steht nur Super Admins zur Verfügung */
 const setChapters = () => SETCH.filter(c => c[0] !== "test" || (S.can && S.can.superadmin));
+/* ---- Karten der Einstellungen: auf- und zuklappbar; beim ersten Zeigen sind nur Karten mit offenen Punkten offen ---- */
+S.cardOpen = {};
+function setCards() { return [...document.querySelectorAll("#setBody .scard[data-k]")].filter(c => window.SET_ALL || (c.closest(".sc") || c).dataset.c === S.setCh); }
+function applyCards() {
+  if ($("tab-set").hidden) return;
+  for (const c of setCards()) { const hd = c.querySelector(":scope > header"), k = c.dataset.k;
+    if (!(k in S.cardOpen)) S.cardOpen[k] = !!hd.querySelector(".st.miss");
+    c.classList.toggle("closed", !S.cardOpen[k]); hd.setAttribute("role", "button"); hd.tabIndex = 0; hd.setAttribute("aria-expanded", S.cardOpen[k]); }
+}
+function cardStatus() {
+  const set = (id, cls, t) => { const e = $(id); if (e) { e.className = "st " + cls; e.textContent = t; } }, n = S.cfg.stufen ? S.cfg.stufen.length : 0;
+  set("stStufen", n ? "ok" : "miss", n ? "✓ " + n + (n === 1 ? " Stufe" : " Stufen") : "! keine Stufe");
+  const ks = allKuerzel(), off = ks.filter(k => !(S.cfg.kuerzel || {})[k]).length;
+  set("stKuerzel", !ks.length ? "mut2" : off ? "miss" : "ok", !ks.length ? (kuerzelCols().length ? "keine Kürzel gefunden" : "nicht nötig") : off ? "! " + off + " von " + ks.length + " noch offen" : "✓ alle " + ks.length + " zugeordnet");
+  const kn = Object.keys(S.cfg.kuerzelName || {}).length; set("stKList", kn ? "ok" : "mut2", kn ? "✓ " + kn + " Namen eingelesen" : "nicht eingelesen");
+  set("stLogo", "mut2", S.cfg.logo ? "eigenes Logo" : "Standard-Logo");
+  set("stStatus", "mut2", "Aufgaben automatisch · " + ($("sTags").checked ? "Tags an" : "Tags aus"));
+  const tp = ((S.cfg.test || {}).personen || []).length, on = $("tsOn").checked; set("stTest", on && !tp ? "miss" : "mut2", on ? (tp ? "ein · " + tp + " Testperson(en)" : "! ein, aber ohne Testperson") : "aus");
+  set("stZuw", "mut2", (S.cfg.zuw || []).length + " Liste(n)");
+}
+$("setBody").addEventListener("click", e => { const hd = e.target.closest(".scard > header"); if (!hd || e.target.closest("button,select,input,a")) return; const k = hd.parentElement.dataset.k; if (!k) return; S.cardOpen[k] = !S.cardOpen[k]; applyCards(); });
+$("setBody").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches(".scard > header")) { e.preventDefault(); e.target.click(); } });
+$("cOpenAll").onclick = () => { for (const c of setCards()) S.cardOpen[c.dataset.k] = true; applyCards(); };
+$("cCloseAll").onclick = () => { for (const c of setCards()) S.cardOpen[c.dataset.k] = false; applyCards(); };
+/* Fehlende Aufgaben (ToDos) nachführen: wenige sofort, viele erst nach Rückfrage (die Personen werden von Trimble Connect benachrichtigt) */
+async function fillTodos(manual) {
+  if (fillTodos.busy) return; fillTodos.busy = true;
+  try {
+    const list = await PROC.missingTodos(S.cfg, S.rows), n = list.reduce((a, x) => a + x.users.length, 0);
+    if (!n) { if (manual) toast("Es fehlt keine Aufgabe – alle Prüfenden der laufenden Stufen haben ein ToDo."); return; }
+    if (n > 10 || manual) {
+      if (!manual && (!S.can.verwalten || S.todoAsked)) return; S.todoAsked = true;
+      const pers = new Set(list.flatMap(x => x.users)).size;
+      if (!await confirmDlg("Fehlende Aufgaben erstellen?", "Für <b>" + list.length + " Dokument(e)</b> in laufender Prüfung fehlen <b>" + n + " Aufgaben (ToDos)</b> in Trimble Connect, verteilt auf " + pers + " Person(en).<br><br>Trimble Connect benachrichtigt die Personen über jede neue Aufgabe. Später möglich unter «Einstellungen › Allgemein».", "Jetzt erstellen")) return;
+    }
+    const r = await PROC.createTodos(S.cfg, list);
+    if (r.sent) { toast(r.sent + " Aufgabe(n) in Trimble Connect erstellt." + (r.errors.length ? " " + r.errors.length + " fehlgeschlagen." : "")); renderPlan(); }
+    else if (r.errors.length) toast("Aufgaben konnten nicht erstellt werden: " + r.errors[0]);
+    if (r.errors.length) console.warn("ToDos", r.errors);
+  } finally { fillTodos.busy = false; }
+}
+$("bTodos").onclick = () => fillTodos(true).catch(e => toast("Fehler: " + e.message));
 function renderSetNav() {
+  try { cardStatus(); } catch (e) { console.warn(e); }
   if (!setChapters().some(c => c[0] === S.setCh)) S.setCh = "files";
   const i = setChapters().findIndex(c => c[0] === S.setCh);
   $("setNav").innerHTML = setChapters().map((c, n) => { let st = [false, ""]; try { st = c[2](); } catch (e) { /* Kapitel noch nicht bereit */ }
     return '<button class="card' + (n === i ? " on" : "") + '" data-ch="' + c[0] + '" aria-current="' + (n === i) + '"><span class="num' + (n === i ? " cur" : st[0] ? " ok" : "") + '">' + (st[0] && n !== i ? "✓" : n + 1) + '</span><span><b>' + esc(c[1]) + '</b><br><span class="mut small">' + esc(st[1]) + '</span></span><span class="mut">›</span></button>'; }).join("");
   for (const d of document.querySelectorAll("#setBody .sc")) d.hidden = !window.SET_ALL && d.dataset.c !== S.setCh; // SET_ALL: nur für automatische Tests
-  $("bSave").disabled = !S.can.einstellungen; updDirty();
+  $("bSave").disabled = !S.can.einstellungen; updDirty(); applyCards();
 }
 $("kFilt").onclick = e => { const b = e.target.closest("button[data-kall]"); if (!b || b.disabled) return; S.kAll = b.dataset.kall === "1"; renderProcSettings(); };
 $("setNav").addEventListener("click", e => { const b = e.target.closest("button[data-ch]"); if (b) { S.setCh = b.dataset.ch; renderSetNav(); } });
@@ -865,7 +916,7 @@ function show() {
   $("bCopy").hidden = !(S.can.kopieren && PROC.ziele(S.cfg).some(z => z.zielOrdnerId));
   if (S.cfg.tags && S.can.verwalten && !TC.isPopout) PROC.syncTags(S.cfg, S.rows).then(t => { if (t) fail(new Error(t.trim())); });
   { const open = S.rows.filter(openPersons), late = open.filter(r => PROC.isLate(r)).length; $("bRemind").hidden = !(S.can.verwalten && open.length); $("bRemind").textContent = "Prüfende erinnern" + (late ? " (" + late + " verspätet)" : "") + " …"; $("bRemind").classList.toggle("warnb", late > 0); }
-  if (!TC.isPopout && S.cfg.notifyFirst) PROC.notifyFirstAll(S.cfg, S.rows).then(r => { if (r.sent) { toast(r.sent + " ToDo(s) für die erste Prüfstufe erstellt (neu gelieferte Modelle)."); renderPlan(); } if (r.errors.length) console.warn("ToDos erste Stufe", r.errors); }).catch(e => console.warn(e));
+  if (!TC.isPopout) fillTodos(false).catch(e => console.warn(e));
   if (!TC.isPopout) PROC.closeOldTodos(S.rows, S.can.verwalten).then(r => { if (r.errors.length) console.warn("ToDos nicht geschlossen", r.errors); }).catch(e => console.warn(e));
   $("sub").textContent = "Modellplan abgeglichen: " + fmtTime(Date.now());
 }

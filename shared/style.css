@@ -304,3 +304,16 @@ details.menu>div button{display:block;width:100%;text-align:left;border:0;border
 .srow table.fl{width:100%;border-collapse:collapse;margin:0 0 8px}.srow table.fl td{padding:6px 8px 6px 0;border-bottom:1px solid #ececef;font-size:13px;overflow-wrap:anywhere}.srow table.fl td:last-child{text-align:right;white-space:nowrap;padding-right:0}
 .srow .empty{border:1px dashed #c4c4c8;border-radius:8px;padding:9px 12px;color:var(--mut,#6b6b70);font-size:13px;margin-bottom:8px}
 @media(max-width:760px){.srow{grid-template-columns:1fr}}
+
+/* V76 · Einstellungen: alle Kapitel als auf- und zuklappbare Karten */
+.cardtools{display:flex;gap:8px;justify-content:flex-end;margin:0 0 10px}
+.scard>header{cursor:pointer;user-select:none}.scard>header::before{content:"▾";font-size:12px;color:#555;width:12px;flex:none}.scard.closed>header::before{content:"▸"}
+.scard>header:focus-visible{outline:2px solid var(--red);outline-offset:2px}.scard>header:hover{background:#ececf0}
+.scard.closed>header{border-bottom:0;border-radius:10px}.scard.closed>:not(header){display:none}
+.scard .sbody{padding:12px 16px}.scard .sbody>:first-child{margin-top:0}.scard .sbody>:last-child{margin-bottom:0}
+.scard .st.mut2{color:var(--mut,#6b6b70);font-weight:400}.scard>header .art{font-weight:400;color:var(--mut,#6b6b70);font-size:12.5px;margin-left:2px}
+.scard>header b{min-width:0}.scard>header .st{text-align:right}
+#artBox>.scard,#tRights>.scard,#zielBox>.scard{display:block}
+table.rt{width:100%;border-collapse:collapse}table.rt th{text-align:left;font-size:12.5px;padding:6px 8px;border-bottom:1px solid var(--line)}table.rt td{padding:8px;border-bottom:1px solid #ececef;vertical-align:top}table.rt tr:last-child td{border-bottom:0}table.rt td:first-child{width:46%}
+.zcard{padding:0}.zcard.scard{border-radius:10px;margin:0 0 14px}
+table.rt{table-layout:fixed}table.rt th:nth-child(1){width:34%}table.rt th:nth-child(2){width:31%}table.rt select{max-width:100%;width:100%}table.rt .chips{display:inline-flex;flex-wrap:wrap;gap:6px;margin:0 6px 6px 0;vertical-align:middle}
