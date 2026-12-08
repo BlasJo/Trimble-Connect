@@ -18,7 +18,7 @@ const BCFUI = {
       '<label class="f">Typ<select id="bcTy">' + opts(ext.topic_type, type, "– Standard –") + '</select></label>' +
       '<label class="f">Priorität<select id="bcP">' + opts(ext.priority, prio, "– keine –") + '</select></label>' +
       '<label class="f">Status<select id="bcS">' + opts(ext.topic_status, stat, "– Standard –") + '</select></label></div>' +
-      (d.view ? '<div class="chk small"><input type="checkbox" id="bcV" checked><label for="bcV">Aktuelle Ansicht mit Bild anhängen</label></div>' +
+      (d.view && d.view.bild ? '<div class="chk small"><input type="checkbox" id="bcV" checked><label for="bcV">Bildausschnitt anhängen</label></div>' : d.view ? '<div class="chk small"><input type="checkbox" id="bcV" checked><label for="bcV">Aktuelle Ansicht mit Bild anhängen</label></div>' +
         '<div class="chk small"><input type="checkbox" id="bcC" checked><label for="bcC">' + (d.view.count ? d.view.count + " Bauteile anhängen" : "Im Viewer ausgewählte Bauteile anhängen") + '</label></div>' : '') +
       '<div class="btns"><button type="button" class="pri" id="bcOk">BCF erstellen</button><button type="button" id="bcNo">Abbrechen</button><span class="mut small" id="bcMsg"></span></div></form>';
     document.body.appendChild(dlg);
@@ -42,9 +42,10 @@ const BCFUI = {
           const t = await BCF.createTopic({ title, description: q("bcD").value, assignedTo: q("bcA").value, dueDate: q("bcDue").value ? new Date(q("bcDue").value + "T12:00:00").toISOString() : null,
             topicType: q("bcTy").value, topicStatus: q("bcS").value, priority: q("bcP").value });
           let hinweis = t._hinweis || "";
-          if (d.view && (q("bcV").checked || q("bcC").checked)) {
+          const bcC = q("bcC") || { checked: false };
+          if (d.view && (q("bcV").checked || bcC.checked)) {
             q("bcMsg").textContent = "Hänge Ansicht an…";
-            try { await d.view.attach(t.guid, { ansicht: q("bcV").checked, bauteile: q("bcC").checked }); hinweis += (hinweis ? "; " : "") + "mit Ansicht"; }
+            try { await d.view.attach(t.guid, { ansicht: q("bcV").checked, bauteile: bcC.checked }); hinweis += (hinweis ? "; " : "") + "mit Ansicht"; }
             catch (e) { hinweis += (hinweis ? "; " : "") + "ohne Ansicht: " + String(e.message).slice(0, 80); }
           }
           done({ guid: t.guid, title: t.title || title, hinweis });

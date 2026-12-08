@@ -236,6 +236,7 @@ async function logHtml(row) {
     if (e.type === "ids") { const m = /^p(\d+)f(\d+)n(\d+)$/.exec(e.value || ""); return ["IDS-Prüfung gespeichert", m ? m[1] + " bestanden · " + m[2] + " nicht bestanden" : "", [c.ids || "", c.ergebnisDatei ? "Alle Befunde: " + c.ergebnisDatei : "", c.bericht ? "Excel: " + c.bericht : ""].filter(Boolean).join(" · "), c.bcf]; }
     if (e.type === "sv") { const m = /^o(\d+)b(\d+)n(\d+)$/.exec(e.value || ""); return ["Farbprüfung ausgewertet", m ? m[1] + " vollständig · " + m[2] + " mit fehlenden Werten · " + m[3] + " ohne Bauteile" : "", c.dateien || "", null]; }
     if (e.type === "remind") return [st + ": Prüfende erinnert", "", ((c.an || []).map(nameOf).join(", ")) + " (Kommentar im ToDo)", null];
+    if (e.type === "cmp") return ["Versionsvergleich angesehen", c.seitenMitUnterschied ? c.seitenMitUnterschied + " von " + c.seiten + " Seiten mit Unterschieden" : "keine Unterschiede", c.verglichenMit ? "verglichen mit " + c.verglichenMit : "", null];
     if (e.type === "todos") return ["Offene ToDos geschlossen (neue Version geliefert)", "", (e.value || "").replace(/^n/, "") + " ToDo(s)", null];
     if (e.type === "copy") return ["Bereitgestellt" + (c.fuer ? " für «" + c.fuer + "»" : "") + " (in den Zielordner kopiert)", "", c.zielPfad || "", null];
     return [e.type, e.value || "", "", null];
@@ -773,11 +774,23 @@ let deb = null; $("fQ").oninput = () => { clearTimeout(deb); deb = setTimeout(re
 /* ---- Modelldetail: Prozess, Prüfungen ---- */
 let detailRow = null;
 const votePill = v => '<span class="pill ' + (v ? (v.value === "nok" ? "p-bad" : "p-ok") : "p-wait") + '">' + (v ? PROC.VOTES[v.value] : "offen") + '</span>';
+const isPdf = row => !!row.file && PLAN.ext(row.file.name) === "pdf";
+async function openCmp(row) {
+  const p = row.proc || PROC.state(S.cfg, row), first = p.stages[0];
+  await PDFCMP.open({ file: row.file, title: row.dateiText || row.datei, fmtTime, people: PROC.people(), assignedTo: first && first.persons[0] ? PROC.emailOf(first.persons[0]) : "",
+    onCompared: async info => { // einmal je Person, Fassung und Vergleichsversion festhalten
+      const mine = PROC.cmpsOf(row.keys, row.fassungen).filter(c => c.user === myId());
+      for (const c of mine) { const x = await PROC.content(c.event); if (x.versionId === info.versionId) return; }
+      const v = (await PDFCMP.versions(row.file)).older.find(x => x.versionId === info.versionId);
+      await PROC.saveCmp(row, Object.assign({ text: v ? PDFCMP.label(v, fmtTime) : "" }, info));
+      if (detailRow === row && $("dlg").open) renderDetail();
+    } });
+}
 async function renderDetail(msg) {
   const row = detailRow, p = row.proc = PROC.state(S.cfg, row), cur = p.stages[Math.min(p.index, p.stages.length - 1)], me = myId();
   await Promise.all(p.stages.flatMap(st => Object.values(st.votes).map(v => PROC.content(v))));
   let h = '<div class="top"><h2 style="margin:0">' + esc(row.datei) + '</h2><button class="sm" id="dClose">Schliessen</button></div>' +
-    '<p class="mut small">' + esc(row.objekt + " · " + row.modell + " · " + row.bauteil) + ' · Ordner ' + esc(row.file.path || "/") + ' · aktuelle Version vom ' + fmtDate(row.file.modifiedOn) + ' · <a href="#" id="d3d">' + (row.art === "Modell" ? "im 3D-Viewer öffnen" : "Datei öffnen") + '</a>' + (row.begleit && row.begleit.length ? ' · Begleitdateien: ' + esc(row.begleit.map(f => f.name).join(", ")) : '') + '</p>';
+    '<p class="mut small">' + esc(row.objekt + " · " + row.modell + " · " + row.bauteil) + ' · Ordner ' + esc(row.file.path || "/") + ' · aktuelle Version vom ' + fmtDate(row.file.modifiedOn) + ' · <a href="#" id="d3d">' + (row.art === "Modell" ? "im 3D-Viewer öffnen" : "Datei öffnen") + '</a>' + (isPdf(row) ? ' · <a href="#" id="dCmp" title="PDF hier ansehen und mit einer älteren Version vergleichen (neu grün, entfernt rot, unverändert grau)">Ansehen / Versionsvergleich</a>' : '') + (row.begleit && row.begleit.length ? ' · Begleitdateien: ' + esc(row.begleit.map(f => f.name).join(", ")) : '') + '</p>';
   if (msg) h += '<div class="hint">' + esc(msg) + '</div>';
   const checks = PROC.checksByUser(row.keys, row.fassungen);
   h += PROC.stepsHtml(p, fmtDate, checks);
@@ -797,6 +810,10 @@ async function renderDetail(msg) {
     h += '<div class="form"><b>Meine Prüfung · ' + esc(cur.name) + '</b>' + (mine ? ' <span class="mut small">(bereits gemeldet, änderbar bis alle geprüft haben)</span>' : '') + '<div style="margin-top:6px">' +
       Object.entries(PROC.VOTES).map(([k, t]) => '<label><input type="radio" name="vote" value="' + k + '"' + (mine && mine.value === k ? " checked" : "") + '> ' + t + '</label>').join("") +
       '</div><textarea id="dComment" placeholder="Bemerkungen / Befunde (Pflicht bei «mit Bemerkungen» und «nicht i.O.»)">' + esc(mine && mine.content && mine.content.kommentar || "") + '</textarea><p class="mut small" style="margin:6px 0 0">Bei «i.O. mit Bemerkungen» und «nicht i.O.» öffnet sich das BCF-Fenster. Dein Text steht dort als Vorschlag, das Thema geht an die Modellierenden.</p><div class="btns"><button class="pri" id="dVote">Prüfung melden</button><span class="mut small" id="dMsg"></span></div></div>';
+  }
+  if (isPdf(row)) {
+    const cm = new Map(); for (const x of PROC.cmpsOf(row.keys, row.fassungen)) cm.set(x.user, x);
+    h += '<h2>Versionsvergleich</h2>' + ([...cm.values()].reverse().map(x => '<div class="vote"><span><b>' + esc(nameOf(x.user)) + '</b> <span class="mut small">' + fmtTime(x.ts) + '</span></span><span class="pill ' + (x.diff ? "p-wait" : "p-ok") + '">' + (x.diff ? x.diff + ' von ' + x.pages + ' Seiten mit Unterschieden' : 'keine Unterschiede') + '</span></div>').join("") || '<p class="mut small">Noch niemand hat diese Version mit einer älteren verglichen.</p>') + '<div class="btns"><button class="sm" id="dCmp2">Ansehen / Versionsvergleich</button></div>';
   }
   const svc = new Map(); for (const x of PROC.svChecksOf(row.keys, row.fassungen)) svc.set(x.user, x);
   if (svc.size) h += '<h2>Farbprüfung</h2>' + [...svc.values()].reverse().map(x => '<div class="vote"><span><b>' + esc(nameOf(x.user)) + '</b> <span class="mut small">' + fmtTime(x.ts) + '</span></span><span class="pill ' + (x.bad ? "p-bad" : "p-ok") + '">' + x.ok + ' vollständig · ' + x.bad + ' mit fehlenden Werten</span>' + (x.none ? '<span class="c">' + x.none + ' Farbansichten betreffen in diesem Modell kein Bauteil</span>' : '') + '</div>').join("");
@@ -846,6 +863,7 @@ $("dlg").addEventListener("click", async e => {
       toast("Das Modell wird im 3D-Viewer geöffnet. Dort die Extension «Prüfung» öffnen – das gespeicherte IDS-Ergebnis erscheint als Nur-Ansicht.");
       $("dlg").close(); return open3d(row.file);
     }
+    if (t.id === "dCmp" || t.id === "dCmp2") { e.preventDefault(); return openCmp(row); }
     if (t.id === "d3d") { e.preventDefault(); $("dlg").close(); return open3d(row.file); }
     if (t.id === "dVote") {
       const val = ($("dlg").querySelector("input[name=vote]:checked") || {}).value, com = $("dComment").value.trim(), msg = $("dMsg");
@@ -853,6 +871,10 @@ $("dlg").addEventListener("click", async e => {
       if (val !== "ok" && !com) { msg.textContent = "Bitte eine Bemerkung bzw. den Befund eintragen."; return; }
       let ohne = [];
       if (row.art === "Modell") { ohne = await PROC.askSkipped(row.keys, row.fassungen, myId()); if (!ohne) { msg.textContent = "Nicht gemeldet."; return; } }
+      else if (isPdf(row) && !PROC.cmpsOf(row.keys, row.fassungen).some(c => c.user === myId())) { // PDF: nach dem Versionsvergleich fragen, wenn es eine ältere Version gibt
+        let older = 0; try { older = (await PDFCMP.versions(row.file)).older.length; } catch (x) { older = 0; }
+        if (older) { if (!await PROC.askNoCompare()) { msg.textContent = "Nicht gemeldet."; return; } ohne = ["Versionsvergleich"]; }
+      }
       t.disabled = true; msg.textContent = "Speichere…";
       const r = await PROC.vote(S.cfg, row, val, com, { extra: ohne.length ? { ohne } : null, askBcf: d => BCFUI.open(Object.assign(d, { people: PROC.people() })) });
       if (r.cancelled) { t.disabled = false; msg.textContent = r.message; return; }

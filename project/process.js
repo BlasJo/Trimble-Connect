@@ -486,6 +486,23 @@ const PROC = {
       d.showModal(); d.querySelector("#skNo").focus();
     });
   },
+  /* Versionsvergleich eines PDF festhalten (wer hat wann gegen welche Version verglichen) */
+  async saveCmp(row, info) { return this.write({ fileId: row.key, versionId: row.fassung, stage: "cmp", type: "cmp", value: "d" + info.mitUnterschied + "p" + info.seiten }, { datei: row.datei, verglichenMit: info.text || "", versionId: info.versionId, seiten: info.seiten, seitenMitUnterschied: info.mitUnterschied }); },
+  cmpsOf(keys, fassungen) {
+    return this.events.filter(e => e.type === "cmp" && keys.includes(e.fileId) && fassungen.includes(e.versionId)).map(e => { const m = /^d(\d+)p(\d+)$/.exec(e.value); return m ? { ts: e.ts, user: e.user, diff: +m[1], pages: +m[2], event: e } : null; }).filter(Boolean);
+  },
+  /* Nachfrage vor dem Melden eines PDF ohne Versionsvergleich (nur wenn es eine ältere Version gibt) */
+  askNoCompare() {
+    return new Promise(res => {
+      const d = document.createElement("dialog"); d.className = "bcfdlg";
+      d.innerHTML = '<h2 style="margin-top:0">Ohne Versionsvergleich melden?</h2><p>Von diesem Dokument gibt es eine ältere Version, du hast aber <b>keinen Versionsvergleich</b> gemacht.</p><p class="small mut">Der Vergleich ist freiwillig. Wenn du ohne ihn meldest, wird das bei deiner Prüfung im Protokoll vermerkt.</p><div class="btns"><button class="pri" id="skOk">Ja, ohne Versionsvergleich melden</button><button id="skNo">Abbrechen</button></div>';
+      document.body.appendChild(d);
+      const done = v => { d.close(); d.remove(); res(v); };
+      d.querySelector("#skOk").onclick = () => done(true); d.querySelector("#skNo").onclick = () => done(false);
+      d.addEventListener("cancel", e => { e.preventDefault(); done(false); });
+      d.showModal(); d.querySelector("#skNo").focus();
+    });
+  },
   /* Je Person die letzte abgeschlossene IDS-Prüfung */
   checksByUser(keys, fassungen) { const m = new Map(); for (const c of this.checksOf(keys, fassungen)) m.set(c.user, c); return [...m.values()]; }
 };

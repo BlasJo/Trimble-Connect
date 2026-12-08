@@ -2,7 +2,7 @@
 
 ## Vergleich von Planrevisionen (PDF / DWG)
 
-Stand: nur Konzept, nichts umgesetzt.
+Stand: Schritt 1 ist seit Version 68 umgesetzt (project/pdfcmp.js), im echten Projekt noch nicht bestätigt. Schritt 2 ist offen.
 
 - Zuerst im echten Projekt prüfen, ob der 2D-Viewer von Trimble Connect einen Knopf «Vergleichen» für Dateiversionen hat.
   Falls ja: aus der Liste dorthin verlinken, statt selbst zu bauen.
