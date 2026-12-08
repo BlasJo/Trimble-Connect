@@ -478,7 +478,7 @@ $("artBox").addEventListener("click", async e => {
 });
 /* In wie vielen Dokumenten des Modellplans kommt ein Kürzel vor? */
 function kuerzelUse() { const n = {}; if (S.plan) for (const it of S.plan.items) { const seen = new Set(); for (const st of PROC.stages(S.cfg)) for (const x of PROC.kuerzel(PROC.stageText(it, st))) seen.add(x); for (const x of seen) n[x] = (n[x] || 0) + 1; } return n; }
-function kuerzelCols() { const set = new Set(); for (const st of PROC.stages(S.cfg)) for (const x of [st, ...Object.values(st.artP || {})]) { const r = x && x.rolle || ""; if (r) set.add(r.startsWith("col:") ? r.slice(4) : r); } return [...set]; }
+function kuerzelCols() { const set = new Set(); for (const st of PROC.stages(S.cfg)) for (const x of PROC.artenOf(st).map(a => PROC.stageFor(st, a))) { const r = x && x.rolle || ""; if (r) set.add(r.startsWith("col:") ? r.slice(4) : r); } return [...set]; }
 function allKuerzel() {
   const set = new Set(); if (S.plan) for (const it of S.plan.items) for (const st of PROC.stages(S.cfg)) for (const k of PROC.kuerzel(PROC.stageText(it, st))) set.add(k);
   return [...set].sort((a, b) => a.localeCompare(b, "de"));
