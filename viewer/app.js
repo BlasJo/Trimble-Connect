@@ -241,8 +241,26 @@ function wireSrc(kind, rebuild) {
   $(c.box).addEventListener("click", e => { const b = e.target.closest("button[data-rm]"); if (!b) return; if (b.dataset.rm === "all") c.files.length = 0; else c.files.splice(+b.dataset.rm, 1); after(); });
 }
 /* Vorgaben aus den Einstellungen laden */
+/* Hinterlegte Prüfdateien: Angaben direkt je Datei holen (ohne auf die Dateiliste des ganzen Projekts zu warten) */
+let ctxReady = Promise.resolve();
+async function fileMeta(id) {
+  try { const m = await TC.rest("files/" + encodeURIComponent(id)); if (m && m.name) return { id, name: m.name, versionId: m.versionId || "" }; } catch (e) { /* Ersatzweg über die Dateiliste */ }
+  await ctxReady; const f = V.ctx && V.ctx.files.find(x => x.id === id);
+  return f ? { id, name: f.name, versionId: f.versionId || "" } : null;
+}
+/* Inhalt einer Prüfdatei: je Version einmal herunterladen, danach aus dem Zwischenspeicher des Browsers */
+async function cachedText(m) {
+  const key = "https://bs-pf.invalid/" + encodeURIComponent(m.id) + "/" + encodeURIComponent(m.versionId); let store = null;
+  if (m.versionId && window.caches) { try { store = await caches.open("bs-pf-pruefdateien-1"); const hit = await store.match(key); if (hit) return await hit.text(); } catch (e) { store = null; } }
+  const text = new TextDecoder("utf-8").decode(await TC.downloadBytes(m.id));
+  if (store) { try { for (const k of await store.keys()) if (k.url.startsWith("https://bs-pf.invalid/" + encodeURIComponent(m.id) + "/")) await store.delete(k); await store.put(key, new Response(text)); } catch (e) { /* ohne Zwischenspeicher */ } }
+  return text;
+}
 async function loadDefaults(kind, ids, rebuild) {
-  for (const id of ids) { const f = V.ctx.files.find(x => x.id === id); if (!f) continue; try { await addSrc(kind, f.name, new TextDecoder("utf-8").decode(await TC.downloadBytes(f.id)), f.id); } catch (e) { fail(new Error("«" + f.name + "»: " + e.message)); } }
+  if (!ids.length) return;
+  $(kind + "Msg").textContent = "Prüfdateien werden geladen…";
+  const got = await Promise.all(ids.map(async id => { try { const m = await fileMeta(id); return m ? [m, await cachedText(m)] : null; } catch (e) { fail(new Error("Prüfdatei konnte nicht geladen werden: " + e.message)); return null; } }));
+  for (const g of got) if (g) { try { await addSrc(kind, g[0].name, g[1], g[0].id); } catch (e) { fail(new Error("«" + g[0].name + "»: " + e.message)); } await new Promise(r => setTimeout(r, 0)); }
   renderSrc(kind); rebuild();
 }
 
@@ -787,15 +805,20 @@ async function start() {
     });
     wireSrc("sv", svLoad); wireSrc("ids", idsLoad); renderSrc("sv"); renderSrc("ids");
     await loadModels();
-    try {
-      V.ctx = await PLAN.loadContext(); TC.applyLogo(V.ctx.cfg);
-      V.accept = (await TC.readJson("ids-ausnahmen.json")) || {};
-    } catch (e) { V.ctx = { files: [], cfg: {}, plan: null, rows: [] }; fail(new Error("Der Freigabestand konnte nicht geladen werden (" + e.message + "). Farbansichten und IDS-Prüfung funktionieren mit Dateien vom Computer trotzdem.")); }
+    /* Prüfdateien und Freigabestand gleichzeitig laden: die Prüfdateien hängen nur an den Einstellungen, nicht an der Dateiliste */
+    const list = (many, one) => (many && many.length ? many : one ? [one] : []);
+    const defs = (async () => { const c = (await TC.readJson("config.json")) || {}; await Promise.all([loadDefaults("sv", list(c.svFileIds, c.svFileId), svLoad), loadDefaults("ids", list(c.idsFileIds, c.idsFileId), idsLoad)]); })().catch(fail);
+    ctxReady = (async () => {
+      try {
+        V.ctx = await PLAN.loadContext(); TC.applyLogo(V.ctx.cfg);
+        V.accept = (await TC.readJson("ids-ausnahmen.json")) || {};
+      } catch (e) { V.ctx = { files: [], cfg: {}, plan: null, rows: [] }; fail(new Error("Der Freigabestand konnte nicht geladen werden (" + e.message + "). Farbansichten und IDS-Prüfung funktionieren mit Dateien vom Computer trotzdem.")); }
+    })();
+    await ctxReady;
     await PROC.loadRights(V.ctx.cfg);
     if (!PROC.can.nutzen) { document.querySelector("main").innerHTML = '<h1>Prüfung</h1><div class="warn">Du hast keine Berechtigung für diese Extension. Bitte wende dich an die Projektadministration.</div>'; return; }
-    matchRow(); await renderJob();
-    const c = V.ctx.cfg, list = (many, one) => (many && many.length ? many : one ? [one] : []);
-    await loadDefaults("sv", list(c.svFileIds, c.svFileId), svLoad); await loadDefaults("ids", list(c.idsFileIds, c.idsFileId), idsLoad);
+    matchRow(); await renderJob(); renderSrc("sv"); renderSrc("ids");
+    await defs; if (V.res) { V.sum = null; idsRender(); }
     updateButtons(); pendingView();
   } catch (e) { status("Keine Verbindung."); fail(e); }
 }

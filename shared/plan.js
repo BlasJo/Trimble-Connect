@@ -8,6 +8,14 @@ const PLAN = {
   ARTEN: ["Modell", "Plan", "Liste", "Dokument"],
   ext(name) { const m = /\.([a-z0-9]{1,6})$/i.exec(String(name || "")); return m ? m[1].toLowerCase() : ""; },
   base(name) { return String(name || "").replace(/\.[a-z0-9]{1,6}$/i, "").toLowerCase(); },
+  /* Eine Zelle kann mehrere Formate derselben Datei nennen: «Name.pdf / .abs» oder «Name.pdf / Name.abs» → [Name.pdf, Name.abs] */
+  names(cell) {
+    const parts = String(cell || "").split(/\s*[\/;|]\s*|\s*\n\s*/).map(x => x.trim()).filter(Boolean), first = parts[0] || "", stem = first.replace(/\.[a-z0-9]{1,6}$/i, "");
+    const out = []; for (const p of parts) { const n = /^\.[a-z0-9]{1,6}$/i.test(p) ? stem + p : p; if (/\.[a-z0-9]{1,6}$/i.test(n) && !out.some(x => x.toLowerCase() === n.toLowerCase())) out.push(n); }
+    return out.length ? out : [first];
+  },
+  /* Massgebende Datei einer Zeile: IFC, sonst PDF, sonst die erstgenannte */
+  mainName(cell) { const l = this.names(cell); return l.find(n => this.ext(n) === "ifc") || l.find(n => this.ext(n) === "pdf") || l[0]; },
   artOf(name) { const e = this.ext(name); return e === "ifc" ? "Modell" : ["pdf", "dwg", "dxf", "dgn", "tif", "tiff", "png", "jpg", "jpeg"].includes(e) ? "Plan" : ["xlsx", "xls", "xlsm", "csv", "docx", "doc"].includes(e) ? "Liste" : "Dokument"; },
   /* Modellplan aus dem Hauptblatt und den weiteren Blättern (z. B. Planliste) zusammenführen */
   load(wb, cfg) {
@@ -43,7 +51,7 @@ const PLAN = {
       dateCols, cols: cols.map(x => x.title),
       items: data.map((r, n) => ({
         n, blatt: sheetName, art: this.artOf(r[c.datei].trim()), objekt: c.objekt < 0 ? sheetName : String(r[c.objekt] ?? ""), fach: String(r[c.fach] ?? ""), modell: String(r[c.modell] ?? ""), bauteil: String(r[c.bauteil] ?? ""),
-        datei: r[c.datei].trim(), buero: String(r[c.buero] ?? ""), z: String(r[c.z] ?? ""), ing: String(r[c.ing] ?? ""),
+        datei: this.mainName(r[c.datei].trim()), dateiText: r[c.datei].trim(), namen: this.names(r[c.datei].trim()), buero: String(r[c.buero] ?? ""), z: String(r[c.z] ?? ""), ing: String(r[c.ing] ?? ""),
         raw: Object.fromEntries(cols.map(x => [x.title, typeof r[x.i] === "string" || typeof r[x.i] === "number" ? String(r[x.i]) : ""])),
         dates: Object.fromEntries(dateCols.map(d => [d.title, r[d.i] instanceof Date ? r[d.i].getTime() : null]))
       }))
@@ -55,12 +63,13 @@ const PLAN = {
   /* Abgleich: je Modell des Plans die massgebende Datei, identische Kopien, andere Fassungen und der Freigabestand */
   match(plan, files, cfg) {
     /* Abgeglichen werden alle Dateitypen, die im Plan vorkommen (IFC immer) */
-    const exts = new Set(["ifc"].concat(plan.items.map(it => this.ext(it.datei))));
+    const exts = new Set(["ifc"].concat(...plan.items.map(it => (it.namen || [it.datei]).map(n => this.ext(n)))));
     const ifc = files.filter(f => exts.has(this.ext(f.name)) && !TC.inData(f.path) && f.id !== cfg.planFileId), byName = new Map();
     for (const f of ifc) { const k = f.name.toLowerCase(); byName.has(k) ? byName.get(k).push(f) : byName.set(k, [f]); }
     const planned = new Set(), today = new Date().setHours(0, 0, 0, 0), due = cfg.dueCol;
     const rows = plan.items.map(it => {
       const k = it.datei.toLowerCase(), hits = (byName.get(k) || []).slice().sort((a, b) => String(b.modifiedOn).localeCompare(String(a.modifiedOn)));
+      for (const n of it.namen || []) planned.add(n.toLowerCase());
       planned.add(k);
       const t = it.dates[due] ?? null, f = hits[0] || null;
       const same = f ? hits.filter(h => h === f || (f.hash && h.hash === f.hash)) : [], other = hits.filter(h => !same.includes(h));
