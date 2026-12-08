@@ -118,7 +118,7 @@ function loadCols() { try { S.hide = new Set(JSON.parse(localStorage.getItem(col
 function planCols() {
   const dc = dueCols(), multi = dc.length > 1, ziele = PROC.ziele(S.cfg), G = "Freigegebener Stand";
   const cols = [
-    { id: "datei", title: "Modell (Dateiname gemäss Modellplan)", fix: true, text: r => (r.dateiText || r.datei) + " " + (r.art !== "Modell" ? r.art : ""), html: r => (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="' + (r.art === "Modell" ? "Im 3D-Viewer öffnen" : "Datei öffnen (neues Fenster)") + '">' + esc(r.dateiText || r.datei) + '</a>' : esc(r.dateiText || r.datei)) + (r.art !== "Modell" ? ' <span class="pill p-none">' + esc(r.art) + '</span>' : '') },
+    { id: "datei", title: "Modell (Dateiname gemäss Modellplan)", fix: true, text: r => (r.dateiText || r.datei) + " " + (r.art !== "Modell" ? r.art : ""), html: r => (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="' + (r.art === "Modell" ? "Im 3D-Viewer öffnen" : r.file && PLAN.ext(r.file.name) === "pdf" ? "Planvergleich und Prüfung öffnen (eigenes Fenster)" : "Datei öffnen (neues Fenster)") + '">' + esc(r.dateiText || r.datei) + '</a>' : esc(r.dateiText || r.datei)) + (r.art !== "Modell" ? ' <span class="pill p-none">' + esc(r.art) + '</span>' : '') },
     { id: "fach", title: "Fachbereich", html: r => esc(r.fach) }, { id: "modell", title: "Fachmodell", html: r => esc(r.modell) }, { id: "bauteil", title: "Bauteil", html: r => esc(r.bauteil) }, { id: "z", title: "Z", html: r => esc(r.z) }, { id: "ing", title: "ING", html: r => esc(r.ing) }
   ].concat(dc.map(c => ({ id: "due:" + c, title: (c || "Termin") + (c === S.cfg.dueCol && multi ? " ●" : ""), tip: c === S.cfg.dueCol && multi ? "massgebend für «überfällig» und «bald fällig»" : "", nw: true, date: r => c === S.cfg.dueCol ? r.due : (r.dates || {})[c], html: r => c === S.cfg.dueCol ? fmtDate(r.due) : '<span class="mut">' + fmtDate((r.dates || {})[c]) + '</span>' })), [
     { id: "lief", title: "Lieferung", nw: true, html: r => { const s = STATUS[r.status]; return '<span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.file ? ' <span class="pill p-n" title="' + (typeof r.file.revision === "number" ? "Version " + r.rev + " in Trimble Connect" : "Revision " + r.rev + " – von der Extension gezählt, NICHT die Versionsnummer von Trimble Connect") + ', hochgeladen am ' + fmtDate(r.file.modifiedOn) + '">Rev. ' + r.rev + (typeof r.file.revision === "number" ? "" : "*") + ' · ' + fmtDate(r.file.modifiedOn).slice(0, 6) + '</span>' : '') + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Fassung vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : ''); } },
@@ -215,8 +215,8 @@ function showTab(name) {
 function renderTestBar() { const h = PROC.testBar(S.cfg); $("testBar").hidden = !h; $("testBar").innerHTML = h; }
 $("testBar").addEventListener("change", e => { if (e.target.id !== "actAs") return; PROC.actAs(e.target.value); renderTestBar(); renderPlan(); renderMine(); toast(e.target.value ? "Du handelst jetzt als «" + nameOf(e.target.value) + "»." : "Du handelst wieder als du selbst."); });
 function renderTestSettings() {
-  const t = S.cfg.test = S.cfg.test || { an: false, personen: [], n: 0 }, dis = S.can.einstellungen ? "" : " disabled";
-  $("tsOn").checked = !!t.an; $("tsOn").disabled = $("tsName").disabled = $("tsAdd").disabled = !S.can.einstellungen;
+  const t = S.cfg.test = S.cfg.test || { an: false, personen: [], n: 0 }, sa = !!(S.can.einstellungen && S.can.superadmin), dis = sa ? "" : " disabled";
+  $("tsOn").checked = !!t.an; $("tsOn").disabled = $("tsName").disabled = $("tsAdd").disabled = !sa;
   $("tsList").innerHTML = t.personen.map((p, i) => '<span class="pill p-n" style="margin:2px 4px 2px 0">' + esc(p.name) + ' <button class="lk" data-tsdel="' + i + '"' + dis + ' aria-label="' + esc(p.name) + ' entfernen">×</button></span>').join("") || '<span class="mut small">Noch keine Testperson angelegt.</span>';
   const upd = () => { PROC.applyTest(S.cfg); S.members = PROC.members; renderTestSettings(); renderProcSettings(); renderRights(); renderTestBar(); };
   $("tsOn").onchange = () => { t.an = $("tsOn").checked; upd(); };
@@ -581,23 +581,25 @@ const SETCH = [
   ["allg", "Allgemein", () => [true, (S.cfg.logo ? "eigenes Logo" : "Standard-Logo") + " · Status im Explorer " + (S.cfg.tags ? "an" : "aus")]],
   ["test", "Testmodus", () => [true, "Testmodus " + ((S.cfg.test || {}).an ? "an" : "aus")]]
 ];
+/* Der Testmodus steht nur Super Admins zur Verfügung */
+const setChapters = () => SETCH.filter(c => c[0] !== "test" || (S.can && S.can.superadmin));
 function renderSetNav() {
-  if (!SETCH.some(c => c[0] === S.setCh)) S.setCh = "files";
-  const i = SETCH.findIndex(c => c[0] === S.setCh);
-  $("setNav").innerHTML = SETCH.map((c, n) => { let st = [false, ""]; try { st = c[2](); } catch (e) { /* Kapitel noch nicht bereit */ }
+  if (!setChapters().some(c => c[0] === S.setCh)) S.setCh = "files";
+  const i = setChapters().findIndex(c => c[0] === S.setCh);
+  $("setNav").innerHTML = setChapters().map((c, n) => { let st = [false, ""]; try { st = c[2](); } catch (e) { /* Kapitel noch nicht bereit */ }
     return '<button class="card' + (n === i ? " on" : "") + '" data-ch="' + c[0] + '" aria-current="' + (n === i) + '"><span class="num' + (n === i ? " cur" : st[0] ? " ok" : "") + '">' + (st[0] && n !== i ? "✓" : n + 1) + '</span><span><b>' + esc(c[1]) + '</b><br><span class="mut small">' + esc(st[1]) + '</span></span><span class="mut">›</span></button>'; }).join("");
   for (const d of document.querySelectorAll("#setBody .sc")) d.hidden = !window.SET_ALL && d.dataset.c !== S.setCh; // SET_ALL: nur für automatische Tests
-  $("bPrev").disabled = i === 0; $("bSave").textContent = i === SETCH.length - 1 ? "Speichern und zur Übersicht" : "Speichern und weiter ›";
-  $("setStep").textContent = "Schritt " + (i + 1) + " von " + SETCH.length;
+  $("bPrev").disabled = i === 0; $("bSave").textContent = i === setChapters().length - 1 ? "Speichern und zur Übersicht" : "Speichern und weiter ›";
+  $("setStep").textContent = "Schritt " + (i + 1) + " von " + setChapters().length;
   $("bSave").disabled = $("bSaveOnly").disabled = !S.can.einstellungen;
 }
 $("setNav").addEventListener("click", e => { const b = e.target.closest("button[data-ch]"); if (b) { S.setCh = b.dataset.ch; renderSetNav(); } });
-$("bPrev").onclick = () => { const i = SETCH.findIndex(c => c[0] === S.setCh); if (i > 0) { S.setCh = SETCH[i - 1][0]; renderSetNav(); } };
+$("bPrev").onclick = () => { const i = setChapters().findIndex(c => c[0] === S.setCh); if (i > 0) { S.setCh = setChapters()[i - 1][0]; renderSetNav(); } };
 $("bSaveOnly").onclick = () => saveSettings();
 $("bSave").onclick = async () => {
   if (!await saveSettings()) return;
-  const i = SETCH.findIndex(c => c[0] === S.setCh);
-  if (i < SETCH.length - 1) { S.setCh = SETCH[i + 1][0]; renderSetNav(); } else showTab("plan");
+  const i = setChapters().findIndex(c => c[0] === S.setCh);
+  if (i < setChapters().length - 1) { S.setCh = setChapters()[i + 1][0]; renderSetNav(); } else showTab("plan");
 };
 /* Die Kapitel-Kurzinfos nach jeder Änderung nachführen */
 $("tab-set").addEventListener("change", () => setTimeout(renderSetNav, 0));
@@ -762,7 +764,8 @@ async function refresh() {
 async function start() {
   try {
     await TC.connect();
-    if (!TC.isPopout) { TC.servePopout(); $("bPop").disabled = false; try { await TC.api.ui.setMenu({ title: "Prüfung & Freigabe", icon: new URL("../icon-freigabe.png", location.href).href, command: "freigabe_main" }); } catch (e) { /* optional */ } }
+    TC.servePopout(); // auch aus dem eigenen Fenster heraus weitere Fenster (Planvergleich) bedienen
+    if (!TC.isPopout) { $("bPop").disabled = false; try { await TC.api.ui.setMenu({ title: "Prüfung & Freigabe", icon: new URL("../icon-freigabe.png", location.href).href, command: "freigabe_main" }); } catch (e) { /* optional */ } }
     else $("bPop").hidden = true;
     await TC.getProject(); TC.user = await TC.api.user.getUser(); await TC.getToken();
     await refresh();
@@ -775,17 +778,20 @@ let deb = null; $("fQ").oninput = () => { clearTimeout(deb); deb = setTimeout(re
 let detailRow = null;
 const votePill = v => '<span class="pill ' + (v ? (v.value === "nok" ? "p-bad" : "p-ok") : "p-wait") + '">' + (v ? PROC.VOTES[v.value] : "offen") + '</span>';
 const isPdf = row => !!row.file && PLAN.ext(row.file.name) === "pdf";
-async function openCmp(row) {
-  const p = row.proc || PROC.state(S.cfg, row), first = p.stages[0];
-  await PDFCMP.open({ file: row.file, title: row.dateiText || row.datei, fmtTime, people: PROC.people(), assignedTo: first && first.persons[0] ? PROC.emailOf(first.persons[0]) : "",
-    onCompared: async info => { // einmal je Person, Fassung und Vergleichsversion festhalten
-      const mine = PROC.cmpsOf(row.keys, row.fassungen).filter(c => c.user === myId());
-      for (const c of mine) { const x = await PROC.content(c.event); if (x.versionId === info.versionId) return; }
-      const v = (await PDFCMP.versions(row.file)).older.find(x => x.versionId === info.versionId);
-      await PROC.saveCmp(row, Object.assign({ text: v ? PDFCMP.label(v, fmtTime) : "" }, info));
-      if (detailRow === row && $("dlg").open) renderDetail();
-    } });
+/* Planvergleich und Prüfung für PDF: eigenes, verschiebbares Fenster (pdf.html) */
+function openCmp(row) {
+  if (!PDFCMP.openWindow(row.file, myId() !== PROC.realId ? myId() : "")) fail(new Error("Das Fenster wurde blockiert (Popup-Blocker). Bitte Pop-ups für diese Seite erlauben."));
 }
+/* Das Planvergleich-Fenster meldet, wenn dort verglichen oder eine Prüfung gemeldet wurde */
+window.addEventListener("message", async ev => {
+  if (ev.origin !== location.origin || !ev.data || ev.data.src !== "freigabe-pdf") return;
+  try {
+    await PROC.load();
+    const row = (S.rows || []).find(r => r.file && r.file.id === ev.data.fileId); if (!row) return;
+    row.proc = PROC.state(S.cfg, row); revInfo(row); PLAN.linkProc(S.rows); renderPlan(); renderMine();
+    if (detailRow === row && $("dlg").open) await renderDetail();
+  } catch (e) { console.warn(e); }
+});
 async function renderDetail(msg) {
   const row = detailRow, p = row.proc = PROC.state(S.cfg, row), cur = p.stages[Math.min(p.index, p.stages.length - 1)], me = myId();
   await Promise.all(p.stages.flatMap(st => Object.values(st.votes).map(v => PROC.content(v))));
@@ -813,7 +819,7 @@ async function renderDetail(msg) {
   }
   if (isPdf(row)) {
     const cm = new Map(); for (const x of PROC.cmpsOf(row.keys, row.fassungen)) cm.set(x.user, x);
-    h += '<h2>Versionsvergleich</h2>' + ([...cm.values()].reverse().map(x => '<div class="vote"><span><b>' + esc(nameOf(x.user)) + '</b> <span class="mut small">' + fmtTime(x.ts) + '</span></span><span class="pill ' + (x.diff ? "p-wait" : "p-ok") + '">' + (x.diff ? x.diff + ' von ' + x.pages + ' Seiten mit Unterschieden' : 'keine Unterschiede') + '</span></div>').join("") || '<p class="mut small">Noch niemand hat diese Version mit einer älteren verglichen.</p>') + '<div class="btns"><button class="sm" id="dCmp2">Ansehen / Versionsvergleich</button></div>';
+    h += '<h2>Versionsvergleich</h2>' + ([...cm.values()].reverse().map(x => '<div class="vote"><span><b>' + esc(nameOf(x.user)) + '</b> <span class="mut small">' + fmtTime(x.ts) + '</span></span><span class="pill ' + (x.diff ? "p-wait" : "p-ok") + '">' + (x.diff ? x.diff + ' von ' + x.pages + ' Seiten mit Unterschieden' : 'keine Unterschiede') + '</span></div>').join("") || '<p class="mut small">Noch niemand hat diese Version mit einer älteren verglichen.</p>') + '<div class="btns"><button class="sm" id="dCmp2">Planvergleich und Prüfung öffnen (eigenes Fenster)</button></div>';
   }
   const svc = new Map(); for (const x of PROC.svChecksOf(row.keys, row.fassungen)) svc.set(x.user, x);
   if (svc.size) h += '<h2>Farbprüfung</h2>' + [...svc.values()].reverse().map(x => '<div class="vote"><span><b>' + esc(nameOf(x.user)) + '</b> <span class="mut small">' + fmtTime(x.ts) + '</span></span><span class="pill ' + (x.bad ? "p-bad" : "p-ok") + '">' + x.ok + ' vollständig · ' + x.bad + ' mit fehlenden Werten</span>' + (x.none ? '<span class="c">' + x.none + ' Farbansichten betreffen in diesem Modell kein Bauteil</span>' : '') + '</div>').join("");
@@ -915,7 +921,7 @@ $("dlg").addEventListener("click", async e => {
 });
 document.addEventListener("click", e => {
   const b = e.target.closest("button.det"); if (b) { const row = S.rows.find(x => String(x.n) === b.dataset.n); if (row) openDetail(row); return; }
-  const a = e.target.closest("#tMine a.open3d"); if (a) { e.preventDefault(); const row = S.rows.find(x => String(x.n) === a.dataset.n); if (row && row.file) open3d(row.file); }
+  const a = e.target.closest("#tMine a.open3d"); if (a) { e.preventDefault(); const row = S.rows.find(x => String(x.n) === a.dataset.n); if (row && row.file) (isPdf(row) ? openCmp(row) : open3d(row.file)); }
 });
 
 function toast(text) {
@@ -953,7 +959,7 @@ $("tPlan").addEventListener("click", async e => {
   }
   const a = e.target.closest("a.open3d"); if (!a) return;
   e.preventDefault();
-  const row = S.rows.find(x => String(x.n) === a.dataset.n); if (row && row.file) open3d(row.file);
+  const row = S.rows.find(x => String(x.n) === a.dataset.n); if (row && row.file) (isPdf(row) ? openCmp(row) : open3d(row.file));
 });
 
 /* ---- Ansichtsmodi der Übersicht: Liste · Reporting · Termine · Personen ---- */

@@ -3,6 +3,7 @@
 ## Vergleich von Planrevisionen (PDF / DWG)
 
 Stand: Schritt 1 ist seit Version 68 umgesetzt (project/pdfcmp.js), im echten Projekt noch nicht bestätigt. Schritt 2 ist offen.
+Seit Version 70 läuft der Vergleich in einem eigenen Fenster (project/pdf.html, pdfwin.js): Überlagerung orange/blau wie im Werkzeug «PlanVergleichKorrex», Nebeneinander mit gemeinsamem Zoom, Prüfschritte am Rand. Die übrigen Funktionen von «PlanVergleichKorrex» (Korrekturliste aus PDF-Kommentaren, verschobene Ansichten, Status je Änderung, Runden usw.) stehen als spätere Ausbaustufen im Extension-Plan.
 
 - Zuerst im echten Projekt prüfen, ob der 2D-Viewer von Trimble Connect einen Knopf «Vergleichen» für Dateiversionen hat.
   Falls ja: aus der Liste dorthin verlinken, statt selbst zu bauen.

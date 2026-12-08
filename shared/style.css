@@ -213,13 +213,17 @@ table.edt th{white-space:nowrap}table.edt select{min-width:74px}table.edt input.
 #revOut .el{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:#fff;padding:4px 8px;cursor:pointer;font-size:12.5px}
 #revOut .el .n{overflow-wrap:anywhere}#revOut .el .c{color:var(--mut);white-space:nowrap}#revOut .el.on{background:var(--sel);font-weight:600}
 /* Versionsvergleich PDF */
-dialog.pdfcmp .pc-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 14px;border-bottom:1px solid var(--line)}
-dialog.pdfcmp .pc-t{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}dialog.pdfcmp .pc-top label{display:flex;align-items:center;gap:6px;font-size:12.5px}
-dialog.pdfcmp .pc-top select{max-width:300px}dialog.pdfcmp .pc-nav{display:flex;align-items:center;gap:6px;font-size:12.5px}dialog.pdfcmp .pc-r{margin-left:auto;display:flex;gap:6px}
-dialog.pdfcmp .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}dialog.pdfcmp .seg button{border:0;border-radius:0;padding:5px 10px;font-size:12.5px;background:#fff}
-dialog.pdfcmp .seg button.on{background:var(--acc);color:#fff}
-dialog.pdfcmp .pc-info{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;padding:6px 14px;border-bottom:1px solid var(--line);background:var(--pan)}dialog.pdfcmp .pc-info .legend{margin:0}
-dialog.pdfcmp .pc-view{flex:1 1 auto;overflow:auto;background:#6B6B70;padding:12px;cursor:grab}dialog.pdfcmp .pc-view canvas{display:block;margin:0 auto;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.4)}
+body.pdfwin{margin:0;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+.pdfwin .pc-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.pdfwin .pc-t{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pdfwin .pc-top label{display:flex;align-items:center;gap:6px;font-size:12.5px}
+.pdfwin .pc-top select{max-width:300px}.pdfwin .pc-nav{display:flex;align-items:center;gap:6px;font-size:12.5px}.pdfwin .pc-r{margin-left:auto;display:flex;gap:6px}
+.pdfwin .seg button{padding:5px 10px;font-size:12.5px}
+.pdfwin .pc-info{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;padding:6px 14px;border-bottom:1px solid var(--line);background:var(--pan)}.pdfwin .pc-info .legend{margin:0}.pdfwin .pc-keys{margin-left:auto}
+.pdfwin #err{margin:8px 14px}
+.pdfwin .pc-body{flex:1 1 auto;display:flex;min-height:0}
+.pdfwin .pc-stage{flex:1 1 auto;min-width:0;position:relative;overflow:hidden;background:#dfe0e4}.pdfwin .pc-stage canvas{display:block;position:absolute;left:0;top:0;cursor:grab;touch-action:none}
+.pdfwin .pc-proc{flex:0 0 360px;overflow:auto;padding:12px 14px;border-left:1px solid var(--line);background:#fff}.pdfwin .pc-proc[hidden]{display:none}
+.pdfwin .pc-proc h2{font-size:14px;margin:14px 0 4px}.pdfwin .pc-proc textarea{width:100%;min-height:70px;box-sizing:border-box;margin-top:6px}.pdfwin .pc-proc .form label{display:block;margin:3px 0}
 #revOut table.chg{border-collapse:collapse;width:100%;font-size:12px;background:#fff;margin:4px 0 8px;table-layout:fixed}#revOut table.chg th,#revOut table.chg td{border:1px solid var(--line);padding:3px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 #revOut table.chg th{background:#E5E5EA;font-weight:600}#revOut table.chg td.o{color:#B0002D;background:#FDF1F3}#revOut table.chg td.n{color:#1F6B41;background:#EFF8F2}#revOut table.chg td.e{color:#AEAEB2}
 #revOut .els{max-height:420px}

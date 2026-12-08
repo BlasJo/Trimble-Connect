@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Planvergleich und Prüfung</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body class="pdfwin">
+<div class="pc-top">
+  <b class="pc-t" id="pcTitle">Planvergleich</b>
+  <label>Vergleichen mit <select id="pcOld"><option value="">Lade Versionen…</option></select></label>
+  <span class="seg" id="pcMode"><button data-m="diff" class="on" title="Alt und neu übereinander (Taste V wechselt)">Überlagert</button><button data-m="side" title="Alt und neu nebeneinander, Zoom und Ausschnitt laufen gemeinsam (Taste S)">Nebeneinander</button><button data-m="neu" title="Nur die aktuelle Version">Nur neu</button><button data-m="alt" title="Nur die ältere Version">Nur alt</button></span>
+  <label id="pcTintL" hidden title="Im rechten Plan die Unterschiede farbig zeigen"><input type="checkbox" id="pcTint"> rechts Unterschiede farbig</label>
+  <span class="pc-nav"><button class="sm" id="pcPrev" title="Vorherige Seite">‹</button><span id="pcPage">–</span><button class="sm" id="pcNext" title="Nächste Seite">›</button></span>
+  <span class="pc-nav"><button class="sm" id="pcOut" title="Verkleinern">−</button><span id="pcZoom">–</span><button class="sm" id="pcIn" title="Vergrössern">+</button><button class="sm" id="pcFit" title="Ganzen Plan zeigen (Taste Q oder Doppelklick)">Einpassen</button></span>
+  <span class="pc-r"><button class="sm" id="pcBcf">BCF mit Bildausschnitt…</button><button class="sm" id="pcSide">Prüfschritte ausblenden</button></span>
+</div>
+<div class="pc-info"><span class="legend small"><span><i style="background:rgb(235,120,0)"></i>entfernt</span><span><i style="background:rgb(0,110,220)"></i>neu</span><span><i style="background:rgb(158,158,158)"></i>unverändert</span></span><span class="small" id="pcMsg">Verbinde…</span><span class="small" id="pcPages"></span><span class="small mut pc-keys">Mausrad = Zoom · Ziehen = Verschieben · Doppelklick = Einpassen</span></div>
+<div class="warn" id="err" hidden></div>
+<div class="pc-body">
+  <div class="pc-stage" id="pcStage"><canvas id="pcCanvas"></canvas></div>
+  <aside class="pc-proc" id="pcProc"><h2 style="margin-top:0">Prüfschritte</h2><div id="pp" class="small"><p class="mut">Lade Prüfschritte…</p></div></aside>
+</div>
+<script src="../vendor/trimbleconnect.workspace.api.js"></script>
+<script src="../vendor/xlsx.full.min.js"></script>
+<script>document.write(["shared/tc.js", "shared/bcf.js", "shared/bcfui.js", "shared/plan.js", "project/process.js", "project/pdfcmp.js", "project/pdfwin.js"].map(function (f) { return '<script src="../' + f + '?v=' + V + '"><\/script>'; }).join(""));</script>
+</body></html>

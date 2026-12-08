@@ -215,9 +215,10 @@ const TC = {
 
   /* ---- Eigenes Fenster: das Fenster ruft über postMessage Funktionen der Workspace API auf ---- */
   popout: null,
-  openPopout(kind, page) {
-    const url = new URL(page ? page + "?popout=1&v=" + Date.now() : "../popout.html?kind=" + kind + "&v=" + Date.now(), location.href).href;
-    this.popout = window.open(url, "freigabe-" + kind, page ? "popup,width=1280,height=860" : "popup,width=560,height=720");
+  openPopout(kind, page, query, features) {
+    const url = new URL(page ? page + "?popout=1&v=" + Date.now() + (query ? "&" + query : "") : "../popout.html?kind=" + kind + "&v=" + Date.now(), location.href).href;
+    this.popout = window.open(url, "freigabe-" + kind, features || (page ? "popup,width=1280,height=860" : "popup,width=560,height=720"));
+    if (this.popout) { this.popouts = (this.popouts || []).filter(w => w && !w.closed && w !== this.popout); this.popouts.push(this.popout); }
     return !!this.popout;
   },
   servePopout() {
@@ -232,7 +233,7 @@ const TC = {
         reply({ ok: true, result: await obj[parts[1]].apply(obj, args || []) });
       } catch (e) { reply({ ok: false, error: (e && e.message) || String(e) }); }
     });
-    this.on((event, data) => { if (this.popout && !this.popout.closed) this.popout.postMessage({ src: "freigabe-host", event, data }, location.origin); });
+    this.on((event, data) => { for (const w of this.popouts || []) if (w && !w.closed) w.postMessage({ src: "freigabe-host", event, data }, location.origin); });
   },
 
   /* Eigenes Logo aus den Einstellungen anzeigen (sonst bleibt das Standard-Logo) */
