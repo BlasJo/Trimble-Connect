@@ -702,11 +702,8 @@ function workbook() {
 $("idsXls").onclick = () => {
   try { const w = workbook(), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([w.bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = w.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); status("Excel-Bericht «" + w.name + "» heruntergeladen. Falls nichts erscheint: «Excel im Projekt ablegen» verwenden."); } catch (e) { fail(e); }
 };
-async function subFolder(name) {
-  const data = await TC.getDataFolder(true); let f = (await TC.items(data.id)).find(i => i.type === "FOLDER" && i.name === name);
-  if (!f) f = await TC.rest("folders", { method: "POST", body: { name, parentId: data.id } });
-  return f;
-}
+/* Unterordner der Ablage (wird je Sitzung nur einmal gesucht) */
+function subFolder(name) { return TC.dataSub([name], true); }
 $("idsXlsUp").onclick = async e => {
   const b = e.currentTarget; b.disabled = true;
   try { const w = workbook(), f = await subFolder("Berichte"); await TC.uploadText(f.id, w.name, w.bytes); status("Excel-Bericht abgelegt: " + TC.DATA_PATH + "/Berichte/" + w.name); } catch (err) { fail(err); }
@@ -784,12 +781,19 @@ $("idsDone").onclick = async e => {
     const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15), base = String(V.model.name).replace(/\.ifc$/i, "").replace(/[^\wäöüÄÖÜ .-]+/g, "_");
     const failed = R.results.filter(r => r.failEls.length), detail = snapshot();
     status("Speichere Ergebnis…");
-    const dName = "IDS-Ergebnis_" + base + "_" + stamp + ".json", ef = await subFolder("Ergebnisse"), up = await TC.uploadText(ef.id, dName, JSON.stringify(detail));
-    let xName = ""; try { const w = workbook(), bf = await subFolder("Berichte"); await TC.uploadText(bf.id, w.name, w.bytes); xName = w.name; } catch (x) { console.warn("Excel-Bericht nicht abgelegt", x); }
+    /* Ergebnisdatei und Excel-Bericht gleichzeitig hochladen; abgeschlossen ist die Prüfung, sobald Ergebnis und Protokolleintrag stehen – der Excel-Bericht folgt */
+    const dName = "IDS-Ergebnis_" + base + "_" + stamp + ".json", ef = await subFolder("Ergebnisse"), n = failed.reduce((k, r) => k + r.failEls.length, 0);
+    const pJson = TC.uploadText(ef.id, dName, JSON.stringify(detail));
+    let xName = "", pXls = Promise.resolve(false);
+    try { const w = workbook(); xName = w.name; pXls = subFolder("Berichte").then(bf => TC.uploadText(bf.id, w.name, w.bytes)).then(() => true, x => { console.warn("Excel-Bericht nicht abgelegt", x); return false; }); } catch (x) { console.warn("Excel-Bericht nicht erstellt", x); }
+    const up = await pJson;
     await PROC.saveCheck(V.key, V.fassung, { pass: s.pass, fail: s.fail, na: s.na + s.acc }, { datei: V.model.name, ids: V.idsName, bauteile: R.elements, bauteileMitFehlern: s.failedElements, zugelassen: s.acc, nurSichtbare: detail.optionen.nurSichtbare, ohneStrukturelemente: detail.optionen.ohneStrukturelemente, datentypGenau: detail.optionen.datentypGenau,
       abgeschlossen: true, ergebnisId: (up && (up.fileId || (up.file && up.file.id) || up.id)) || "", ergebnisDatei: TC.DATA_PATH + "/Ergebnisse/" + dName, bericht: xName ? TC.DATA_PATH + "/Berichte/" + xName : "",
       nichtBestanden: s.valid.map(r => ({ anforderung: r.spec.name, passend: r.applicable, fehlerhaft: r.failEls.length })) });
-    status("Prüfung abgeschlossen und gespeichert, mit allen " + failed.reduce((n, r) => n + r.failEls.length, 0) + " Einzelbefunden: " + TC.DATA_PATH + "/Ergebnisse/" + dName + (xName ? " · Excel-Bericht in «Berichte»" : " · Excel-Bericht konnte nicht abgelegt werden") + ". Das Ergebnis erscheint beim Modell in «Prüfung & Freigabe»."); await idsDraft("drop"); renderJob();
+    const done = "Prüfung abgeschlossen und gespeichert, mit allen " + n + " Einzelbefunden: " + TC.DATA_PATH + "/Ergebnisse/" + dName;
+    status(done + (xName ? " · Excel-Bericht wird noch hochgeladen – Panel bitte kurz offen lassen…" : "")); idsDraft("drop"); updateButtons(); renderJob();
+    const xOk = await pXls;
+    status(done + (xOk ? " · Excel-Bericht in «Berichte»" : " · Excel-Bericht konnte nicht abgelegt werden") + ". Das Ergebnis erscheint beim Modell in «Prüfung & Freigabe».");
   } catch (err) { fail(err); }
   updateButtons();
 };
