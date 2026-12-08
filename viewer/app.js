@@ -43,7 +43,7 @@ async function pickModel() {
   V.cand = [[lf && lf.file && lf.file.id, lf && lf.versionId], [lf && lf.id, lf && lf.versionId], [m.id, m.versionId], [m.id, null]].filter(c => c[0]);
   V.fileId = V.cand[0][0]; V.versionId = (lf && lf.versionId) || m.versionId || null;
   status("Modell gewählt. Es wird eingelesen, sobald eine Prüfung gestartet wird.");
-  matchRow(); renderJob(); updateButtons(); pendingView();
+  matchRow(); renderJob(); updateButtons(); pendingView(); checkDraft();
 }
 $("model").onchange = () => pickModel().catch(fail);
 
@@ -490,6 +490,10 @@ function updateButtons() {
   $("idsDone").disabled = !V.res || ro || locked || !V.key;
   for (const id of ["oVisible", "oStruct", "oTypes"]) $(id).disabled = locked || ro;
   const box = $("idsLock"); box.hidden = !mine || ro;
+  const open = !!V.res && !ro && !mine, d = V.draft, ob = $("idsOpen");
+  ob.hidden = !(open || (d && !V.res && !locked));
+  if (open) { ob.className = "warn small"; ob.innerHTML = '<b>Noch nicht abgeschlossen.</b> ' + (V.saved ? 'Der Stand ist als Zwischenstand auf diesem Computer gesichert und kann nach dem Schliessen des Panels wiederhergestellt werden. ' : 'Der Stand konnte nicht zwischengespeichert werden: Wenn du das Panel schliesst, geht er verloren. ') + 'Verbindlich und für andere sichtbar wird er erst mit «Prüfung abschliessen».'; }
+  else if (!ob.hidden) { const z = d.zusammenfassung || {}; ob.className = "hint small"; ob.innerHTML = '<b>Nicht abgeschlossene IDS-Prüfung vom ' + fmtTime(d.zeit) + '</b> (' + (z.bestanden || 0) + ' bestanden, ' + (z.nichtBestanden || 0) + ' nicht bestanden). <button class="lk" id="idsDraftGo">Wiederherstellen</button> · <button class="lk" id="idsDraftNo">Verwerfen</button>'; }
   if (mine) box.innerHTML = '<b>Prüfung abgeschlossen.</b> Du hast die IDS-Prüfung dieser Modellversion am ' + fmtTime(mine.ts) + ' abgeschlossen (' + mine.pass + ' bestanden, ' + mine.fail + ' nicht bestanden). ' +
     (locked ? 'Eine weitere Prüfung ist erst mit einer neuen Modellversion möglich. ' : 'Als Super Admin kannst du trotzdem erneut prüfen. ') + '<button class="lk" data-ids="' + mine.ts + '|' + esc(mine.user) + '">Gespeichertes Ergebnis ansehen</button>';
 }
@@ -530,6 +534,7 @@ $("idsRun").onclick = async () => {
     bar(null); status("IDS-Prüfung abgeschlossen: " + els.length + " Bauteile" + note + ", " + V.ids.specs.length + " Anforderungen, " + (V.res.ms / 1000).toFixed(1) + " s.");
     $("idsFilter").value = sum().fail ? "fail" : "";
     idsRender(); renderJob();
+    if (!myCheck()) { V.draft = null; V.saved = await idsDraft("save"); }
   } catch (e) { bar(null); fail(e); }
   updateButtons();
 };
@@ -617,7 +622,7 @@ $("idsList").addEventListener("click", async e => {
         if (next[name]) delete next[name];
         else { const grund = await askText("Fehler zulassen", "Die Anforderung «" + name + "» zählt danach im ganzen Projekt, bei allen Modellen, nicht mehr als Fehler. Das lässt sich jederzeit wieder aufheben.", "Begründung (z. B. «gilt in diesem Projekt nicht»)"); if (grund === null) return; next[name] = { von: PROC.nameOf(TC.user.id), zeit: new Date().toISOString(), grund: grund.trim() }; }
         act.disabled = true; await TC.writeJson("ids-ausnahmen.json", next);
-        V.accept = next; V.sum = null; V.failIndex = null; idsRender(); renderJob(); status(next[name] ? "Fehler zugelassen: " + name : "Zulassung aufgehoben: " + name);
+        V.accept = next; V.sum = null; V.failIndex = null; idsRender(); renderJob(); if (!V.ro && !myCheck()) idsDraft("save"); status(next[name] ? "Fehler zugelassen: " + name : "Zulassung aufgehoben: " + name);
       }
       return;
     }
@@ -719,6 +724,53 @@ function askOk(title, text, ok) {
     d.showModal();
   });
 }
+/* Vollständiges Ergebnis als Daten: alle Anforderungen, alle betroffenen Bauteile */
+function snapshot() {
+  const R = V.res, s = sum(), stTxt = { pass: "bestanden", fail: "nicht bestanden", acc: "zugelassen", na: "nichts gefunden" };
+  return { modell: V.model.name, version: V.fassung, ids: V.idsName, zeit: new Date().toISOString(), von: TC.user && TC.user.email, optionen: { nurSichtbare: /sichtbare/.test(R.note || ""), ohneStrukturelemente: $("oStruct").checked, datentypGenau: $("oTypes").checked }, notiz: R.note || "",
+    zusammenfassung: { bestanden: s.pass, nichtBestanden: s.fail, zugelassen: s.acc, ohneBauteil: s.na, bauteile: R.elements, bauteileMitFehlern: s.failedElements },
+    anforderungen: R.results.map(r => { const t = specTexts(r.spec); return { anforderung: r.spec.name, status: stTxt[eff(r)], passend: r.applicable, fehlerhaft: r.failEls.length, beschreibung: r.spec.description || "", quelle: r.spec.src || "", gilt: t[0], verlangt: t[1], gruende: r.reasons,
+      bauteile: r.failEls.map((x, n) => { const el = MODEL.elements[x]; return [el.guid, el.cls, el.name || "", r.failWhy[n]]; }) }; }),
+    hinweis: "bauteile: [GlobalId, IFC-Klasse, Name, Index in gruende]" };
+}
+/* Ergebnis-Daten wieder auf das geladene Modell legen */
+function fromSnapshot(d) {
+  const byGuid = new Map(MODEL.elements.map(el => [el.guid, el.i])); let lost = 0;
+  const results = (d.anforderungen || []).map(a => {
+    const failEls = [], failWhy = [];
+    for (const b of a.bauteile || []) { const i = byGuid.get(b[0]); if (i === undefined) { lost++; continue; } failEls.push(i); failWhy.push(b[3] || 0); }
+    const st = a.status === "bestanden" ? "pass" : a.status === "nichts gefunden" ? "na" : "fail";
+    return { spec: { name: a.anforderung, description: a.beschreibung || "", src: a.quelle || "", gilt: a.gilt || [], verlangt: a.verlangt || [], applicability: [], requirements: [] }, status: st, saved: a.status === "zugelassen" ? "acc" : st, applicable: a.passend || 0, failEls, failWhy, reasons: a.gruende || [] };
+  });
+  return { results, lost };
+}
+/* Zwischenstand einer noch nicht abgeschlossenen IDS-Prüfung: je Modellversion und Person im Browser dieses Computers */
+const DRAFTS = "bs-pf-ids-entwurf-1", idsDraftKey = () => "https://bs-pf.invalid/entwurf/" + [TC.project.id, V.key, V.fassung, TC.user.id].map(encodeURIComponent).join("/");
+async function idsDraft(op) {
+  try {
+    if (!window.caches || !V.key) return null; const st = await caches.open(DRAFTS), key = idsDraftKey();
+    if (op === "save") { await st.put(key, new Response(JSON.stringify(snapshot()))); return true; }
+    if (op === "drop") { await st.delete(key); V.draft = null; return true; }
+    const hit = await st.match(key); return hit ? await hit.json() : null;
+  } catch (e) { return null; }
+}
+async function checkDraft() { V.draft = null; const d = await idsDraft(); V.draft = d; updateButtons(); }
+async function restoreDraft() {
+  clearErr();
+  try {
+    const d = V.draft || await idsDraft(); if (!d) return;
+    status("Stelle Zwischenstand wieder her…"); await ensureModel();
+    const r = fromSnapshot(d), o = d.optionen || {};
+    $("oStruct").checked = !!o.ohneStrukturelemente; $("oTypes").checked = !!o.datentypGenau; $("oVisible").checked = !!o.nurSichtbare;
+    if (!V.idsName) V.idsName = d.ids || "";
+    V.ro = null; V.res = { results: r.results, elements: (d.zusammenfassung || {}).bauteile || MODEL.elements.length, checked: MODEL.elements, note: d.notiz || "", ms: 0, restored: d.zeit }; V.sum = null; V.failIndex = null; V.open = -1;
+    V.saved = true; V.draft = null;
+    $("idsFilter").value = sum().fail ? "fail" : ""; idsRender(); updateButtons(); renderJob();
+    status("Zwischenstand vom " + fmtTime(d.zeit) + " wiederhergestellt" + (r.lost ? " (" + r.lost + " Befunde betreffen Bauteile, die im geladenen Modell fehlen)" : "") + ". Mit «Prüfung abschliessen» wird er verbindlich.");
+  } catch (err) { fail(err); }
+}
+/* Seite verlassen oder neu laden mit offener Prüfung: der Browser fragt nach */
+window.addEventListener("beforeunload", e => { if (V.res && !V.ro && !myCheck()) { e.preventDefault(); e.returnValue = ""; } });
 /* Prüfung abschliessen: Ergebnis endgültig zum Modell speichern; danach ist diese Modellversion für dieselbe Person gesperrt */
 $("idsDone").onclick = async e => {
   const b = e.currentTarget; if (!V.res || V.ro) return;
@@ -730,19 +782,14 @@ $("idsDone").onclick = async e => {
       (sa ? "Als Super Admin kannst du diese Modellversion danach trotzdem erneut prüfen." : "Danach kannst du diese Modellversion nicht noch einmal prüfen. Eine neue Prüfung ist erst mit einer neuen Modellversion möglich.") + "\n\nBCF-Themen zu den Fehlern kannst du auch nach dem Abschliessen noch erstellen.", "Abschliessen")) { updateButtons(); return; }
     /* Vollständiges Ergebnis (alle Anforderungen, alle betroffenen Bauteile) als eigene Datei, dazu der Excel-Bericht */
     const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15), base = String(V.model.name).replace(/\.ifc$/i, "").replace(/[^\wäöüÄÖÜ .-]+/g, "_");
-    const failed = R.results.filter(r => r.failEls.length), stTxt = { pass: "bestanden", fail: "nicht bestanden", acc: "zugelassen", na: "nichts gefunden" };
-    const detail = { modell: V.model.name, version: V.fassung, ids: V.idsName, zeit: new Date().toISOString(), von: TC.user && TC.user.email, optionen: { nurSichtbare: /sichtbare/.test(R.note || ""), ohneStrukturelemente: $("oStruct").checked, datentypGenau: $("oTypes").checked },
-      zusammenfassung: { bestanden: s.pass, nichtBestanden: s.fail, zugelassen: s.acc, ohneBauteil: s.na, bauteile: R.elements, bauteileMitFehlern: s.failedElements },
-      anforderungen: R.results.map(r => { const t = specTexts(r.spec); return { anforderung: r.spec.name, status: stTxt[eff(r)], passend: r.applicable, fehlerhaft: r.failEls.length, beschreibung: r.spec.description || "", quelle: r.spec.src || "", gilt: t[0], verlangt: t[1], gruende: r.reasons,
-        bauteile: r.failEls.map((x, n) => { const el = MODEL.elements[x]; return [el.guid, el.cls, el.name || "", r.failWhy[n]]; }) }; }),
-      hinweis: "bauteile: [GlobalId, IFC-Klasse, Name, Index in gruende]" };
+    const failed = R.results.filter(r => r.failEls.length), detail = snapshot();
     status("Speichere Ergebnis…");
     const dName = "IDS-Ergebnis_" + base + "_" + stamp + ".json", ef = await subFolder("Ergebnisse"), up = await TC.uploadText(ef.id, dName, JSON.stringify(detail));
     let xName = ""; try { const w = workbook(), bf = await subFolder("Berichte"); await TC.uploadText(bf.id, w.name, w.bytes); xName = w.name; } catch (x) { console.warn("Excel-Bericht nicht abgelegt", x); }
     await PROC.saveCheck(V.key, V.fassung, { pass: s.pass, fail: s.fail, na: s.na + s.acc }, { datei: V.model.name, ids: V.idsName, bauteile: R.elements, bauteileMitFehlern: s.failedElements, zugelassen: s.acc, nurSichtbare: detail.optionen.nurSichtbare, ohneStrukturelemente: detail.optionen.ohneStrukturelemente, datentypGenau: detail.optionen.datentypGenau,
       abgeschlossen: true, ergebnisId: (up && (up.fileId || (up.file && up.file.id) || up.id)) || "", ergebnisDatei: TC.DATA_PATH + "/Ergebnisse/" + dName, bericht: xName ? TC.DATA_PATH + "/Berichte/" + xName : "",
       nichtBestanden: s.valid.map(r => ({ anforderung: r.spec.name, passend: r.applicable, fehlerhaft: r.failEls.length })) });
-    status("Prüfung abgeschlossen und gespeichert, mit allen " + failed.reduce((n, r) => n + r.failEls.length, 0) + " Einzelbefunden: " + TC.DATA_PATH + "/Ergebnisse/" + dName + (xName ? " · Excel-Bericht in «Berichte»" : " · Excel-Bericht konnte nicht abgelegt werden") + ". Das Ergebnis erscheint beim Modell in «Prüfung & Freigabe»."); renderJob();
+    status("Prüfung abgeschlossen und gespeichert, mit allen " + failed.reduce((n, r) => n + r.failEls.length, 0) + " Einzelbefunden: " + TC.DATA_PATH + "/Ergebnisse/" + dName + (xName ? " · Excel-Bericht in «Berichte»" : " · Excel-Bericht konnte nicht abgelegt werden") + ". Das Ergebnis erscheint beim Modell in «Prüfung & Freigabe»."); await idsDraft("drop"); renderJob();
   } catch (err) { fail(err); }
   updateButtons();
 };
@@ -756,13 +803,7 @@ async function idsView(ev) {
     if (!id && c.ergebnisDatei) { const f = await TC.dataSub(["Ergebnisse"], false), nm = String(c.ergebnisDatei).split("/").pop(), it = f && (await TC.items(f.id)).find(i => i.name === nm); id = it && it.id; }
     if (!id) throw new Error("Zu dieser Prüfung ist kein vollständiges Ergebnis abgelegt (sie wurde mit einer älteren Version der Extension gespeichert).");
     const d = JSON.parse(new TextDecoder().decode(await TC.downloadBytes(id)));
-    const byGuid = new Map(MODEL.elements.map(el => [el.guid, el.i])); let lost = 0;
-    const results = (d.anforderungen || []).map(a => {
-      const failEls = [], failWhy = [];
-      for (const b of a.bauteile || []) { const i = byGuid.get(b[0]); if (i === undefined) { lost++; continue; } failEls.push(i); failWhy.push(b[3] || 0); }
-      const st = a.status === "bestanden" ? "pass" : a.status === "nichts gefunden" ? "na" : "fail";
-      return { spec: { name: a.anforderung, description: a.beschreibung || "", src: a.quelle || "", gilt: a.gilt || [], verlangt: a.verlangt || [], applicability: [], requirements: [] }, status: st, saved: a.status === "zugelassen" ? "acc" : st, applicable: a.passend || 0, failEls, failWhy, reasons: a.gruende || [] };
-    });
+    const { results, lost } = fromSnapshot(d);
     const z = d.zusammenfassung || {};
     V.ro = { von: PROC.nameOf(ev.user), user: ev.user, ts: ev.ts, z, ids: d.ids || c.ids || "", lost, alt: !results.some(r => r.status !== "fail") && (z.bestanden || z.ohneBauteil) > 0 };
     V.res = { results, elements: z.bauteile || MODEL.elements.length, checked: MODEL.elements, note: "", ms: 0 }; V.sum = null; V.failIndex = null; V.open = -1;
@@ -776,6 +817,8 @@ async function idsView(ev) {
 async function idsViewClose() { V.ro = null; V.res = null; V.sum = null; V.failIndex = null; $("idsOut").hidden = true; try { await resetColors(); } catch (e) { /* Viewer nicht bereit */ } updateButtons(); renderJob(); status("Ansicht geschlossen."); }
 const checkEvent = (ts, user) => PROC.events.find(e => e.type === "ids" && e.ts === +ts && e.user === user);
 document.addEventListener("click", e => {
+  if (e.target.id === "idsDraftGo") return restoreDraft();
+  if (e.target.id === "idsDraftNo") return idsDraft("drop").then(updateButtons);
   const t = e.target.closest("button[data-ids], #idsRoX"); if (!t) return;
   if (t.id === "idsRoX") return idsViewClose();
   const [ts, user] = t.dataset.ids.split("|"), ev = checkEvent(ts, user);
@@ -819,7 +862,7 @@ async function start() {
     if (!PROC.can.nutzen) { document.querySelector("main").innerHTML = '<h1>Prüfung</h1><div class="warn">Du hast keine Berechtigung für diese Extension. Bitte wende dich an die Projektadministration.</div>'; return; }
     matchRow(); await renderJob(); renderSrc("sv"); renderSrc("ids");
     await defs; if (V.res) { V.sum = null; idsRender(); }
-    updateButtons(); pendingView();
+    updateButtons(); pendingView(); await checkDraft();
   } catch (e) { status("Keine Verbindung."); fail(e); }
 }
 start();
