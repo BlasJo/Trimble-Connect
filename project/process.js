@@ -20,7 +20,7 @@ const PROC = {
     try { const me = await TC.rest("projects/" + TC.project.id + "/users/me"); this.isAdmin = !!me && me.role === "ADMIN"; if (me && me.id) TC.user.id = me.id; } catch (e) { this.isAdmin = false; }
   },
   /* ---- Berechtigungen: Projekt-Admins dürfen immer alles; sonst gemäss Einstellung (alle / nur Admins / gewählte Gruppen und Personen) ---- */
-  RIGHTS: { nutzen: ["Extension benutzen (Übersicht sehen, prüfen)", "alle"], verwalten: ["Prüfende zuweisen, Stufen vorzeitig abschliessen, IDS-Fehler akzeptieren", "admin"], kopieren: ["Freigegebene Dokumente bereitstellen (in die Zielordner kopieren)", "admin"], ansichten: ["Ansichten «Auswertung», «Termine» und «Personen» nutzen", "admin"], extra: ["Ablage-Hinweise «Nicht im Modellplan» sehen", "alle"], dup: ["Ablage-Hinweise «Doppelablagen» sehen", "alle"], loeschen: ["Doppelablagen löschen", "admin"], einstellungen: ["Reiter «Einstellungen» sehen und Einstellungen ändern", "admin"],
+  RIGHTS: { nutzen: ["Extension benutzen (Übersicht sehen, prüfen)", "alle"], verwalten: ["Prüfende zuweisen, Stufen vorzeitig abschliessen, IDS-Fehler akzeptieren", "admin"], kopieren: ["Abgaben: Versionen vormerken und Dokumente abgeben (in den Ordner der Abgabe kopieren)", "admin"], ansichten: ["Ansichten «Auswertung», «Termine» und «Personen» nutzen", "admin"], extra: ["Ablage-Hinweise «Nicht im Modellplan» sehen", "alle"], dup: ["Ablage-Hinweise «Doppelablagen» sehen", "alle"], loeschen: ["Doppelablagen löschen", "admin"], einstellungen: ["Reiter «Einstellungen» sehen und Einstellungen ändern", "admin"],
     superadmin: ["Super Admin: Stufen überspringen, Modell direkt freigeben, Prüfungen und Stufen rückgängig machen", "auswahl"] },
   groups: [], can: { nutzen: true, verwalten: false, kopieren: false, ansichten: false, extra: true, dup: true, loeschen: false, einstellungen: false, superadmin: false }, _groupUsers: {},
   rightOf(cfg, key) { const r = (cfg.rechte || {})[key] || {}; return { modus: r.modus || this.RIGHTS[key][1], gruppen: r.gruppen || [], personen: r.personen || [] }; },
@@ -294,14 +294,14 @@ const PROC = {
   /* Ein Dokument eines Pakets abgeben: vorgemerkte Version in den Zielordner der Abgabe kopieren (wenn einer gewählt ist) und festhalten */
   async abgeben(cfg, row, a) {
     const pin = a.pin; if (!pin) throw new Error("Keine Version vorgemerkt.");
-    const c = await this.content(pin.ev), cur = row.fassungen.includes(pin.f), ver = cur ? row.file.versionId : c.tcVersionId; let zielPfad = "";
+    const c = pin.ev ? await this.content(pin.ev) : {}, cur = row.fassungen.includes(pin.f), ver = cur ? row.file.versionId : c.tcVersionId; let zielPfad = "";
     if (a.zielOrdnerId) {
       if (!ver) throw new Error("Die vorgemerkte Version ist in Trimble Connect nicht mehr auffindbar.");
       const z = { zielOrdnerId: a.zielOrdnerId, quellOrdnerId: "", zielMap: {} }, t = this.copyTarget(z, row.file.parentId, row.file.path); if (!t) throw new Error("Der Zielordner der Abgabe wurde nicht gefunden.");
       if (row.file.parentId === t.id) throw new Error("Quelle und Ziel sind derselbe Ordner.");
       await TC.rest("files", { method: "POST", body: { parentId: t.id || await this.ensureFolder(z, t.path), parentType: "FOLDER", fromFileVersionId: ver, mergeExisting: true } }); zielPfad = t.path;
     }
-    return this.write({ fileId: row.key, versionId: pin.f, stage: a.key, type: "adone", value: "d" + this.dayStamp(a.termin) }, { datei: row.datei, abgabe: a.name, termin: a.termin, zielPfad, tcVersionId: ver || null, revision: c.revision ?? null });
+    return this.write({ fileId: row.key, versionId: pin.f, stage: a.key, type: "adone", value: "d" + this.dayStamp(a.termin) }, { datei: row.datei, abgabe: a.name, termin: a.termin, zielPfad, tcVersionId: ver || null, revision: c.revision ?? (cur && typeof row.file.revision === "number" ? row.file.revision : null), ohneTermin: !!a.frei });
   },
   /* Frühere Versionen mit Ereignissen */
   otherVersions(row) {
