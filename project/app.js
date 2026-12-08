@@ -235,6 +235,7 @@ async function logHtml(row) {
     if (e.type === "notify") return [e.stage === "rej" ? "Rückweisung gemeldet" : st + ": Prüfende benachrichtigt", "", Object.keys(c.todos || {}).map(nameOf).join(", "), null];
     if (e.type === "ids") { const m = /^p(\d+)f(\d+)n(\d+)$/.exec(e.value || ""); return ["IDS-Prüfung gespeichert", m ? m[1] + " bestanden · " + m[2] + " nicht bestanden" : "", [c.ids || "", c.ergebnisDatei ? "Alle Befunde: " + c.ergebnisDatei : "", c.bericht ? "Excel: " + c.bericht : ""].filter(Boolean).join(" · "), c.bcf]; }
     if (e.type === "sv") { const m = /^o(\d+)b(\d+)n(\d+)$/.exec(e.value || ""); return ["Farbprüfung ausgewertet", m ? m[1] + " vollständig · " + m[2] + " mit fehlenden Werten · " + m[3] + " ohne Bauteile" : "", c.dateien || "", null]; }
+    if (e.type === "remind") return [st + ": Prüfende erinnert", "", ((c.an || []).map(nameOf).join(", ")) + " (Kommentar im ToDo)", null];
     if (e.type === "todos") return ["Offene ToDos geschlossen (neue Version geliefert)", "", (e.value || "").replace(/^n/, "") + " ToDo(s)", null];
     if (e.type === "copy") return ["Bereitgestellt" + (c.fuer ? " für «" + c.fuer + "»" : "") + " (in den Zielordner kopiert)", "", c.zielPfad || "", null];
     return [e.type, e.value || "", "", null];
@@ -310,6 +311,8 @@ function renderSettings() {
   }
   renderZiele();
   $("bTags").disabled = !S.can.verwalten;
+  $("sFirst").checked = !!S.cfg.notifyFirst; $("sFirst").disabled = !S.can.einstellungen; $("sFirst").onchange = () => { S.cfg.notifyFirst = $("sFirst").checked ? new Date().toISOString() : ""; $("sFirstInfo").textContent = S.cfg.notifyFirst ? "Gilt für Lieferungen ab jetzt (nach dem Speichern)." : ""; };
+  $("sFirstInfo").textContent = S.cfg.notifyFirst ? "Eingeschaltet seit " + fmtTime(S.cfg.notifyFirst) + " – gilt für Lieferungen ab diesem Zeitpunkt." : "";
   $("sTags").checked = !!S.cfg.tags; $("sTags").disabled = !S.can.einstellungen; $("sTags").onchange = () => { S.cfg.tags = $("sTags").checked; };
   renderProcSettings();
 }
@@ -528,7 +531,7 @@ async function openCheckFile(kind, file) {
 }
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -709,6 +712,14 @@ $("tPlan").addEventListener("click", e => {
   setTimeout(() => document.addEventListener("mousedown", close, true), 0);
   m.onclick = ev => { const o = ev.target.closest("button[data-op]"); if (!o) return; S.cf[id] = Object.assign(S.cf[id] || {}, { op: o.dataset.op }); close(); renderHead(); renderBody(); const inp = document.querySelector('#tPlan input[data-cf="' + CSS.escape(id) + '"]'); if (inp && !inp.disabled) inp.focus(); };
 });
+/* Alle Personen erinnern, deren Prüfung überfällig ist (Kommentar ins bestehende ToDo) */
+$("bRemind").onclick = async e => {
+  const b = e.currentTarget, rows = S.rows.filter(r => PROC.isLate(r)); if (!rows.length) return;
+  if (!await confirmDlg("Überfällige erinnern?", '<p>' + rows.length + ' Modell(e) mit überfälliger Prüfung. Die Personen, die noch nicht geprüft haben, bekommen eine Erinnerung als Kommentar in ihr bestehendes ToDo. Es wird kein neues ToDo angelegt.</p>', "Ja, erinnern")) return;
+  b.disabled = true; const tot = { sent: 0, ohne: [], errors: [] };
+  for (const [i, r] of rows.entries()) { $("copyMsg").textContent = "Erinnere… " + (i + 1) + " / " + rows.length; try { const x = await PROC.remind(S.cfg, r, PROC.nameOf(myId())); tot.sent += x.sent; tot.ohne.push(...x.ohne); tot.errors.push(...x.errors); } catch (x) { tot.errors.push(r.datei + ": " + x.message); } }
+  tot.ohne = [...new Set(tot.ohne)]; $("copyMsg").textContent = ""; b.disabled = false; toast(PROC.remindText(tot)); if (tot.errors.length) console.warn(tot.errors);
+};
 $("bCols").onclick = async () => {
   const cols = planCols().filter(c => !c.fix);
   const sel = await pickItems("Spalten ein- und ausblenden", cols.map(c => ({ id: c.id, label: (c.grp ? c.grp + " › " : "") + c.title.replace(" ●", "") })), cols.filter(c => !S.hide.has(c.id)).map(c => c.id));
@@ -727,6 +738,8 @@ function show() {
   renderFilters(); renderPlan(); renderLists(); renderTestBar(); loadRevs();
   $("bCopy").hidden = !(S.can.kopieren && PROC.ziele(S.cfg).some(z => z.zielOrdnerId));
   if (S.cfg.tags && S.can.verwalten && !TC.isPopout) PROC.syncTags(S.cfg, S.rows).then(t => { if (t) fail(new Error(t.trim())); });
+  $("bRemind").hidden = !(S.can.verwalten && S.rows.some(r => PROC.isLate(r)));
+  if (!TC.isPopout && S.cfg.notifyFirst) PROC.notifyFirstAll(S.cfg, S.rows).then(r => { if (r.sent) { toast(r.sent + " ToDo(s) für die erste Prüfstufe erstellt (neu gelieferte Modelle)."); renderPlan(); } if (r.errors.length) console.warn("ToDos erste Stufe", r.errors); }).catch(e => console.warn(e));
   if (!TC.isPopout) PROC.closeOldTodos(S.rows, S.can.verwalten).then(r => { if (r.errors.length) console.warn("ToDos nicht geschlossen", r.errors); }).catch(e => console.warn(e));
   $("sub").textContent = "Letzter Abgleich mit dem Modellplan: " + fmtTime(Date.now());
 }
@@ -775,7 +788,7 @@ async function renderDetail(msg) {
     if (i > p.index && p.status !== "released") return;
     h += '<h2>' + (i + 1) + ' ' + esc(st.name) + (st.closedEarly ? ' <span class="pill p-wait">vorzeitig abgeschlossen</span>' : '') + '</h2>';
     h += st.persons.map(u => { const v = st.votes[u], c = v && v.content && v.content.kommentar; return '<div class="vote"><span><b>' + esc(nameOf(u)) + '</b>' + (v ? ' <span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + '</span><span>' + votePill(v) + (v && S.can.superadmin ? ' <button class="sm" data-undo="' + esc(st.key) + '" data-u="' + esc(u) + '" title="Diese Prüfung rückgängig machen">↶</button>' : '') + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut">Gemeldet ohne ' + esc(v.content.ohne.join(" und ")) + '</span>' : '') + (v && v.content && v.content.bcf ? '<span class="c">BCF-Thema: ' + esc(v.content.bcf.titel || v.content.bcf.guid || "erstellt") + '</span>' : '') + '</div>'; }).join("") || '<p class="mut small">Niemand zugewiesen.</p>';
-    if (S.can.verwalten && !st.complete) h += '<div class="btns"><button class="sm" data-assign="' + esc(st.key) + '">Prüfende für dieses Modell ändern</button>' + (i === p.index && Object.keys(st.votes).length && Object.keys(st.votes).length < st.persons.length ? '<button class="sm" data-early="' + esc(st.key) + '">Stufe ohne fehlende Prüfungen abschliessen</button>' : '') + '</div>';
+    if (S.can.verwalten && !st.complete) h += '<div class="btns"><button class="sm" data-assign="' + esc(st.key) + '">Prüfende für dieses Modell ändern</button>' + (i === p.index && p.status === "running" && st.persons.some(u => !st.votes[u]) ? '<button class="sm" data-remind="1" title="Schreibt eine Erinnerung als Kommentar in das bestehende ToDo der Personen, die noch nicht geprüft haben. Es wird kein neues ToDo angelegt.">Prüfende erinnern</button>' : '') + (i === p.index && Object.keys(st.votes).length && Object.keys(st.votes).length < st.persons.length ? '<button class="sm" data-early="' + esc(st.key) + '">Stufe ohne fehlende Prüfungen abschliessen</button>' : '') + '</div>';
     if (S.can.superadmin && (st.complete || Object.keys(st.votes).length)) h += '<div class="btns"><button class="sm" data-undo="' + esc(st.key) + '">Stufe «' + esc(st.name) + '» zurücksetzen</button></div>';
   });
   if (S.can.superadmin && (p.status === "running" || p.status === "unassigned")) h += '<div class="form"><b>Super Admin</b><div class="btns"><button class="sm" data-skip="one">Stufe «' + esc(cur.name) + '» überspringen</button><button class="sm" data-skip="all">Modell direkt freigeben (alle Stufen überspringen)</button></div></div>';
@@ -821,6 +834,11 @@ $("dlg").addEventListener("click", async e => {
       const ok = await TC.api.extension.goTo("3dviewer", { projectId: TC.project.id, modelId: row.file.id, versionId: row.file.versionId, topicId: t.dataset.bcf });
       if (ok === false) toast("Trimble Connect hat das BCF nicht geöffnet. Du findest es links unter «BCF-Themen».");
       return;
+    }
+    if (t.dataset.remind) {
+      t.disabled = true; t.textContent = "Wird gesendet…";
+      const r = await PROC.remind(S.cfg, row, PROC.nameOf(myId()));
+      return renderDetail(PROC.remindText(r));
     }
     if (t.dataset.ids) { // gespeicherte IDS-Prüfung im 3D-Viewer ansehen: Auftrag für die Viewer-Extension hinterlegen, dann das Modell öffnen
       const [ts, user] = t.dataset.ids.split("|");

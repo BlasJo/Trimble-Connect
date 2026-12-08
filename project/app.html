@@ -18,7 +18,7 @@
     <select id="fArt" aria-label="Dokumenttyp" hidden></select><select id="fObj" aria-label="Objekt" hidden></select><select id="fFach" aria-label="Fachbereich" hidden></select><select id="fStat" aria-label="Status" hidden></select><select id="fDue" aria-label="Massgebender Termin" hidden></select>
     <input type="search" id="fQ" placeholder="Suche (Dateiname, Kürzel …)" aria-label="Suche">
     <span id="count" hidden></span><button id="bPick" class="sm" hidden></button>
-    <span class="fr"><span class="mut small" id="copyMsg"></span><button id="bCols" class="sm" title="Spalten der Tabelle ein- und ausblenden (wird für dich in diesem Browser gespeichert)">Spalten…</button><button id="bCopy" class="sm" hidden>Bereitstellen…</button></span>
+    <span class="fr"><span class="mut small" id="copyMsg"></span><button id="bRemind" class="sm" hidden title="Erinnert alle Personen, deren Prüfung überfällig ist, mit einem Kommentar in ihrem bestehenden ToDo">Überfällige erinnern</button><button id="bCols" class="sm" title="Spalten der Tabelle ein- und ausblenden (wird für dich in diesem Browser gespeichert)">Spalten…</button><button id="bCopy" class="sm" hidden>Bereitstellen…</button></span>
   </div>
   <div class="warn small" id="revNote" hidden></div>
   <div class="tblwrap"><table id="tPlan"></table></div>
@@ -76,6 +76,7 @@
 </div>
 <div class="sc" data-c="allg">
   <h2>Status im Explorer</h2>
+  <div class="chk"><input type="checkbox" id="sFirst"><label for="sFirst">Erste Prüfstufe benachrichtigen: Für neu gelieferte Modelle bekommen die Prüfenden der ersten Stufe ein ToDo. Es entsteht, sobald jemand «Prüfung &amp; Freigabe» öffnet. <span class="mut" id="sFirstInfo"></span></label></div>
   <div class="chk"><input type="checkbox" id="sTags"><label for="sTags">Prüfstatus als Tag an der Modelldatei setzen (im Explorer in der Spalte «Kennungen» sichtbar, mit der Bezeichnung der laufenden Stufe, z. B. «Eigenprüfung», sowie «Freigegeben» und «Abgelehnt»)</label></div>
   <p class="mut small">Einen Status erhalten nur Modelle, die im Modellplan stehen und geliefert sind. Nach dem Einschalten bitte «Speichern» klicken; danach wird der Status bei jeder Prüfung und beim Öffnen der Übersicht nachgeführt.</p>
   <div class="btns"><button id="bTags">Status jetzt abgleichen</button><span class="small" id="tagMsg"></span></div>
@@ -94,7 +95,7 @@
 </div>
   <div class="foot"><button id="bPrev">‹ Zurück</button><button id="bSave" class="pri">Speichern und weiter ›</button><button id="bSaveOnly">Speichern</button><span class="mut small" id="setStep"></span><span class="mut small" id="saveMsg"></span></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_BS-Extensions/Prüfung und Freigabe/Einstellungen/config.json». Der Modellplan kann an beliebiger Stelle im Projekt liegen. Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 65 · 08.12.2026 09:38</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 66 · 08.12.2026 09:47</span></p>
 </div></div>
 </section>
 </main>

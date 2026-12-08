@@ -222,8 +222,8 @@ const PROC = {
     const nameOf = id => this.nameOf(id);
     const st = this.state(cfg, row), fileId = row.key, versionId = row.fassung, errors = [], todos = {};
     let stage = null, targets = [], title = "", text = "", days = 7;
-    if (st.status === "running" && st.index > 0 && !st.stages[st.index].notify) {
-      const s = st.stages[st.index]; stage = s.key; targets = s.persons; days = s.frist;
+    if (st.status === "running" && (st.index > 0 || this.firstWanted(cfg, row)) && !st.stages[st.index].notify) {
+      const s = st.stages[st.index]; stage = s.key; targets = s.persons.filter(u => !s.votes[u]); days = s.frist;
       title = s.name + ": " + row.datei;
       text = "Das Modell «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»). Bitte in Trimble Connect unter «Prüfung & Freigabe» das Modell öffnen, prüfen und das Ergebnis melden.";
     } else if (st.status === "rejected" && !st.rejectNotify) {
@@ -257,6 +257,31 @@ const PROC = {
     }
     return { closed, errors };
   },
+  /* Erste Stufe: nur wenn in den Einstellungen eingeschaltet, und nur für Lieferungen nach dem Einschalten (sonst entstünden ToDos für alles, was schon im Projekt liegt) */
+  firstWanted(cfg, row) { const ab = Date.parse(cfg.notifyFirst || ""); return isFinite(ab) && !!row.file && Date.parse(row.file.modifiedOn) >= ab; },
+  async notifyFirstAll(cfg, rows) {
+    let sent = 0; const errors = [];
+    for (const row of rows) {
+      const p = row.proc; if (!row.file || !p || p.status !== "running" || p.index !== 0 || p.stages[0].notify || !this.firstWanted(cfg, row)) continue;
+      try { const n = await this.notifyNext(cfg, row); sent += n.sent; errors.push(...n.errors); row.proc = this.state(cfg, row); } catch (e) { errors.push(row.datei + ": " + e.message); }
+    }
+    return { sent, errors };
+  },
+  /* Erinnerung: Kommentar in das bestehende ToDo der Personen, die in der laufenden Stufe noch nicht geprüft haben. Es wird nie ein neues ToDo angelegt. */
+  async remind(cfg, row, by) {
+    const p = this.state(cfg, row), out = { sent: 0, ohne: [], errors: [] };
+    if (p.status !== "running") return out;
+    const st = p.stages[p.index], c = st.notify ? await this.content(st.notify) : {}, an = [];
+    const text = "Erinnerung: Das Modell «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + st.name + "»)." + (by ? " Erinnert von " + by + "." : "");
+    for (const u of st.persons) {
+      if (st.votes[u] || this.isTest(u)) continue;
+      const id = c.todos && c.todos[u]; if (!id) { out.ohne.push(this.nameOf(u)); continue; }
+      try { await TC.rest("comments", { method: "POST", body: { objectId: id, objectType: "TODO", description: text } }); out.sent++; an.push(u); } catch (e) { out.errors.push(this.nameOf(u) + ": " + e.message); }
+    }
+    if (out.sent) await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "remind", value: "n" + out.sent }, { an, datei: row.datei });
+    return out;
+  },
+  remindText(r) { return (r.sent ? r.sent + " Erinnerung(en) ins bestehende ToDo geschrieben." : "Keine Erinnerung geschrieben.") + (r.ohne.length ? " Kein ToDo vorhanden für: " + r.ohne.join(", ") + "." : "") + (r.errors.length ? " Fehler: " + r.errors.join("; ") : ""); },
   notifyText(n) {
     let t = "";
     if (n.sent) t += n.stage === "rej" ? " Die Modellierenden wurden per ToDo über die Rückweisung informiert." : " " + n.sent + " ToDo(s) für die nächste Stufe angelegt.";
