@@ -1032,10 +1032,16 @@ async function abGo(id) {
   if (!await confirmDlg((p.closed ? "Nachreichen: " : "Paket abgeben: ") + p.name + " · " + fmtDate(p.ts), '<p><b>' + p.ready.length + (p.ready.length === 1 ? " Dokument wird" : " Dokumente werden") + ' abgegeben</b>' + (fo ? ' und in den Ordner «' + esc(fo) + '» kopiert' : ' (festgehalten, ohne Kopie in einen Ordner)') + '.</p>' +
     (p.miss.length ? '<p class="abw">' + p.miss.length + ' Dokument(e) haben keine vorgemerkte Version und werden als «nicht abgegeben» ausgewiesen. Sie können später nachgereicht werden.</p>' : '') +
     '<ul class="small" style="max-height:30vh;overflow:auto">' + p.ready.map(x => '<li>' + esc(x.r.datei) + ' · ' + abVer(x.r, x.a.pin.f) + '</li>').join("") + '</ul><p class="small mut">Die abgegebenen Versionen sind danach gesperrt und lassen sich nicht mehr tauschen.</p>', p.closed ? "Nachreichen" : "Paket abgeben")) return;
-  let ok = 0; const errs = [];
-  for (const x of p.ready) { $("sub").textContent = "Gebe ab… " + (ok + errs.length + 1) + " von " + p.ready.length; try { await PROC.abgeben(S.cfg, x.r, x.a); ok++; } catch (e) { errs.push(x.r.datei + ": " + e.message); } }
+  let ok = 0, dup = 0; const errs = [];
+  /* Stand neu lesen: hat inzwischen jemand anderes abgegeben oder anders vorgemerkt, gilt das (nichts doppelt kopieren) */
+  $("sub").textContent = "Prüfe den aktuellen Stand…"; try { await PROC.load(); } catch (e) { console.warn(e); }
+  for (const x of p.ready) { $("sub").textContent = "Gebe ab… " + (ok + dup + errs.length + 1) + " von " + p.ready.length;
+    const a = ((PROC.abgInfo(S.cfg, x.r) || {}).list || []).find(y => y.key === x.a.key);
+    if (!a || a.done || a.skip || !a.pin) { dup++; continue; }
+    try { await PROC.abgeben(S.cfg, x.r, a); ok++; } catch (e) { errs.push(x.r.datei + ": " + e.message); } }
   $("sub").textContent = ""; abRefresh();
-  if (errs.length) fail(new Error(ok + " abgegeben, " + errs.length + " nicht: " + errs.join(" · "))); else toast(ok + (ok === 1 ? " Dokument" : " Dokumente") + " abgegeben.");
+  const dt = dup ? " " + dup + " waren inzwischen schon abgegeben oder geändert und wurden übersprungen." : "";
+  if (errs.length) fail(new Error(ok + " abgegeben, " + errs.length + " nicht: " + errs.join(" · ") + dt)); else toast(ok + (ok === 1 ? " Dokument" : " Dokumente") + " abgegeben." + dt);
 }
 $("abgBox").addEventListener("click", async e => {
   const t = e.target.closest("button, a"); if (!t) return;
