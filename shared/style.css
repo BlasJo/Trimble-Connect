@@ -181,3 +181,20 @@ table.edt th{white-space:nowrap}table.edt select{min-width:74px}table.edt input.
 #phases .pipe .kpi:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--ink)}
 #phases .att .kpi{background:#fff;border:1px solid var(--line)}#phases .att .kpi:not([data-zero]):not(.on){border-color:#CC8400;background:#FAEFD6}#phases .att .kpi.on{border-color:var(--red);background:var(--sel)}
 #idsKpi button.kpi{font:inherit;font-size:12.5px;cursor:pointer}#idsKpi button.kpi b{display:block}
+
+/* Farbansichten: Stand je Ansicht farblich (rot = Bauteile ohne Wert, grün = vollständig, grau = betrifft kein Bauteil) */
+#svList .it .dot{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--line);background:#fff}
+#svList .it.r-ok .dot{background:var(--ok);border-color:var(--ok)}#svList .it.r-bad .dot{background:var(--bad);border-color:var(--bad)}
+#svList .it.r-ok{box-shadow:inset 3px 0 0 var(--ok)}#svList .it.r-bad{box-shadow:inset 3px 0 0 var(--bad)}
+#svList .it.r-none{background:#FAFAFC}#svList .it.r-none .n{color:#8E8E93}
+#svList .gs{float:right;font-weight:400}#svList .gs i{font-style:normal;margin-left:8px;white-space:nowrap}
+#svList .gs .g-bad{color:var(--bad);font-weight:600}#svList .gs .g-ok{color:var(--ok)}#svList .gs .g-none{color:#8E8E93}
+#svList .sg.empty .grp{color:#8E8E93;font-weight:400}
+#svList.hit .it.r-none,#svList.hit .sg.empty{display:none}
+/* Farbliste: Kachel aufklappen und Bauteile einzeln durchgehen */
+#svLegend .lgr{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}#svLegend .lgr .it{border-bottom:0;flex:1 1 auto;min-width:0}
+#svLegend .tw2{flex:0 0 28px;border:0;border-right:1px solid var(--line);border-radius:0;background:#fff;padding:0;cursor:pointer;font-size:12px}#svLegend .tw2:hover:not(:disabled){background:var(--pan)}
+#svLegend .els{border-bottom:1px solid var(--line);background:var(--pan);padding:4px 6px 6px 28px;max-height:260px;overflow:auto}
+#svLegend .els .nav{display:flex;align-items:center;gap:8px;position:sticky;top:-4px;background:var(--pan);padding:2px 0 4px}#svLegend .els .nav .chk{margin:0 0 0 auto}
+#svLegend .el{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:#fff;padding:4px 8px;cursor:pointer;font-size:12.5px}
+#svLegend .el .n{overflow-wrap:anywhere}#svLegend .el .c{color:var(--mut);white-space:nowrap}#svLegend .el.on{background:var(--sel);font-weight:600}

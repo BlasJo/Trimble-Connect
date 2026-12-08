@@ -765,7 +765,8 @@ async function renderDetail(msg) {
   let h = '<div class="top"><h2 style="margin:0">' + esc(row.datei) + '</h2><button class="sm" id="dClose">Schliessen</button></div>' +
     '<p class="mut small">' + esc(row.objekt + " · " + row.modell + " · " + row.bauteil) + ' · Ordner ' + esc(row.file.path || "/") + ' · aktuelle Version vom ' + fmtDate(row.file.modifiedOn) + ' · <a href="#" id="d3d">' + (row.art === "Modell" ? "im 3D-Viewer öffnen" : "Datei öffnen") + '</a>' + (row.begleit && row.begleit.length ? ' · Begleitdateien: ' + esc(row.begleit.map(f => f.name).join(", ")) : '') + '</p>';
   if (msg) h += '<div class="hint">' + esc(msg) + '</div>';
-  h += PROC.stepsHtml(p, fmtDate);
+  const checks = PROC.checksByUser(row.keys, row.fassungen);
+  h += PROC.stepsHtml(p, fmtDate, checks);
   if (p.status === "released") h += '<div class="hint"><b>Freigegeben.</b> Alle Stufen sind für diese Version abgeschlossen.</div>';
   if (p.status === "rejected") h += '<div class="warn"><b>Zurückgewiesen in «' + esc(cur.name) + '».</b> Die Prüfung beginnt wieder bei der ersten Stufe, sobald eine neue Version hochgeladen ist.</div>';
   if (p.status === "unassigned") h += '<div class="warn"><b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b> ' + (S.can.verwalten ? "Bitte unten Personen zuweisen oder die Kürzel in den Einstellungen zuordnen." : "Bitte an die Projektadministration wenden.") + '</div>';
@@ -783,11 +784,13 @@ async function renderDetail(msg) {
       Object.entries(PROC.VOTES).map(([k, t]) => '<label><input type="radio" name="vote" value="' + k + '"' + (mine && mine.value === k ? " checked" : "") + '> ' + t + '</label>').join("") +
       '</div><textarea id="dComment" placeholder="Bemerkungen / Befunde (Pflicht bei «mit Bemerkungen» und «nicht i.O.»)">' + esc(mine && mine.content && mine.content.kommentar || "") + '</textarea><p class="mut small" style="margin:6px 0 0">Bei «i.O. mit Bemerkungen» und «nicht i.O.» öffnet sich das BCF-Fenster. Dein Text steht dort als Vorschlag, das Thema geht an die Modellierenden.</p><div class="btns"><button class="pri" id="dVote">Prüfung melden</button><span class="mut small" id="dMsg"></span></div></div>';
   }
-  const chk = PROC.lastCheck(row.keys, row.fassungen);
-  if (chk) {
-    const c = await PROC.content(chk.event), list = (c && c.nichtBestanden) || [];
-    h += '<h2>IDS-Prüfung</h2><div class="vote"><span><b>' + esc(nameOf(chk.user)) + '</b> <span class="mut small">' + fmtTime(chk.ts) + (c && c.ids ? " · " + esc(c.ids) : "") + '</span></span><span class="pill ' + (chk.fail ? "p-bad" : "p-ok") + '">' + chk.pass + ' bestanden · ' + chk.fail + ' nicht bestanden</span>' +
-      '<span class="c">' + (c && c.zugelassen ? c.zugelassen + ' Fehler zugelassen' : 'keine Fehler zugelassen') + (c && c.bauteile ? ' · ' + c.bauteileMitFehlern + ' von ' + c.bauteile + ' Bauteilen mit Fehlern' : '') + (list.length ? '\nNicht bestanden: ' + esc(list.slice(0, 12).map(x => x.anforderung + " (" + x.fehlerhaft + ")").join(", ")) + (list.length > 12 ? " … +" + (list.length - 12) : "") : '') + '</span></div>';
+  if (checks.length) {
+    h += '<h2>IDS-Prüfung</h2>';
+    for (const chk of checks.slice().reverse()) {
+      const c = await PROC.content(chk.event), list = (c && c.nichtBestanden) || [];
+      h += '<div class="vote"><span><b>' + esc(nameOf(chk.user)) + '</b> <span class="mut small">' + fmtTime(chk.ts) + (c && c.ids ? " · " + esc(c.ids) : "") + '</span></span><span><span class="pill ' + (chk.fail ? "p-bad" : "p-ok") + '">' + chk.pass + ' bestanden · ' + chk.fail + ' nicht bestanden</span> <button class="sm" data-ids="' + chk.ts + '|' + esc(chk.user) + '" title="Modell im 3D-Viewer öffnen und dieses gespeicherte Ergebnis ansehen (nur Ansicht)">Im 3D-Viewer ansehen</button></span>' +
+        '<span class="c">' + (c && c.zugelassen ? c.zugelassen + ' Fehler zugelassen' : 'keine Fehler zugelassen') + (c && c.bauteile ? ' · ' + c.bauteileMitFehlern + ' von ' + c.bauteile + ' Bauteilen mit Fehlern' : '') + (list.length ? '\nNicht bestanden: ' + esc(list.slice(0, 12).map(x => x.anforderung + " (" + x.fehlerhaft + ")").join(", ")) + (list.length > 12 ? " … +" + (list.length - 12) : "") : '') + '</span></div>';
+    }
   }
   const old = PROC.otherVersions(row);
   if (old.length) h += '<h2>Frühere Versionen</h2>' + old.map(vid => { const o = PROC.state(S.cfg, row, vid), last = o.stages[Math.min(o.index, o.stages.length - 1)];
@@ -815,6 +818,12 @@ $("dlg").addEventListener("click", async e => {
       const ok = await TC.api.extension.goTo("3dviewer", { projectId: TC.project.id, modelId: row.file.id, versionId: row.file.versionId, topicId: t.dataset.bcf });
       if (ok === false) toast("Trimble Connect hat das BCF nicht geöffnet. Du findest es links unter «BCF-Themen».");
       return;
+    }
+    if (t.dataset.ids) { // gespeicherte IDS-Prüfung im 3D-Viewer ansehen: Auftrag für die Viewer-Extension hinterlegen, dann das Modell öffnen
+      const [ts, user] = t.dataset.ids.split("|");
+      try { localStorage.setItem("bs-pf-idsview", JSON.stringify({ project: TC.project.id, key: row.key, ts: +ts, user, t: Date.now() })); } catch (x) { /* ohne Speicher: Ergebnis im Viewer von Hand öffnen */ }
+      toast("Das Modell wird im 3D-Viewer geöffnet. Dort die Extension «Prüfung» öffnen – das gespeicherte IDS-Ergebnis erscheint als Nur-Ansicht.");
+      $("dlg").close(); return open3d(row.file);
     }
     if (t.id === "d3d") { e.preventDefault(); $("dlg").close(); return open3d(row.file); }
     if (t.id === "dVote") {

@@ -154,7 +154,7 @@ const PROC = {
     document.body.appendChild(d); d.showModal();
   },
   /* Kompakte Stufenanzeige mit Kreisen; bei mehreren Personen je ein kleiner Kreis pro Person */
-  stepsHtml(p, fmtDate) {
+  stepsHtml(p, fmtDate, checks) {
     const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     const sym = { g: "✓", o: "✓", r: "✕" }, vk = { ok: "g", okb: "o", nok: "r" };
     return '<div class="steps">' + p.stages.map((st, i) => {
@@ -163,10 +163,11 @@ const PROC = {
       let h = '<div class="st" title="' + esc(st.name + ": " + txt) + '"><span class="ci ' + k + '">' + (sym[k] || (i + 1)) + '</span><div><b>' + esc(st.name) + '</b><span class="mut">' + esc(txt) + '</span>';
       /* Wer hat geprüft – mit Zugang zur Bemerkung und zum BCF */
       const who = st.persons.map(u => {
-        const v = st.votes[u], pk = v ? vk[v.value] || "" : "", c = v && v.content ? v.content : {};
+        const v = st.votes[u], pk = v ? vk[v.value] || "" : "", c = v && v.content ? v.content : {}, ck = (checks || []).find(x => x.user === u);
         return '<span title="' + esc(this.nameOf(u) + ": " + (v ? this.VOTES[v.value] : "noch offen")) + '"><i class="ci s ' + pk + '">' + (sym[pk] || "") + '</i>' + esc(this.shortName(u)) +
           (c.kommentar ? ' <button class="lk" data-note="' + esc(c.kommentar) + '" data-who="' + esc(this.nameOf(u) + " · " + st.name) + '" title="Bemerkung anzeigen">Bemerkung</button>' : '') +
-          (c.bcf && c.bcf.guid ? ' <button class="lk" data-bcf="' + esc(c.bcf.guid) + '" title="' + esc("BCF öffnen: " + (c.bcf.titel || "")) + '">BCF</button>' : '') + '</span>';
+          (c.bcf && c.bcf.guid ? ' <button class="lk" data-bcf="' + esc(c.bcf.guid) + '" title="' + esc("BCF öffnen: " + (c.bcf.titel || "")) + '">BCF</button>' : '') +
+          (ck ? ' <button class="lk" data-ids="' + ck.ts + '|' + esc(ck.user) + '" title="' + esc("IDS-Prüfung im 3D-Viewer ansehen: " + ck.pass + " bestanden, " + ck.fail + " nicht bestanden") + '">IDS</button>' : '') + '</span>';
       });
       if (st.closedBy) who.push('<span>' + (Object.keys(st.votes).length ? "abgeschlossen" : "übersprungen") + ' von ' + esc(this.shortName(st.closedBy)) + '</span>');
       if (who.length) h += '<div class="pp">' + who.join("") + '</div>';
@@ -421,9 +422,14 @@ const PROC = {
     return this.write({ fileId: key, versionId: fassung, stage: "ids", type: "ids", value: "p" + summary.pass + "f" + summary.fail + "n" + summary.na }, content);
   },
   /* Letztes gespeichertes Prüfergebnis einer Fassung: { ts, user, pass, fail, na, event } */
-  lastCheck(keys, fassungen) {
-    const evs = this.events.filter(e => e.type === "ids" && keys.includes(e.fileId) && fassungen.includes(e.versionId));
-    const e = evs[evs.length - 1], m = e && /^p(\d+)f(\d+)n(\d+)$/.exec(e.value);
-    return m ? { ts: e.ts, user: e.user, pass: +m[1], fail: +m[2], na: +m[3], event: e } : null;
-  }
+  lastCheck(keys, fassungen) { return this.checksOf(keys, fassungen).pop() || null; },
+  /* Alle abgeschlossenen IDS-Prüfungen einer Fassung, älteste zuerst */
+  checksOf(keys, fassungen) {
+    return this.events.filter(e => e.type === "ids" && keys.includes(e.fileId) && fassungen.includes(e.versionId)).map(e => {
+      const m = /^p(\d+)f(\d+)n(\d+)$/.exec(e.value);
+      return m ? { ts: e.ts, user: e.user, pass: +m[1], fail: +m[2], na: +m[3], event: e } : null;
+    }).filter(Boolean);
+  },
+  /* Je Person die letzte abgeschlossene IDS-Prüfung */
+  checksByUser(keys, fassungen) { const m = new Map(); for (const c of this.checksOf(keys, fassungen)) m.set(c.user, c); return [...m.values()]; }
 };

@@ -29,6 +29,7 @@
   <div class="btns"><button id="svReset" class="sm">Farben zurücksetzen</button><button id="svAll" class="sm" disabled>Alle auswerten</button><button id="svBcfAll" class="sm" hidden title="Ein gemeinsames BCF-Thema für alle Farbansichten mit fehlenden Werten">BCF für alle fehlenden Werte</button></div>
   <div id="svMsg" class="small mut">Noch keine Farbansicht-Datei geladen. Dateien im Register «Auftrag» unter «Prüfdateien» hinzufügen.</div>
   <input id="svFind" type="search" placeholder="Farbansicht suchen…" aria-label="Farbansicht suchen" hidden>
+  <div class="chk small" id="svOnlyBox" hidden><input type="checkbox" id="svOnly"><label for="svOnly">Nur Farbansichten zeigen, die in diesem Modell Bauteile betreffen</label></div>
   <div id="svList" class="lst" hidden></div>
   <div id="svSplit" role="separator" aria-orientation="horizontal" tabindex="0" title="Ziehen, um die Höhe der Bereiche zu ändern" hidden></div>
   <div id="svLegend"></div>
@@ -38,14 +39,15 @@
   <div class="chk small"><input type="checkbox" id="oVisible"><label for="oVisible">Nur sichtbare Bauteile prüfen</label></div>
   <div class="chk small"><input type="checkbox" id="oStruct" checked><label for="oStruct" title="Grundstück, Bauwerk, Geschoss, Anlage und deren Teile (IfcSite, IfcBuilding, IfcBuildingStorey, IfcFacility, IfcBridge, IfcRoad, IfcRailway …). Räume (IfcSpace) werden weiterhin geprüft.">Strukturelemente nicht prüfen (IfcSite, IfcBuilding, IfcBuildingStorey …)</label></div>
   <div class="chk small"><input type="checkbox" id="oTypes" checked><label for="oTypes">Datentyp genau prüfen (z. B. IFCTEXT statt IFCLABEL gilt als Fehler)</label></div>
-  <div class="btns"><button id="idsRun" class="pri" disabled>Prüfung starten</button></div>
+  <div class="btns"><button id="idsRun" class="pri" disabled>Prüfung starten</button><button id="idsDone" disabled title="Speichert das Ergebnis endgültig zum Modell (alle Befunde und Excel-Bericht). Danach kannst du diese Modellversion nicht noch einmal prüfen.">Prüfung abschliessen</button></div>
+  <div id="idsLock" class="hint small" hidden></div>
   <div id="idsMsg" class="small mut">Noch keine IDS-Datei geladen. Dateien im Register «Auftrag» unter «Prüfdateien» hinzufügen.</div>
   <div id="idsOut" hidden>
+    <div id="idsRo" class="warn small" hidden></div>
     <div class="kpis s" id="idsKpi"></div>
     <div class="btns">
       <button id="idsBcfAll" class="sm">BCF für alle Fehler</button><button id="idsColor" class="sm">Ergebnis einfärben</button><button id="idsReset" class="sm">Farben zurücksetzen</button>
       <button id="idsXls" class="sm">Excel herunterladen</button><button id="idsXlsUp" class="sm">Excel im Projekt ablegen</button>
-      <button id="idsSave" class="sm">Ergebnis zum Modell speichern</button>
     </div>
     <div id="idsSel" class="hint small" hidden></div>
     <div class="filters"><select id="idsFilter" aria-label="Filter"><option value="fail">nur nicht bestandene</option><option value="">alle Anforderungen</option><option value="pass">nur bestandene</option><option value="acc">nur zugelassene Fehler</option><option value="na">nur ohne passendes Bauteil</option></select>
@@ -54,7 +56,7 @@
     <div id="idsList" class="lst"></div>
   </div>
 </section>
-<p class="small mut" style="margin-top:18px">Die Merkmale eines Bauteils zeigt Trimble Connect selbst an (Bauteil anklicken → Eigenschaften). <a href="test.html" id="lnkTest">Verbindungstest</a> · <span id="ver">Version 58 · 08.12.2026 07:44</span></p>
+<p class="small mut" style="margin-top:18px">Die Merkmale eines Bauteils zeigt Trimble Connect selbst an (Bauteil anklicken → Eigenschaften). <a href="test.html" id="lnkTest">Verbindungstest</a> · <span id="ver">Version 59 · 08.12.2026 08:02</span></p>
 </main>
 <div class="ctx" id="ctx" hidden><button data-c="iso">Isolieren</button><button data-c="undo">Isolierung aufheben</button><button data-c="sel">Auswählen</button></div>
 <script src="../vendor/trimbleconnect.workspace.api.js"></script>
