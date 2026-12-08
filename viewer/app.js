@@ -581,9 +581,21 @@ $("idsSave").onclick = async e => {
   const b = e.currentTarget; b.disabled = true;
   try {
     const R = V.res, s = sum(); if (!V.key) throw new Error("Das Modell konnte keiner Datei im Projekt zugeordnet werden.");
-    await PROC.saveCheck(V.key, V.fassung, { pass: s.pass, fail: s.fail, na: s.na + s.acc }, { datei: V.model.name, ids: V.idsName, bauteile: R.elements, bauteileMitFehlern: s.failedElements, zugelassen: s.acc, nurSichtbare: /sichtbare/.test(R.note || ""), ohneStrukturelemente: $("oStruct").checked, datentypGenau: $("oTypes").checked,
-      nichtBestanden: s.valid.slice(0, 300).map(r => ({ anforderung: r.spec.name, passend: r.applicable, fehlerhaft: r.failEls.length })) });
-    status("Ergebnis gespeichert. Es erscheint beim Modell in der Extension «Prüfung & Freigabe»."); renderJob();
+    /* Vollständiges Ergebnis (alle Anforderungen mit Fehlern, alle betroffenen Bauteile) als eigene Datei, dazu der Excel-Bericht */
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15), base = String(V.model.name).replace(/\.ifc$/i, "").replace(/[^\wäöüÄÖÜ .-]+/g, "_");
+    const failed = R.results.filter(r => r.failEls.length);
+    const detail = { modell: V.model.name, version: V.fassung, ids: V.idsName, zeit: new Date().toISOString(), von: TC.user && TC.user.email, optionen: { nurSichtbare: /sichtbare/.test(R.note || ""), ohneStrukturelemente: $("oStruct").checked, datentypGenau: $("oTypes").checked },
+      zusammenfassung: { bestanden: s.pass, nichtBestanden: s.fail, zugelassen: s.acc, ohneBauteil: s.na, bauteile: R.elements, bauteileMitFehlern: s.failedElements },
+      anforderungen: failed.map(r => ({ anforderung: r.spec.name, status: eff(r) === "acc" ? "zugelassen" : "nicht bestanden", passend: r.applicable, fehlerhaft: r.failEls.length, gruende: r.reasons,
+        bauteile: r.failEls.map((x, n) => { const el = MODEL.elements[x]; return [el.guid, el.cls, el.name || "", r.failWhy[n]]; }) })),
+      hinweis: "bauteile: [GlobalId, IFC-Klasse, Name, Index in gruende]" };
+    status("Speichere Ergebnis…");
+    const dName = "IDS-Ergebnis_" + base + "_" + stamp + ".json", ef = await subFolder("Ergebnisse"); await TC.uploadText(ef.id, dName, JSON.stringify(detail));
+    let xName = ""; try { const w = workbook(), bf = await subFolder("Berichte"); await TC.uploadText(bf.id, w.name, w.bytes); xName = w.name; } catch (x) { console.warn("Excel-Bericht nicht abgelegt", x); }
+    await PROC.saveCheck(V.key, V.fassung, { pass: s.pass, fail: s.fail, na: s.na + s.acc }, { datei: V.model.name, ids: V.idsName, bauteile: R.elements, bauteileMitFehlern: s.failedElements, zugelassen: s.acc, nurSichtbare: detail.optionen.nurSichtbare, ohneStrukturelemente: detail.optionen.ohneStrukturelemente, datentypGenau: detail.optionen.datentypGenau,
+      ergebnisDatei: TC.DATA_PATH + "/Ergebnisse/" + dName, bericht: xName ? TC.DATA_PATH + "/Berichte/" + xName : "",
+      nichtBestanden: s.valid.map(r => ({ anforderung: r.spec.name, passend: r.applicable, fehlerhaft: r.failEls.length })) });
+    status("Ergebnis gespeichert, mit allen " + failed.reduce((n, r) => n + r.failEls.length, 0) + " Einzelbefunden: " + TC.DATA_PATH + "/Ergebnisse/" + dName + (xName ? " · Excel-Bericht in «Berichte»" : " · Excel-Bericht konnte nicht abgelegt werden") + ". Es erscheint beim Modell in «Prüfung & Freigabe»."); renderJob();
   } catch (err) { fail(err); }
   b.disabled = false;
 };
