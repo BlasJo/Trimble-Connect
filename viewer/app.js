@@ -419,8 +419,10 @@ function idsRender() {
   const R = V.res; if (!R) return;
   const s = sum();
   $("idsOut").hidden = false; $("idsBcfAll").disabled = !s.fail;
-  $("idsKpi").innerHTML = [["bestanden", s.pass, "ok"], ["nicht bestanden", s.fail, "bad"], ["Fehler zugelassen", s.acc, "wait"], ["∅ nichts gefunden", s.na, "mut"], ["Bauteile mit Fehlern", s.failedElements + " / " + R.elements, s.failedElements ? "bad" : "ok"]]
-    .map(k => '<div class="kpi"><b style="color:var(--' + k[2] + ')">' + k[1] + '</b>' + k[0] + '</div>').join("");
+  /* Kacheln sind Filter für die Liste; «Bauteile mit Fehlern» zeigt alle fehlerhaften Bauteile im Modell */
+  const cur = $("idsFilter").value;
+  $("idsKpi").innerHTML = [["bestanden", s.pass, "ok", "pass"], ["nicht bestanden", s.fail, "bad", "fail"], ["Fehler zugelassen", s.acc, "wait", "acc"], ["∅ nichts gefunden", s.na, "mut", "na"], ["Bauteile mit Fehlern", s.failedElements + " / " + R.elements, s.failedElements ? "bad" : "ok", "@els"]]
+    .map(k => '<button type="button" class="kpi kb' + (k[3] === cur ? " on" : "") + '" data-kf="' + k[3] + '"' + (k[3] === "@els" ? (s.failedElements ? "" : " disabled") + ' title="Alle Bauteile mit Fehlern im Modell rot zeigen und auswählen"' : ' aria-pressed="' + (k[3] === cur) + '" title="Liste filtern: ' + k[0] + ' (erneuter Klick zeigt alle)"') + '><b style="color:var(--' + k[2] + ')">' + k[1] + '</b>' + k[0] + '</button>').join("");
   const flt = $("idsFilter").value, q = $("idsSearch").value.trim().toLowerCase();
   const rows = R.results.map((r, i) => [r, i]).filter(([r]) => (!flt || eff(r) === flt) && (!q || r.spec.name.toLowerCase().includes(q)));
   $("idsCount").textContent = rows.length + " von " + R.results.length + " Anforderungen";
@@ -454,6 +456,19 @@ function whyHtml(r, k) {
 const reasonLines = (r, max) => { const counts = new Array(r.reasons.length).fill(0); for (const w of r.failWhy) counts[w]++; return counts.map((c, k) => [c, k]).sort((x, y) => y[0] - x[0]).slice(0, max).map(([c, k]) => "- " + c + " × " + r.reasons[k]); };
 const modellierer = () => (V.row ? PROC.emailOf(PROC.state(V.ctx.cfg, V.row).stages[0].persons[0]) : "");
 $("idsFilter").onchange = () => { V.open = -1; idsRender(); };
+/* Fehlerhafte Bauteile rot, übrige geprüfte grau, und auswählen */
+async function idsShow(failEls) {
+  const bad = new Set(failEls);
+  await resetColors(); await paint(V.res.checked.filter(el => !bad.has(el.i)), GREY); await paint(failEls, RED);
+  const n = await select(failEls); status(n + " fehlerhafte Bauteile rot markiert und ausgewählt.");
+}
+$("idsKpi").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-kf]"); if (!b || !V.res) return;
+  try {
+    if (b.dataset.kf === "@els") { await idsShow([...sum().failedSet]); return; }
+    $("idsFilter").value = $("idsFilter").value === b.dataset.kf ? "" : b.dataset.kf; V.open = -1; idsRender();
+  } catch (err) { fail(err); }
+});
 $("idsSearch").oninput = () => { V.open = -1; idsRender(); };
 $("idsList").addEventListener("click", async e => {
   const a = e.target.closest("a[data-why]"), act = e.target.closest("button[data-act]"), it = e.target.closest("button.it");
@@ -462,11 +477,7 @@ $("idsList").addEventListener("click", async e => {
     if (act) {
       const i = +act.dataset.i, r = V.res.results[i], out = $("idsAct" + i);
       if (act.dataset.act === "select") { const n = await select(r.failEls); status(n + " Bauteile ausgewählt."); }
-      if (act.dataset.act === "show") {
-        const bad = new Set(r.failEls);
-        await resetColors(); await paint(V.res.checked.filter(el => !bad.has(el.i)), GREY); await paint(r.failEls, RED);
-        const n = await select(r.failEls); status(n + " fehlerhafte Bauteile rot markiert und ausgewählt.");
-      }
+      if (act.dataset.act === "show") await idsShow(r.failEls);
       if (act.dataset.act === "bcf") {
         const text = "IDS-Anforderung «" + r.spec.name + "» ist bei " + r.failEls.length + " von " + r.applicable + " Bauteilen nicht erfüllt.\n\nModell: " + V.model.name + "\nIDS: " + V.idsName + "\n\n" + reasonLines(r, 15).join("\n");
         await select(r.failEls);
@@ -482,7 +493,7 @@ $("idsList").addEventListener("click", async e => {
       }
       return;
     }
-    if (it) { const i = +it.dataset.i; V.open = V.open === i ? -1 : i; idsRender(); }
+    if (it) { const i = +it.dataset.i; V.open = V.open === i ? -1 : i; idsRender(); const r = V.res.results[i]; if (V.open === i && r.failEls.length) await idsShow(r.failEls); } // Aufklappen zeigt die Fehler gleich im Modell
   } catch (err) { fail(err); if (act) act.disabled = false; }
 });
 function askText(title, text, label) {
