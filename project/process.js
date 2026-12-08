@@ -207,14 +207,17 @@ const PROC = {
     }).join("") + '</div>';
   },
 
-  state(cfg, row, fassung) {
-    const res = { status: "none", index: -1, stages: [], versionId: fassung };
+  /* opt (nur mit Abgaben): { since, until } = Zeitfenster des Prüfdurchlaufs, stufen = geltende Stufen, abg = Abgabe dieses Durchlaufs */
+  state(cfg, row, fassung, opt) {
+    const res = { status: "none", index: -1, stages: [], versionId: fassung, abg: null };
     if (!row.file) return res;
+    if (!opt && !fassung) { const ab = this.abgInfo(cfg, row); if (ab && ab.cur) opt = { since: ab.cur.since, stufen: ab.cur.stufen, abg: ab.cur }; }
     const set = fassung ? [fassung] : row.fassungen;
-    res.versionId = fassung || row.fassung;
-    const evs = this.eventsOf(row).filter(e => set.includes(e.versionId));
+    res.versionId = fassung || row.fassung; res.abg = (opt && opt.abg) || null;
+    let evs = this.eventsOf(row).filter(e => set.includes(e.versionId));
+    if (opt) evs = evs.filter(e => e.ts > (opt.since || 0) && e.ts < (opt.until || Infinity));
     /* Nur die Stufen, die für diese Dokumentart gelten (ohne Angabe: alle) */
-    const stages = this.stages(cfg).filter(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell"));
+    const stages = this.stages(cfg).filter(s => (!s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")) && (!opt || !opt.stufen || !opt.stufen.length || opt.stufen.includes(s.key)));
     if (!stages.length) return res;
     res.status = "released"; res.index = stages.length;
     for (let i = 0; i < stages.length; i++) {
@@ -238,6 +241,68 @@ const PROC = {
     res.rejectNotify = evs.find(e => e.stage === "rej" && e.type === "notify");
     return res;
   },
+  /* ---- Abgaben: Prüfen und Abgeben sind getrennt. Eine freigegebene Version ist für ihre Abgabe vorgemerkt;
+     abgegeben wird als Paket (gleiche Abgabe, gleicher Termin im Modellplan).
+     Ereignisse (Stufe = Schlüssel der Abgabe): arel = Version für die Abgabe freigegeben · asub = Version für eine weitere Abgabe eingereicht ·
+     apin = andere Version vorgemerkt · askip = aus dem Paket genommen (Wert 1/0) · adone = abgegeben (Wert d<JJJJMMTT> = Stichtag) ---- */
+  abgaben(cfg) { return (cfg.abgaben || []).filter(a => a && a.key && a.col); },
+  dayStamp(t) { const d = new Date(t); return isNaN(d) ? "0" : d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); },
+  abgInfo(cfg, row) {
+    const all = this.abgaben(cfg); if (!all.length) return null;
+    if (row._abN === this.events.length && row._abC === cfg) return row._ab;
+    const done = v => { row._ab = v; row._abN = this.events.length; row._abC = cfg; return v; };
+    const list = all.filter(a => (row.dates || {})[a.col] != null).map(a => ({ key: a.key, name: a.name || "Abgabe", termin: row.dates[a.col], stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" }));
+    if (!list.length) return done(null);
+    const cur = row.fassungen || [], isCur = f => cur.includes(f), evs = this.eventsOf(row).filter(e => /^a(rel|sub|pin|skip|done)$/.test(e.type));
+    const subsOf = f => evs.filter(e => e.type === "asub" && (isCur(f) ? isCur(e.versionId) : e.versionId === f));
+    const win = (f, ts) => { const s = subsOf(f), st = s.filter(x => x.ts <= ts).pop(), en = s.find(x => x.ts > ts); return { since: st ? st.ts : 0, until: en ? en.ts : Infinity }; };
+    for (const a of list) {
+      a.rels = !row.file ? [] : evs.filter(e => e.type === "arel" && e.stage === a.key).filter(e => { const w = win(e.versionId, e.ts); return this.state(cfg, row, isCur(e.versionId) ? null : e.versionId, { since: w.since, until: w.until, stufen: a.stufen }).status === "released"; });
+      a.skip = (evs.filter(e => e.type === "askip" && e.stage === a.key).pop() || {}).value === "1";
+      a.done = evs.filter(e => e.type === "adone" && e.stage === a.key).pop() || null;
+    }
+    const allRel = list.flatMap(a => a.rels).sort((x, y) => x.ts - y.ts);
+    for (const a of list) {
+      const man = evs.filter(e => e.type === "apin" && e.stage === a.key).pop(), mr = man && allRel.filter(r => r.versionId === man.versionId || (isCur(r.versionId) && isCur(man.versionId))).pop();
+      a.pin = mr ? { f: mr.versionId, ts: mr.ts, ev: mr, manual: true } : a.rels[0] ? { f: a.rels[0].versionId, ts: a.rels[0].ts, ev: a.rels[0] } : null;
+      a.cands = allRel;
+    }
+    let c = null, next = null;
+    if (row.file) {
+      const sub = evs.filter(e => e.type === "asub" && isCur(e.versionId) && list.some(a => a.key === e.stage)).pop();
+      if (sub) c = Object.assign({}, list.find(a => a.key === sub.stage), { since: sub.ts });
+      else {
+        const own = evs.find(e => e.type === "arel" && isCur(e.versionId) && list.some(a => a.key === e.stage));
+        const a = own ? list.find(x => x.key === own.stage) : (list.find(x => !x.skip && !x.pin && !x.done) || list.filter(x => !x.skip).pop() || list[list.length - 1]);
+        c = Object.assign({}, a, { since: 0 });
+      }
+      const i = list.findIndex(a => a.key === c.key); next = list.slice(i + 1).find(x => !x.skip && !x.pin && !x.done) || null;
+    }
+    return done({ list, cur: c, next });
+  },
+  /* Ist die aktuelle Version für ihre Abgabe freigegeben, wird das festgehalten (damit die Zuordnung Version → Abgabe bleibt) */
+  async markRel(cfg, row) {
+    const ab = this.abgInfo(cfg, row); if (!ab || !ab.cur || !row.file || row.mit) return null;
+    if (this.state(cfg, row).status !== "released") return null;
+    if (this.eventsOf(row).some(e => e.type === "arel" && e.stage === ab.cur.key && row.fassungen.includes(e.versionId) && e.ts > ab.cur.since)) return null;
+    return this.write({ fileId: row.key, versionId: row.fassung, stage: ab.cur.key, type: "arel" }, { datei: row.datei, abgabe: ab.cur.name, termin: ab.cur.termin, tcFileId: row.file.id, tcVersionId: row.file.versionId, revision: typeof row.file.revision === "number" ? row.file.revision : null });
+  },
+  async syncReleases(cfg, rows) { let n = 0; if (!this.abgaben(cfg).length) return 0; for (const r of rows) { try { if (await this.markRel(cfg, r)) n++; } catch (e) { console.warn("Abgabe", e); } } return n; },
+  abgSubmit(row, key) { return this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "asub" }, { datei: row.datei }); },
+  abgPin(row, key, fassung) { return this.write({ fileId: row.key, versionId: fassung, stage: key, type: "apin" }, { datei: row.datei }); },
+  abgSkip(row, key, on) { return this.write({ fileId: row.key, versionId: row.fassung || "x", stage: key, type: "askip", value: on ? "1" : "0" }, { datei: row.datei }); },
+  /* Ein Dokument eines Pakets abgeben: vorgemerkte Version in den Zielordner der Abgabe kopieren (wenn einer gewählt ist) und festhalten */
+  async abgeben(cfg, row, a) {
+    const pin = a.pin; if (!pin) throw new Error("Keine Version vorgemerkt.");
+    const c = await this.content(pin.ev), cur = row.fassungen.includes(pin.f), ver = cur ? row.file.versionId : c.tcVersionId; let zielPfad = "";
+    if (a.zielOrdnerId) {
+      if (!ver) throw new Error("Die vorgemerkte Version ist in Trimble Connect nicht mehr auffindbar.");
+      const z = { zielOrdnerId: a.zielOrdnerId, quellOrdnerId: "", zielMap: {} }, t = this.copyTarget(z, row.file.parentId, row.file.path); if (!t) throw new Error("Der Zielordner der Abgabe wurde nicht gefunden.");
+      if (row.file.parentId === t.id) throw new Error("Quelle und Ziel sind derselbe Ordner.");
+      await TC.rest("files", { method: "POST", body: { parentId: t.id || await this.ensureFolder(z, t.path), parentType: "FOLDER", fromFileVersionId: ver, mergeExisting: true } }); zielPfad = t.path;
+    }
+    return this.write({ fileId: row.key, versionId: pin.f, stage: a.key, type: "adone", value: "d" + this.dayStamp(a.termin) }, { datei: row.datei, abgabe: a.name, termin: a.termin, zielPfad, tcVersionId: ver || null, revision: c.revision ?? null });
+  },
   /* Frühere Versionen mit Ereignissen */
   otherVersions(row) {
     if (!row.file) return [];
@@ -256,8 +321,8 @@ const PROC = {
     let stage = null, targets = [], title = "", text = "", days = 7;
     if (st.status === "running" && !st.stages[st.index].notify) {
       const s = st.stages[st.index]; stage = s.key; targets = s.persons.filter(u => !s.votes[u]); days = s.frist;
-      title = s.name + ": " + row.datei;
-      text = "Das Dokument «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»). Bitte in Trimble Connect unter «Prüfung & Freigabe» das Dokument öffnen, prüfen und das Ergebnis melden.";
+      title = s.name + (st.abg ? " (" + st.abg.name + ")" : "") + ": " + row.datei;
+      text = "Das Dokument «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»" + (st.abg ? ", Abgabe «" + st.abg.name + "»" : "") + "). Bitte in Trimble Connect unter «Prüfung & Freigabe» das Dokument öffnen, prüfen und das Ergebnis melden.";
     } else if (st.status === "rejected" && !st.rejectNotify) {
       const s = st.stages[st.index], lines = [];
       for (const v of Object.values(s.votes)) { const c = await this.content(v); lines.push("- " + nameOf(v.user) + ": " + this.VOTES[v.value] + (c.kommentar ? " – " + c.kommentar : "")); }
@@ -306,7 +371,7 @@ const PROC = {
   async createTodos(cfg, list) {
     let sent = 0; const errors = [];
     for (const { row, stage: s, users } of list) {
-      const todos = {}, title = s.name + ": " + row.datei, text = "Das Dokument «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»). Bitte in Trimble Connect unter «Prüfung & Freigabe» das Dokument öffnen, prüfen und das Ergebnis melden.";
+      const ag = (this.abgInfo(cfg, row) || {}).cur, todos = {}, title = s.name + (ag ? " (" + ag.name + ")" : "") + ": " + row.datei, text = "Das Dokument «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»" + (ag ? ", Abgabe «" + ag.name + "»" : "") + "). Bitte in Trimble Connect unter «Prüfung & Freigabe» das Dokument öffnen, prüfen und das Ergebnis melden.";
       for (const u of users) { try { const t = await this.todo(title, text, u, s.frist); todos[u] = t.id; sent++; } catch (e) { errors.push(this.nameOf(u) + " (" + row.datei + "): " + e.message); } }
       if (Object.keys(todos).length) await this.write({ fileId: row.key, versionId: row.fassung, stage: s.key, type: "notify" }, { todos, datei: row.datei, nachtrag: true });
     }
@@ -373,6 +438,7 @@ const PROC = {
     }
     await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "vote", value: val }, content);
     await this.closeOwnTodo(st);
+    try { await this.markRel(cfg, row); } catch (e) { console.warn("Abgabe", e); }
     const n = await this.notifyNext(cfg, row);
     msg += await this.syncTags(cfg, [row]);
     return { saved: true, message: msg + this.notifyText(n), notified: true };
@@ -501,7 +567,7 @@ const PROC = {
   /* Bis wann die laufende Stufe geprüft sein soll (Zeitstempel) – null, wenn nichts läuft */
   stageDue(row) {
     const p = row.proc; if (!p || p.status !== "running" || !row.file) return null;
-    const st = p.stages[p.index], begin = p.index > 0 ? p.stages[p.index - 1].doneTs : Date.parse(row.file.modifiedOn);
+    const st = p.stages[p.index], begin = p.index > 0 ? p.stages[p.index - 1].doneTs : Math.max(Date.parse(row.file.modifiedOn), (p.abg && p.abg.since) || 0);
     return isFinite(begin) ? begin + (st.frist || 7) * 864e5 : null;
   },
   isLate(row) { const d = this.stageDue(row); return d !== null && Date.now() > d; },

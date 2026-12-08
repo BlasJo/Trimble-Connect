@@ -8,7 +8,7 @@
 <div class="warn" id="err" hidden></div>
 <div class="warn" id="testBar" hidden></div>
 <div class="tabrow"><div class="tabs" role="tablist">
-  <button data-tab="mine">Meine Aufgaben <span id="nMine" class="badge" hidden></span></button><button data-tab="plan" class="on">Alle Dokumente</button><button data-tab="extra">Ablage-Hinweise <span id="nExtra" class="badge" hidden></span></button>
+  <button data-tab="mine">Meine Aufgaben <span id="nMine" class="badge" hidden></span></button><button data-tab="plan" class="on">Alle Dokumente</button><button data-tab="abg" hidden>Abgaben <span id="nAbg" class="badge" hidden></span></button><button data-tab="extra">Ablage-Hinweise <span id="nExtra" class="badge" hidden></span></button>
   <button data-tab="set" class="tset">⚙ Einstellungen</button>
 </div></div>
 <section id="tab-plan">
@@ -21,6 +21,7 @@
     <span id="count" hidden></span><button id="bPick" class="sm" hidden></button>
     <span class="fr"><span class="mut small" id="copyMsg"></span><button id="bRemind" class="sm" hidden title="Wähle, wer eine Erinnerung erhält. Sie wird als Kommentar in das bestehende ToDo der Person geschrieben.">Prüfende erinnern …</button><button id="bFilt" class="sm" aria-pressed="false" title="Unter jedem Spaltentitel ein Filterfeld ein- oder ausblenden">Spaltenfilter</button><button id="bCols" class="sm" title="Spalten der Tabelle ein- und ausblenden (wird für dich in diesem Browser gespeichert)">Spalten wählen …</button><button id="bCopy" class="sm" hidden>Freigegebene bereitstellen …</button></span>
   </div>
+  <div id="abgChips" class="abchips" hidden></div>
   <div class="tblwrap"><table id="tPlan"></table></div>
   <p class="mut small" style="margin:6px 0 0">Zeile anklicken öffnet die Details. Kennzahlen anklicken filtert die Liste.</p>
 </div>
@@ -28,6 +29,7 @@
 <div id="mTerm" hidden></div>
 <div id="mPers" hidden></div>
 </section>
+<section id="tab-abg" hidden><p class="small" style="margin-bottom:10px">Ein Paket umfasst alle Dokumente, die im Modellplan für dieselbe Abgabe denselben Termin haben. Die erste freigegebene Version wird vorgemerkt und bleibt es – neuere Versionen laufen bereits für die nächste Abgabe.</p><div id="abgBox"></div></section>
 <section id="tab-mine" hidden><p id="mineLead"></p><div class="tblwrap" style="min-height:0"><table id="tMine"></table></div></section>
 <section id="tab-extra" hidden><div id="secExtra"><h2 style="margin-top:4px">Nicht im Modellplan <span class="mut small" id="cExtra"></span></h2><p class="mut small">IFC-Dateien im Projekt, deren Name nicht im Modellplan steht.</p><div class="tblwrap" style="min-height:0;max-height:38vh"><table id="tExtra"></table></div></div>
 <div id="secDup"><h2>Doppelablagen <span class="mut small" id="cDup"></span></h2><p class="mut small">Dateien mit gleichem Namen in mehreren Ordnern. Wer die Berechtigung «Doppelablagen löschen» hat, kann eine Datei hier löschen – die ältere direkt, die neuere erst nach einer zusätzlichen Rückfrage.</p><div class="tblwrap" style="min-height:0;max-height:38vh"><table id="tDup"></table></div></div></section>
@@ -76,6 +78,11 @@
   <div id="zuwBox"></div>
   <p class="small" style="margin-bottom:2px">Ältere Zusatzlisten: Die Personen daraus prüfen zusätzlich zu jenen aus «Wer prüft?».</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">In diesen Listen legst du von Hand fest, wer in welcher Stufe prüft – je Wert einer Modellplan-Spalte (z. B. je Objekt). Mit «+ Ebene» unterteilst du beliebig weiter (z. B. je Fachbereich, je Bauteil). Mit «Weitere Liste hinzufügen» legst du eine eigene, von den anderen unabhängige Liste an (z. B. je Büro). Alle zutreffenden Personen aus allen Listen prüfen; sie kommen zu jenen aus der Modellplan-Spalte und den festen Personen der Stufe hinzu. Für ein einzelnes Modell geht es individuell im Detailfenster über «Prüfende für dieses Modell ändern».</p></details>
 </div></div>
+<div class="sc scard" data-c="abgaben" data-k="abg"><header><span class="num">1</span><b>Abgaben</b><span class="mut small">Phasen, für die geprüft und freigegeben wird</span><span class="st" id="stAbg"></span></header><div class="sbody">
+  <p class="small" style="margin:0 0 8px">Zum Beispiel «Vorabzug» und «Ausführung» oder die SIA-Phasen. Ein Dokument nimmt an jeder Abgabe teil, für die in seiner Zeile im Modellplan ein Termin steht. Gleiche Abgabe und gleicher Termin ergeben ein Paket im Reiter «Abgaben». Die Reihenfolge hier ist die Reihenfolge der Abgaben. Ohne Abgaben läuft alles wie bisher.</p>
+  <div class="tblwrap" style="min-height:0"><table class="abt" id="tAbg"></table></div>
+  <div class="btns"><button id="bAddAbg" class="sm">+ Abgabe hinzufügen</button></div>
+</div></div>
 <div class="sc" data-c="bereit">
   <p class="small" style="margin-bottom:2px">Freigegebene Dokumente werden je Empfänger in einen Zielordner kopiert.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Lege fest, für wen freigegebene Dokumente bereitgestellt werden – z. B. getrennt für «Unternehmer» und «Bauleitung», wenn beide im gleichen Projekt in eigenen Bereichen arbeiten. Jede Bereitstellung hat einen eigenen Zielordner und erscheint in der Übersicht als eigene Spalte «Bereitgestellt: …» neben «Freigegebener Stand». Mit «Bereitstellen…» in der Übersicht werden freigegebene Dokumente in den Zielordner kopiert – in dieselbe Unterordner-Struktur wie am Ausgangsort. Beispiel: Ausgangsordner «Planer/», Zielordner «Unternehmer/»: «Planer/Tragwerk/Modell.ifc» wird nach «Unternehmer/Tragwerk/» kopiert. Liegt dort schon eine Datei mit gleichem Namen, entsteht eine neue Version. Wann für wen bereitgestellt wird, entscheidest du beim Bereitstellen je Empfänger.</p></details>
   <div id="zielBox"></div>
@@ -100,7 +107,7 @@
 </div>
   <div class="savebar" id="saveBar" hidden><b>● Ungespeicherte Änderungen</b><span class="small" id="saveMsg"></span><span class="sp"></span><button id="bDiscard">Verwerfen</button><button id="bSave" class="pri">Speichern</button></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_BS-Extensions/Prüfung und Freigabe/Einstellungen/config.json». Der Modellplan kann an beliebiger Stelle im Projekt liegen. Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 77 · 08.12.2026 15:19</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 78 · 08.12.2026 17:13</span></p>
 </div></div>
 </section>
 </main>
