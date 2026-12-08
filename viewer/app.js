@@ -123,6 +123,12 @@ async function renderJob(msg) {
   updateButtons();
   const lastTxt = last ? '<p><b>Letzte abgeschlossene IDS-Prüfung:</b> <button class="lk" data-ids="' + last.ts + '|' + esc(last.user) + '" title="Gespeichertes Ergebnis ansehen (nur Ansicht)">ansehen</button> ' + fmtTime(last.ts) + ' · ' + esc(PROC.shortName(last.user)) + ' · ' + last.pass + ' bestanden, ' + last.fail + ' nicht bestanden</p>' : "";
   const row = V.row;
+  if (V.key) { // eigener Prüfstand dieser Modellversion: bleibt über Tage erhalten
+    const mc = PROC.myChecks(row ? row.keys : [V.key], row ? row.fassungen.concat(V.fassung) : [V.fassung], TC.user.id), li = (done, t) => '<li class="' + (done ? "y" : "n") + '">' + t + '</li>';
+    h += '<div class="stand"><b>Mein Prüfstand für diese Modellversion</b><ul>' +
+      li(mc.sv, 'Farbprüfung: ' + (mc.sv ? 'ausgewertet am ' + fmtTime(mc.sv.ts) + ' · ' + mc.sv.ok + ' vollständig, ' + mc.sv.bad + ' mit fehlenden Werten' : 'noch nicht gemacht <span class="mut">(Register «Farbansichten» → «Alle auswerten»)</span>')) +
+      li(mc.ids, 'IDS-Prüfung: ' + (mc.ids ? 'abgeschlossen am ' + fmtTime(mc.ids.ts) + ' · ' + mc.ids.pass + ' bestanden, ' + mc.ids.fail + ' nicht bestanden <button class="lk" data-ids="' + mc.ids.ts + '|' + esc(mc.ids.user) + '">ansehen</button>' : (V.res && !V.ro ? 'geprüft, aber noch nicht abgeschlossen <span class="mut">(Register «IDS-Prüfung» → «Prüfung abschliessen»)</span>' : 'noch nicht gemacht <span class="mut">(Register «IDS-Prüfung»)</span>'))) + '</ul></div>';
+  }
   if (!row) { box.className = "small"; box.innerHTML = h + lastTxt; return; }
   const p = row.proc = PROC.state(V.ctx.cfg, row), cur = p.stages[Math.min(p.index, p.stages.length - 1)], me = TC.user.id;
   for (const st of p.stages) for (const v of Object.values(st.votes)) await PROC.content(v);
@@ -133,7 +139,7 @@ async function renderJob(msg) {
   if (p.status === "unassigned") h += '<div class="warn"><b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b> Zuweisung in der Extension «Prüfung &amp; Freigabe».</div>';
   if (cur && p.status !== "released") {
     h += '<h2>' + esc(cur.name) + '</h2>' + (cur.persons.map(u => { const v = cur.votes[u], c = v && v.content && v.content.kommentar;
-      return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b></span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + '</div>'; }).join("") || '<p class="mut">Niemand zugewiesen.</p>');
+      return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b></span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut">Gemeldet ohne ' + esc(v.content.ohne.join(" und ")) + '</span>' : '') + '</div>'; }).join("") || '<p class="mut">Niemand zugewiesen.</p>');
   }
   const canVote = p.status === "running" && cur.persons.includes(me) && !/^Achtung/.test(V.rowNote);
   if (canVote) {
@@ -146,7 +152,20 @@ async function renderJob(msg) {
       '<div class="btns"><button class="pri" id="jVote">Prüfung melden</button><span class="mut" id="jMsg"></span></div></div>';
   } else if (p.status === "running" && !cur.persons.includes(me)) h += '<p class="mut">Du bist in dieser Stufe nicht als prüfende Person eingetragen.</p>';
   box.className = "small"; box.innerHTML = h + lastTxt;
+  if (canVote && !cur.votes[me]) { // angefangene Meldung (Ergebnis, Bemerkung) wiederherstellen
+    const d = draft(); if (d) { const r = d.v && box.querySelector('input[name=vote][value="' + d.v + '"]'); if (r) r.checked = true; if (d.c && $("jComment")) $("jComment").value = d.c; if ($("jMsg") && (d.v || d.c)) $("jMsg").textContent = "Entwurf vom " + fmtTime(d.t) + " wiederhergestellt."; }
+  }
 }
+/* Entwurf der eigenen Meldung je Modellversion und Person (bleibt im Browser, bis gemeldet ist) */
+const draftKey = () => "bs-pf-draft|" + TC.project.id + "|" + V.key + "|" + V.fassung + "|" + TC.user.id;
+function draft(set) {
+  try {
+    if (set === null) return localStorage.removeItem(draftKey());
+    if (set) return localStorage.setItem(draftKey(), JSON.stringify(Object.assign({ t: Date.now() }, set)));
+    return JSON.parse(localStorage.getItem(draftKey()) || "null");
+  } catch (e) { return null; }
+}
+$("job").addEventListener("input", e => { if (e.target.id === "jComment" || e.target.name === "vote") draft({ v: ($("job").querySelector("input[name=vote]:checked") || {}).value || "", c: $("jComment") ? $("jComment").value : "" }); });
 /* Aktuelle Ansicht aus dem Viewer an ein BCF-Thema hängen. guids: feste Bauteilliste; sonst die Auswahl im Viewer */
 async function viewpointFor(topicGuid, guids, what) {
   what = what || { ansicht: true, bauteile: true };
@@ -177,11 +196,14 @@ $("job").addEventListener("click", async e => {
   const val = ($("job").querySelector("input[name=vote]:checked") || {}).value, com = $("jComment").value.trim(), msg = $("jMsg");
   if (!val) { msg.textContent = "Bitte ein Ergebnis wählen."; return; }
   if (val !== "ok" && !com) { msg.textContent = "Bitte eine Bemerkung bzw. den Befund eintragen."; return; }
+  const ohne = await PROC.askSkipped(V.row.keys, V.row.fassungen.concat(V.fassung), TC.user.id);
+  if (!ohne) { msg.textContent = "Nicht gemeldet."; return; }
   t.disabled = true; msg.textContent = "Speichere…";
   try {
-    const s = idsSummary();
-    const r = await PROC.vote(V.ctx.cfg, V.row, val, com, { extra: s ? { ids: s } : null, askBcf: d => askBcf(d, null) });
+    const s = idsSummary(), extra = Object.assign({}, s ? { ids: s } : null, ohne.length ? { ohne } : null);
+    const r = await PROC.vote(V.ctx.cfg, V.row, val, com, { extra: Object.keys(extra).length ? extra : null, askBcf: d => askBcf(d, null) });
     if (r.cancelled) { t.disabled = false; msg.textContent = r.message; return; }
+    draft(null);
     await renderJob(r.message);
   } catch (err) { t.disabled = false; msg.textContent = "Fehler: " + err.message; }
 });
@@ -241,9 +263,9 @@ function svRenderList() {
   const closed = groups.length > 3;
   $("svFind").hidden = V.svViews.length < 12; $("svFind").value = "";
   V.svStat = {}; $("svOnlyBox").hidden = true; $("svOnly").checked = false; $("svList").classList.remove("hit");
-  const h = groups.map(g => '<div class="sg' + (closed ? " closed" : "") + '"><button class="grp" title="' + esc(g.file) + '" aria-expanded="' + !closed + '"><span class="tw">▾</span> ' + esc(g.set.title) + ' <span class="mut">· ' + g.items.length + '</span><span class="gs"></span></button>' +
-    g.items.map(([i, x]) => '<button class="it" data-i="' + i + '"><span class="dot"></span><span class="n">' + esc(x.view.title) + '</span><span class="c" id="svc' + i + '"></span></button>').join("") + '</div>').join("");
-  $("svList").innerHTML = h;
+  const h = groups.map(g => '<div class="sg' + (closed ? " closed" : "") + '"><button class="grp" title="' + esc(g.file) + '" aria-expanded="' + !closed + '"><span class="gt"><span class="tw">▾</span> ' + esc(g.set.title) + ' <span class="mut">· ' + g.items.length + '</span></span><span class="v gw"></span><span class="v go"></span></button>' +
+    g.items.map(([i, x]) => '<button class="it" data-i="' + i + '"><span class="dot"></span><span class="n">' + esc(x.view.title) + '</span><span class="v" id="svw' + i + '"></span><span class="v" id="svo' + i + '"></span></button>').join("") + '</div>').join("");
+  $("svList").innerHTML = h; $("svHead").hidden = !V.svViews.length;
   layoutSv();
 }
 /* Höhe der beiden Bereiche: Liste der Farbansichten oben (verschiebbar), Farbliste unten füllt den Rest */
@@ -254,6 +276,7 @@ function layoutSv() {
   let h = V.svH; if (!h) { try { h = +localStorage.getItem("svH2") || 0; } catch (e) { h = 0; } }
   if (!h) h = Math.round(room / 2); // Standard: oben die Farbansichten, unten das Ergebnis, je zur Hälfte
   list.style.height = Math.max(60, Math.min(h, max)) + "px";
+  $("svHead").style.setProperty("--sbw", (list.offsetWidth - list.clientWidth) + "px");
 }
 window.addEventListener("resize", layoutSv);
 {
@@ -313,11 +336,16 @@ function svMarks() {
     const n = { ok: 0, bad: 0, none: 0 }; let open = 0;
     for (const b of sg.querySelectorAll(".it")) { const st = V.svStat[b.dataset.i]; b.classList.remove("r-ok", "r-bad", "r-none"); if (st) { b.classList.add("r-" + st); n[st]++; any = true; } else open++; }
     sg.classList.toggle("empty", !open && !n.ok && !n.bad && n.none > 0);
-    sg.querySelector(".gs").innerHTML = (n.bad ? '<i class="g-bad" title="Farbansichten mit Bauteilen ohne Wert">' + n.bad + ' ohne Wert</i>' : '') + (n.ok ? '<i class="g-ok" title="Farbansichten, bei denen alle Bauteile einen Wert haben">' + n.ok + ' vollständig</i>' : '') + (n.none ? '<i class="g-none" title="Farbansichten, die in diesem Modell auf kein Bauteil zutreffen">' + n.none + ' ohne Bauteile</i>' : '');
+    const done = n.ok + n.bad, num = (x, cls) => '<b class="' + (x ? cls : "z") + '">' + x + '</b> <small>Ans.</small>';
+    sg.querySelector(".gw").innerHTML = done ? num(n.ok, "ok") : (n.none && !open ? "–" : ""); sg.querySelector(".go").innerHTML = done ? num(n.bad, "bad") : (n.none && !open ? "–" : "");
+    sg.querySelector(".gw").title = "Farbansichten, bei denen alle Bauteile einen Wert haben"; sg.querySelector(".go").title = "Farbansichten mit Bauteilen ohne Wert";
   }
   $("svOnlyBox").hidden = !any;
 }
-function svCount(i, r, later) { V.svStat[i] = !r.shown.size ? "none" : r.missing ? "bad" : "ok"; if (!later) svMarks(); const c = $("svc" + i); if (c) c.innerHTML = !r.shown.size ? '<span class="pill p-none">keine Elemente</span>' : r.missing ? '<span class="pill p-bad">' + r.missing + ' ohne Wert</span>' : '<span class="pill p-ok">vollständig</span>'; }
+function svCount(i, r, later) { V.svStat[i] = !r.shown.size ? "none" : r.missing ? "bad" : "ok"; if (!later) svMarks(); const w = $("svw" + i), o = $("svo" + i); if (!w) return;
+  if (!r.shown.size) { w.innerHTML = o.innerHTML = '<b class="z">–</b>'; w.title = o.title = "Diese Farbansicht betrifft in diesem Modell kein Bauteil"; return; }
+  const mit = r.shown.size - r.missing; w.innerHTML = '<b class="' + (mit ? "ok" : "z") + '">' + mit + '</b>'; o.innerHTML = '<b class="' + (r.missing ? "bad" : "z") + '">' + r.missing + '</b>'; w.title = mit + " Bauteile mit Wert"; o.title = r.missing + " Bauteile ohne Wert";
+}
 async function svIsolate(k) {
   const g = V.svRes.groups[k], keep = new Set(g.els), ids = rtOf(g.els);
   let ok = false;
@@ -403,7 +431,20 @@ $("svAll").onclick = async () => {
     V.svAll = [];
     for (let i = 0; i < set.views.length; i++) { const r = SV.evaluate(set.views[i], MODEL.elements); svCount(i, r, true); if (r.missing) { bad++; V.svAll.push({ title: set.views[i].title, set: (V.svViews[i].set || {}).title || "", els: svMissing(r) }); } if (i % 3 === 2) await new Promise(x => setTimeout(x, 0)); }
     $("svBcfAll").hidden = !bad; svMarks();
-    status(set.views.length + " Farbansichten ausgewertet: " + (set.views.length - bad) + " vollständig, " + bad + " mit fehlenden Werten.");
+    const st = Object.values(V.svStat), cnt = { ok: st.filter(x => x === "ok").length, bad: st.filter(x => x === "bad").length, none: st.filter(x => x === "none").length };
+    let saved = "";
+    if (V.key && V.ctx && V.ctx.files.length) { // Zwischenstand der Prüfung festhalten (nur wenn neu oder verändert)
+      try {
+        const keys = V.row ? V.row.keys : [V.key], fs = V.row ? V.row.fassungen.concat(V.fassung) : [V.fassung], last = PROC.myChecks(keys, fs, TC.user.id).sv;
+        if (!last || last.ok !== cnt.ok || last.bad !== cnt.bad || last.none !== cnt.none) {
+          await PROC.saveSv(V.key, V.fassung, cnt, { datei: V.model.name, dateien: SRC.sv.files.map(f => f.name).join(", "), ansichten: set.views.length, vollstaendig: cnt.ok, mitFehlendenWerten: cnt.bad, ohneBauteile: cnt.none,
+            fehlend: V.svAll.slice().sort((x, y) => y.els.length - x.els.length).slice(0, 60).map(v => ({ satz: v.set, ansicht: v.title, bauteile: v.els.length })) });
+          saved = " Als Farbprüfung zu dieser Modellversion festgehalten.";
+        } else saved = " Die Farbprüfung ist bereits festgehalten (gleiches Ergebnis).";
+        renderJob();
+      } catch (x) { saved = " Die Farbprüfung konnte nicht festgehalten werden (" + x.message + ")."; }
+    }
+    status(set.views.length + " Farbansichten ausgewertet: " + cnt.ok + " vollständig, " + cnt.bad + " mit fehlenden Werten, " + cnt.none + " ohne Bauteile." + saved);
   } catch (e) { fail(e); }
 };
 

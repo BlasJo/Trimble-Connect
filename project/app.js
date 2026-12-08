@@ -229,11 +229,12 @@ async function logHtml(row) {
   await Promise.all(evs.map(e => PROC.content(e)));
   const line = e => {
     const c = e.content || {}, st = "«" + stName(e.stage) + "»";
-    if (e.type === "vote") return [st + ": geprüft", PROC.VOTES[e.value] || e.value, c.kommentar || "", c.bcf];
+    if (e.type === "vote") return [st + ": geprüft", PROC.VOTES[e.value] || e.value, [c.kommentar || "", c.ohne && c.ohne.length ? "Gemeldet ohne " + c.ohne.join(" und ") : ""].filter(Boolean).join(" · "), c.bcf];
     if (e.type === "close") return [st + ": " + (/bersprungen/.test(c.grund || "") ? "übersprungen (Super Admin)" : "vorzeitig abgeschlossen"), "", "", null];
     if (e.type === "undo") return [st + ": " + (e.value && e.value !== "x" ? "Prüfung von " + nameOf(e.value) + " rückgängig gemacht" : "Stufe zurückgesetzt"), "", "", null];
     if (e.type === "notify") return [e.stage === "rej" ? "Rückweisung gemeldet" : st + ": Prüfende benachrichtigt", "", Object.keys(c.todos || {}).map(nameOf).join(", "), null];
     if (e.type === "ids") { const m = /^p(\d+)f(\d+)n(\d+)$/.exec(e.value || ""); return ["IDS-Prüfung gespeichert", m ? m[1] + " bestanden · " + m[2] + " nicht bestanden" : "", [c.ids || "", c.ergebnisDatei ? "Alle Befunde: " + c.ergebnisDatei : "", c.bericht ? "Excel: " + c.bericht : ""].filter(Boolean).join(" · "), c.bcf]; }
+    if (e.type === "sv") { const m = /^o(\d+)b(\d+)n(\d+)$/.exec(e.value || ""); return ["Farbprüfung ausgewertet", m ? m[1] + " vollständig · " + m[2] + " mit fehlenden Werten · " + m[3] + " ohne Bauteile" : "", c.dateien || "", null]; }
     if (e.type === "todos") return ["Offene ToDos geschlossen (neue Version geliefert)", "", (e.value || "").replace(/^n/, "") + " ToDo(s)", null];
     if (e.type === "copy") return ["Bereitgestellt" + (c.fuer ? " für «" + c.fuer + "»" : "") + " (in den Zielordner kopiert)", "", c.zielPfad || "", null];
     return [e.type, e.value || "", "", null];
@@ -773,7 +774,7 @@ async function renderDetail(msg) {
   p.stages.forEach((st, i) => {
     if (i > p.index && p.status !== "released") return;
     h += '<h2>' + (i + 1) + ' ' + esc(st.name) + (st.closedEarly ? ' <span class="pill p-wait">vorzeitig abgeschlossen</span>' : '') + '</h2>';
-    h += st.persons.map(u => { const v = st.votes[u], c = v && v.content && v.content.kommentar; return '<div class="vote"><span><b>' + esc(nameOf(u)) + '</b>' + (v ? ' <span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + '</span><span>' + votePill(v) + (v && S.can.superadmin ? ' <button class="sm" data-undo="' + esc(st.key) + '" data-u="' + esc(u) + '" title="Diese Prüfung rückgängig machen">↶</button>' : '') + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.bcf ? '<span class="c">BCF-Thema: ' + esc(v.content.bcf.titel || v.content.bcf.guid || "erstellt") + '</span>' : '') + '</div>'; }).join("") || '<p class="mut small">Niemand zugewiesen.</p>';
+    h += st.persons.map(u => { const v = st.votes[u], c = v && v.content && v.content.kommentar; return '<div class="vote"><span><b>' + esc(nameOf(u)) + '</b>' + (v ? ' <span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + '</span><span>' + votePill(v) + (v && S.can.superadmin ? ' <button class="sm" data-undo="' + esc(st.key) + '" data-u="' + esc(u) + '" title="Diese Prüfung rückgängig machen">↶</button>' : '') + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut">Gemeldet ohne ' + esc(v.content.ohne.join(" und ")) + '</span>' : '') + (v && v.content && v.content.bcf ? '<span class="c">BCF-Thema: ' + esc(v.content.bcf.titel || v.content.bcf.guid || "erstellt") + '</span>' : '') + '</div>'; }).join("") || '<p class="mut small">Niemand zugewiesen.</p>';
     if (S.can.verwalten && !st.complete) h += '<div class="btns"><button class="sm" data-assign="' + esc(st.key) + '">Prüfende für dieses Modell ändern</button>' + (i === p.index && Object.keys(st.votes).length && Object.keys(st.votes).length < st.persons.length ? '<button class="sm" data-early="' + esc(st.key) + '">Stufe ohne fehlende Prüfungen abschliessen</button>' : '') + '</div>';
     if (S.can.superadmin && (st.complete || Object.keys(st.votes).length)) h += '<div class="btns"><button class="sm" data-undo="' + esc(st.key) + '">Stufe «' + esc(st.name) + '» zurücksetzen</button></div>';
   });
@@ -784,6 +785,8 @@ async function renderDetail(msg) {
       Object.entries(PROC.VOTES).map(([k, t]) => '<label><input type="radio" name="vote" value="' + k + '"' + (mine && mine.value === k ? " checked" : "") + '> ' + t + '</label>').join("") +
       '</div><textarea id="dComment" placeholder="Bemerkungen / Befunde (Pflicht bei «mit Bemerkungen» und «nicht i.O.»)">' + esc(mine && mine.content && mine.content.kommentar || "") + '</textarea><p class="mut small" style="margin:6px 0 0">Bei «i.O. mit Bemerkungen» und «nicht i.O.» öffnet sich das BCF-Fenster. Dein Text steht dort als Vorschlag, das Thema geht an die Modellierenden.</p><div class="btns"><button class="pri" id="dVote">Prüfung melden</button><span class="mut small" id="dMsg"></span></div></div>';
   }
+  const svc = new Map(); for (const x of PROC.svChecksOf(row.keys, row.fassungen)) svc.set(x.user, x);
+  if (svc.size) h += '<h2>Farbprüfung</h2>' + [...svc.values()].reverse().map(x => '<div class="vote"><span><b>' + esc(nameOf(x.user)) + '</b> <span class="mut small">' + fmtTime(x.ts) + '</span></span><span class="pill ' + (x.bad ? "p-bad" : "p-ok") + '">' + x.ok + ' vollständig · ' + x.bad + ' mit fehlenden Werten</span>' + (x.none ? '<span class="c">' + x.none + ' Farbansichten betreffen in diesem Modell kein Bauteil</span>' : '') + '</div>').join("");
   if (checks.length) {
     h += '<h2>IDS-Prüfung</h2>';
     for (const chk of checks.slice().reverse()) {
@@ -830,8 +833,10 @@ $("dlg").addEventListener("click", async e => {
       const val = ($("dlg").querySelector("input[name=vote]:checked") || {}).value, com = $("dComment").value.trim(), msg = $("dMsg");
       if (!val) { msg.textContent = "Bitte ein Ergebnis wählen."; return; }
       if (val !== "ok" && !com) { msg.textContent = "Bitte eine Bemerkung bzw. den Befund eintragen."; return; }
+      let ohne = [];
+      if (row.art === "Modell") { ohne = await PROC.askSkipped(row.keys, row.fassungen, myId()); if (!ohne) { msg.textContent = "Nicht gemeldet."; return; } }
       t.disabled = true; msg.textContent = "Speichere…";
-      const r = await PROC.vote(S.cfg, row, val, com, { askBcf: d => BCFUI.open(Object.assign(d, { people: PROC.people() })) });
+      const r = await PROC.vote(S.cfg, row, val, com, { extra: ohne.length ? { ohne } : null, askBcf: d => BCFUI.open(Object.assign(d, { people: PROC.people() })) });
       if (r.cancelled) { t.disabled = false; msg.textContent = r.message; return; }
       if (!r.saved) { await renderDetail(r.message); return; }
       return afterChange(r.message, r.notified);

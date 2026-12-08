@@ -430,6 +430,37 @@ const PROC = {
       return m ? { ts: e.ts, user: e.user, pass: +m[1], fail: +m[2], na: +m[3], event: e } : null;
     }).filter(Boolean);
   },
+  /* Farbprüfung («Alle auswerten») als Zwischenstand festhalten: o = vollständig, b = mit fehlenden Werten, n = betrifft kein Bauteil */
+  async saveSv(key, fassung, sum, content) {
+    return this.write({ fileId: key, versionId: fassung, stage: "sv", type: "sv", value: "o" + sum.ok + "b" + sum.bad + "n" + sum.none }, content);
+  },
+  svChecksOf(keys, fassungen) {
+    return this.events.filter(e => e.type === "sv" && keys.includes(e.fileId) && fassungen.includes(e.versionId)).map(e => {
+      const m = /^o(\d+)b(\d+)n(\d+)$/.exec(e.value);
+      return m ? { ts: e.ts, user: e.user, ok: +m[1], bad: +m[2], none: +m[3], event: e } : null;
+    }).filter(Boolean);
+  },
+  /* Eigener Prüfstand einer Fassung: letzte Farbprüfung und letzte abgeschlossene IDS-Prüfung der Person */
+  myChecks(keys, fassungen, user) {
+    return { sv: this.svChecksOf(keys, fassungen).filter(c => c.user === user).pop() || null, ids: this.checksOf(keys, fassungen).filter(c => c.user === user).pop() || null };
+  },
+  /* Vor dem Melden nachfragen, wenn Farb- oder IDS-Prüfung fehlen. Ergebnis: Liste der bewusst ausgelassenen Prüfungen, oder null bei Abbruch */
+  async askSkipped(keys, fassungen, user) {
+    const m = this.myChecks(keys, fassungen, user), miss = [m.sv ? null : "Farbprüfung", m.ids ? null : "IDS-Prüfung"].filter(Boolean);
+    if (!miss.length) return [];
+    const esc = TC.esc, both = miss.length === 2;
+    return new Promise(res => {
+      const d = document.createElement("dialog"); d.className = "bcfdlg";
+      d.innerHTML = '<h2 style="margin-top:0">Ohne ' + esc(miss.join(" und ")) + ' melden?</h2><p>Du hast für diese Modellversion <b>keine ' + esc(miss.join(" und keine ")) + '</b> gemacht' + (both ? '' : ' (die ' + (m.sv ? "Farbprüfung" : "IDS-Prüfung") + ' ist vorhanden)') + '.</p>' +
+        '<p class="small mut">Beide Prüfungen sind freiwillig. Wenn du ohne sie meldest, wird das bei deiner Prüfung im Protokoll vermerkt. Die Prüfungen machst du im 3D-Viewer in der Extension «Prüfung».</p>' +
+        '<div class="btns"><button class="pri" id="skOk">Ja, ohne ' + esc(miss.join(" und ")) + ' melden</button><button id="skNo">Abbrechen</button></div>';
+      document.body.appendChild(d);
+      const done = v => { d.close(); d.remove(); res(v); };
+      d.querySelector("#skOk").onclick = () => done(miss); d.querySelector("#skNo").onclick = () => done(null);
+      d.addEventListener("cancel", e => { e.preventDefault(); done(null); });
+      d.showModal(); d.querySelector("#skNo").focus();
+    });
+  },
   /* Je Person die letzte abgeschlossene IDS-Prüfung */
   checksByUser(keys, fassungen) { const m = new Map(); for (const c of this.checksOf(keys, fassungen)) m.set(c.user, c); return [...m.values()]; }
 };
