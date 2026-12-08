@@ -184,17 +184,16 @@ table.edt th{white-space:nowrap}table.edt select{min-width:74px}table.edt input.
 
 /* Farbansichten: Stand je Ansicht farblich (rot = Bauteile ohne Wert, grün = vollständig, grau = betrifft kein Bauteil) */
 #svList .it .dot{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--line);background:#fff}
-#svList .it.r-ok .dot{background:var(--ok);border-color:var(--ok)}#svList .it.r-bad .dot{background:var(--bad);border-color:var(--bad)}
-#svList .it.r-ok{box-shadow:inset 3px 0 0 var(--ok)}#svList .it.r-bad{box-shadow:inset 3px 0 0 var(--bad)}
-#svList .it.r-none{background:#FAFAFC}#svList .it.r-none .n{color:#8E8E93}
+#svList .it.r-ja .dot{background:var(--ok);border-color:var(--ok)}
+#svList .it.r-nein{background:#FAFAFC}#svList .it.r-nein .n{color:#8E8E93}
 /* zwei feste Spalten rechts: mit Wert / ohne Wert */
-#svHead{display:grid;grid-template-columns:minmax(0,1fr) 70px 70px;font-size:12px;font-weight:600;color:var(--mut);margin:6px 0 0;padding:3px 0;padding-right:var(--sbw,15px);border-bottom:1px solid var(--line)}#svHead>span{padding:0 8px}#svHead .v{text-align:right;white-space:nowrap;padding:0 6px}
-#svList .it{grid-template-columns:auto minmax(0,1fr) 70px 70px;gap:0;padding:0}#svList .it .dot{margin:0 8px}#svList .it .n{padding:6px 0}
-#svList .grp{display:grid!important;grid-template-columns:minmax(0,1fr) 70px 70px;align-items:center;padding:0!important}#svList .grp .gt{padding:5px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#svHead{display:grid;grid-template-columns:minmax(0,1fr) 112px;font-size:12px;font-weight:600;color:var(--mut);margin:6px 0 0;padding:3px 0;padding-right:var(--sbw,15px);border-bottom:1px solid var(--line)}#svHead>span{padding:0 8px}#svHead .v{white-space:nowrap;padding:0 8px}
+#svList .it{grid-template-columns:auto minmax(0,1fr) 112px;gap:0;padding:0}#svList .it .dot{margin:0 8px}#svList .it .n{padding:6px 0}
+#svList .grp{display:grid!important;grid-template-columns:minmax(0,1fr) 112px;align-items:center;padding:0!important}#svList .grp .gt{padding:5px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #svList .v{text-align:right;padding:5px 8px;border-left:1px solid var(--line);align-self:stretch;font-variant-numeric:tabular-nums;white-space:nowrap}#svList .grp .v{font-weight:400}
-#svList .v b.ok{color:var(--ok)}#svList .v b.bad{color:var(--bad)}#svList .v b.z{color:#AEAEB2;font-weight:400}#svList .v small{color:var(--mut);font-size:11px}
+#svList .v{text-align:left}#svList .v b.ja{color:var(--ok)}#svList .v b.nein{color:#8E8E93;font-weight:400}#svList .v small{color:var(--mut);font-size:11px}
 #svList .sg.empty .grp{color:#8E8E93;font-weight:400}
-#svList.hit .it.r-none,#svList.hit .sg.empty{display:none}
+#svList.hit .it.r-nein,#svList.hit .sg.empty{display:none}
 /* Farbliste: Kachel aufklappen und Bauteile einzeln durchgehen */
 #svLegend .lgr{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}#svLegend .lgr .it{border-bottom:0;flex:1 1 auto;min-width:0}
 #svLegend .tw2{flex:0 0 28px;border:0;border-right:1px solid var(--line);border-radius:0;background:#fff;padding:0;cursor:pointer;font-size:12px}#svLegend .tw2:hover:not(:disabled){background:var(--pan)}

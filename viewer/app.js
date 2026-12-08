@@ -280,9 +280,9 @@ function svRenderList() {
   const groups = []; for (const [i, x] of V.svViews.entries()) { let g = groups[groups.length - 1]; if (!g || g.set !== x.set) groups.push(g = { set: x.set, file: x.file, items: [] }); g.items.push([i, x]); }
   const closed = groups.length > 3;
   $("svFind").hidden = V.svViews.length < 12; $("svFind").value = "";
-  V.svStat = {}; $("svOnlyBox").hidden = true; $("svOnly").checked = false; $("svList").classList.remove("hit");
-  const h = groups.map(g => '<div class="sg' + (closed ? " closed" : "") + '"><button class="grp" title="' + esc(g.file) + '" aria-expanded="' + !closed + '"><span class="gt"><span class="tw">▾</span> ' + esc(g.set.title) + ' <span class="mut">· ' + g.items.length + '</span></span><span class="v gw"></span><span class="v go"></span></button>' +
-    g.items.map(([i, x]) => '<button class="it" data-i="' + i + '"><span class="dot"></span><span class="n">' + esc(x.view.title) + '</span><span class="v" id="svw' + i + '"></span><span class="v" id="svo' + i + '"></span></button>').join("") + '</div>').join("");
+  V.svStat = {}; V.svHit = {}; $("svOnlyBox").hidden = true; $("svOnly").checked = false; $("svList").classList.remove("hit");
+  const h = groups.map(g => '<div class="sg' + (closed ? " closed" : "") + '"><button class="grp" title="' + esc(g.file) + '" aria-expanded="' + !closed + '"><span class="gt"><span class="tw">▾</span> ' + esc(g.set.title) + ' <span class="mut">· ' + g.items.length + '</span></span><span class="v gv"></span></button>' +
+    g.items.map(([i, x]) => '<button class="it" data-i="' + i + '"><span class="dot"></span><span class="n">' + esc(x.view.title) + '</span><span class="v" id="svw' + i + '"></span></button>').join("") + '</div>').join("");
   $("svList").innerHTML = h; $("svHead").hidden = !V.svViews.length;
   layoutSv();
 }
@@ -351,18 +351,20 @@ async function svPick(k, pos) {
 function svMarks() {
   let any = false;
   for (const sg of $("svList").querySelectorAll(".sg")) {
-    const n = { ok: 0, bad: 0, none: 0 }; let open = 0;
-    for (const b of sg.querySelectorAll(".it")) { const st = V.svStat[b.dataset.i]; b.classList.remove("r-ok", "r-bad", "r-none"); if (st) { b.classList.add("r-" + st); n[st]++; any = true; } else open++; }
-    sg.classList.toggle("empty", !open && !n.ok && !n.bad && n.none > 0);
-    const done = n.ok + n.bad, num = (x, cls) => '<b class="' + (x ? cls : "z") + '">' + x + '</b> <small>Ans.</small>';
-    sg.querySelector(".gw").innerHTML = done ? num(n.ok, "ok") : (n.none && !open ? "–" : ""); sg.querySelector(".go").innerHTML = done ? num(n.bad, "bad") : (n.none && !open ? "–" : "");
-    sg.querySelector(".gw").title = "Farbansichten, bei denen alle Bauteile einen Wert haben"; sg.querySelector(".go").title = "Farbansichten mit Bauteilen ohne Wert";
+    let ja = 0, nein = 0, open = 0;
+    for (const b of sg.querySelectorAll(".it")) { const h = V.svHit[b.dataset.i]; b.classList.remove("r-ja", "r-nein"); if (h === undefined) open++; else { b.classList.add(h ? "r-ja" : "r-nein"); h ? ja++ : nein++; any = true; } }
+    sg.classList.toggle("empty", !open && !ja && nein > 0);
+    sg.querySelector(".gv").innerHTML = ja ? '<b class="ja">Ja</b>' : (!open && nein ? '<b class="nein">Nein</b>' : "");
+    sg.querySelector(".gv").title = ja ? "Mindestens eine Farbansicht dieses Satzes hat in diesem Modell Werte gefunden" : "Keine Farbansicht dieses Satzes hat in diesem Modell Werte gefunden";
   }
   $("svOnlyBox").hidden = !any;
 }
-function svCount(i, r, later) { V.svStat[i] = !r.shown.size ? "none" : r.missing ? "bad" : "ok"; if (!later) svMarks(); const w = $("svw" + i), o = $("svo" + i); if (!w) return;
-  if (!r.shown.size) { w.innerHTML = o.innerHTML = '<b class="z">–</b>'; w.title = o.title = "Diese Farbansicht betrifft in diesem Modell kein Bauteil"; return; }
-  const mit = r.shown.size - r.missing; w.innerHTML = '<b class="' + (mit ? "ok" : "z") + '">' + mit + '</b>'; o.innerHTML = '<b class="' + (r.missing ? "bad" : "z") + '">' + r.missing + '</b>'; w.title = mit + " Bauteile mit Wert"; o.title = r.missing + " Bauteile ohne Wert";
+/* Je Farbansicht: Werte gefunden Ja/Nein (mindestens ein Bauteil mit Wert). svStat bleibt für die gespeicherte Farbprüfung. */
+function svCount(i, r, later) {
+  V.svStat[i] = !r.shown.size ? "none" : r.missing ? "bad" : "ok"; V.svHit[i] = r.shown.size - r.missing > 0; if (!later) svMarks();
+  const w = $("svw" + i); if (!w) return;
+  w.innerHTML = V.svHit[i] ? '<b class="ja">Ja</b>' : '<b class="nein">Nein</b>';
+  w.title = V.svHit[i] ? "In diesem Modell hat mindestens ein Bauteil einen Wert" : !r.shown.size ? "Diese Farbansicht betrifft in diesem Modell kein Bauteil" : "Kein Bauteil hat in diesem Modell einen Wert";
 }
 async function svIsolate(k) {
   const g = V.svRes.groups[k], keep = new Set(g.els), ids = rtOf(g.els);
