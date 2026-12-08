@@ -10,7 +10,12 @@ const PLAN = {
   base(name) { return String(name || "").replace(/\.[a-z0-9]{1,6}$/i, "").toLowerCase(); },
   /* Eine Zelle kann mehrere Formate derselben Datei nennen: «Name.pdf / .abs» oder «Name.pdf / Name.abs» → [Name.pdf, Name.abs] */
   names(cell) {
-    const parts = String(cell || "").split(/\s*[\/;|]\s*|\s*\n\s*/).map(x => x.trim()).filter(Boolean), first = parts[0] || "", stem = first.replace(/\.[a-z0-9]{1,6}$/i, "");
+    /* Getrennt wird nur nach einer echten Dateiendung (mit Buchstabe): «VF 1.1;1.3.ifc» ist ein einziger Name */
+    const raw = String(cell || "").split(/(\s*[\/;|]\s*|\s*\n\s*)/), parts = [], isExt = x => /\.(?=[a-z0-9]{1,6}$)[0-9]*[a-z][a-z0-9]*$/i.test(x.trim());
+    for (let i = 0; i < raw.length; i += 2) { if (parts.length && !isExt(parts[parts.length - 1])) parts[parts.length - 1] += raw[i - 1] + raw[i]; else parts.push(raw[i]); }
+    for (let i = 0; i < parts.length; i++) parts[i] = parts[i].trim();
+    while (parts.length && !parts[parts.length - 1]) parts.pop();
+    const first = parts[0] || "", stem = first.replace(/\.[a-z0-9]{1,6}$/i, "");
     const out = []; for (const p of parts) { const n = /^\.[a-z0-9]{1,6}$/i.test(p) ? stem + p : p; if (/\.[a-z0-9]{1,6}$/i.test(n) && !out.some(x => x.toLowerCase() === n.toLowerCase())) out.push(n); }
     return out.length ? out : [first];
   },
