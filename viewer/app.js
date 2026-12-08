@@ -429,10 +429,20 @@ function idsDetail(r, i) {
     '<b>Verlangt</b><ul>' + sp.requirements.map(f => '<li>' + esc(IDS.facetText(f)) + (f.cardinality !== "required" ? " (" + (f.cardinality === "optional" ? "freiwillig" : "verboten") + ")" : "") + '</li>').join("") + '</ul>' +
     (r.status === "na" ? '<p>∅ Im Modell wurde kein passendes Bauteil gefunden. Die Anforderung wurde darum nicht geprüft.</p>' : '') +
     (acc ? '<p><b>Fehler zugelassen</b> von ' + esc(acc.von || "?") + (acc.zeit ? ' am ' + fmtDate(acc.zeit) : '') + (acc.grund ? ': ' + esc(acc.grund) : '') + '. Die Anforderung zählt im Projekt nicht als Fehler.</p>' : '') +
-    (r.failEls.length ? '<b>' + r.failEls.length + ' von ' + r.applicable + ' Bauteilen nicht in Ordnung</b><ul>' + order.slice(0, 30).map(([c, k]) => '<li><a href="#" data-why="' + k + '" data-i="' + i + '">' + c + ' ×</a> ' + esc(r.reasons[k]) + '</li>').join("") + (order.length > 30 ? '<li>… ' + (order.length - 30) + ' weitere Begründungen (siehe Excel)</li>' : '') + '</ul>' +
+    (r.failEls.length ? '<b>' + r.failEls.length + ' von ' + r.applicable + ' Bauteilen nicht in Ordnung</b><ul>' + order.slice(0, 30).map(([c, k]) => '<li><a href="#" data-why="' + k + '" data-i="' + i + '" title="Diese Objekte im Viewer auswählen">' + c + ' ×</a> ' + whyHtml(r, k) + '</li>').join("") + (order.length > 30 ? '<li>… ' + (order.length - 30) + ' weitere Begründungen (siehe Excel)</li>' : '') + '</ul>' +
       '<div class="btns"><button class="sm" data-act="show" data-i="' + i + '">Im Modell zeigen</button><button class="sm" data-act="select" data-i="' + i + '">Nur auswählen</button><button class="sm" data-act="bcf" data-i="' + i + '">BCF-Thema…</button>' +
       (PROC.can.verwalten ? '<button class="sm" data-act="accept" data-i="' + i + '">' + (acc ? "Zulassung aufheben" : "Fehler zulassen…") + '</button>' : '') + '</div><span class="mut" id="idsAct' + i + '"></span>'
       : (r.status === "pass" ? '<p>Alle ' + r.applicable + ' Bauteile erfüllen die Anforderung.</p>' : '')) + '</div>';
+}
+/* Begründung lesbar: welche Objekte (IFC-Klasse · Name) betroffen sind, darunter je Merkmal eine Zeile */
+const clsName = c => String(c || "?");
+function whyHtml(r, k) {
+  const els = r.failEls.filter((x, n) => r.failWhy[n] === k).map(x => MODEL.elements[x]), seen = new Map();
+  for (const el of els) { const key = clsName(el.cls) + (el.name ? " «" + el.name + "»" : " (ohne Name)"); seen.set(key, (seen.get(key) || 0) + 1); }
+  const objs = [...seen.entries()].sort((a, b) => b[1] - a[1]), parts = String(r.reasons[k]).split(" · "), onlyType = parts.every(p => /Datentyp ist /.test(p));
+  return '<span class="mut">' + objs.slice(0, 3).map(([t, n]) => esc(t) + (n > 1 ? " (" + n + ")" : "")).join(", ") + (objs.length > 3 ? " und " + (objs.length - 3) + " weitere Arten" : "") + '</span>' +
+    (onlyType ? '<br><span class="pill p-wait">Wert vorhanden – nur der Datentyp weicht ab</span>' : '') +
+    (parts.length > 1 ? '<ul style="margin:2px 0 4px;padding-left:16px">' + parts.map(p => '<li>' + esc(p) + '</li>').join("") + '</ul>' : '<br>' + esc(parts[0]));
 }
 const reasonLines = (r, max) => { const counts = new Array(r.reasons.length).fill(0); for (const w of r.failWhy) counts[w]++; return counts.map((c, k) => [c, k]).sort((x, y) => y[0] - x[0]).slice(0, max).map(([c, k]) => "- " + c + " × " + r.reasons[k]); };
 const modellierer = () => (V.row ? PROC.emailOf(PROC.state(V.ctx.cfg, V.row).stages[0].persons[0]) : "");
