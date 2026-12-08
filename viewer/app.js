@@ -97,7 +97,7 @@ async function select(els) {
   await TC.api.viewer.setSelection(sel(ids.slice(0, 20000)), "set");
   return ids.length;
 }
-const RED = { r: 214, g: 60, b: 50, a: 255 }, GREEN = { r: 58, g: 163, b: 90, a: 255 }, GREY = { r: 200, g: 200, b: 200, a: 60 };
+const ORANGE = { r: 230, g: 162, b: 60, a: 255 }, RED = { r: 214, g: 60, b: 50, a: 255 }, GREEN = { r: 58, g: 163, b: 90, a: 255 }, GREY = { r: 200, g: 200, b: 200, a: 60 };
 
 /* ---------- Freigabestand (Auftrag) ---------- */
 function matchRow() {
@@ -519,27 +519,40 @@ $("revRun").onclick = async () => {
     status("Ältere Version wird heruntergeladen…"); bar(0.2);
     const bytes = await TC.downloadBytes(V.fileId, versionId);
     status("Ältere Version wird gelesen…"); bar(0.5);
-    const oldEls = await MODEL.guidList(bytes), oldSet = new Set(oldEls.map(e => e.guid));
-    const neu = MODEL.elements.filter(el => !oldSet.has(el.guid)), kept = MODEL.elements.filter(el => oldSet.has(el.guid)), del = oldEls.filter(e => !MODEL.byGuid.has(e.guid));
+    const oldMap = await MODEL.snapshot(bytes, t => status("Ältere Version: " + t)), oldEls = [...oldMap.values()];
+    const neu = MODEL.elements.filter(el => !oldMap.has(el.guid)), both = MODEL.elements.filter(el => oldMap.has(el.guid)), del = oldEls.filter(e => !MODEL.byGuid.has(e.guid));
+    /* Attribute der Bauteile vergleichen, die in beiden Versionen vorkommen */
+    status("Attribute werden verglichen…"); bar(0.7);
+    const chg = [], kept = [], changes = new Map(); let cnt = 0;
+    for (const el of both) {
+      const a = oldMap.get(el.guid).props, b = MODEL.flat(el), list = [];
+      for (const k of new Set(Object.keys(a).concat(Object.keys(b)))) if (a[k] !== b[k]) list.push({ k, a: a[k], b: b[k] });
+      if (list.length) { list.sort((x, y) => x.k.localeCompare(y.k)); changes.set(el.i, list); chg.push(el); } else kept.push(el);
+      if (++cnt % 1000 === 0) await new Promise(r => setTimeout(r, 0));
+    }
     status("Modell wird eingefärbt…"); bar(0.8);
     await resetColors(); markView(null); V.isolated = null; V.painted = true; $("svLegend").innerHTML = ""; V.svRes = null;
-    await paint(kept, GREY); await paint(neu, GREEN);
+    await paint(kept, GREY); await paint(chg, ORANGE); await paint(neu, GREEN);
     let shown = null; if (del.length && $("revShowOld").checked) shown = await revShowDeleted(versionId, oldEls, del);
-    V.rev = { neu, kept, del, old, shown, open: null }; bar(null); revRender();
-    status("Revisionsvergleich: " + neu.length + " neu, " + kept.length + " bestehend, " + del.length + " gelöscht.");
+    V.rev = { neu, chg, kept, del, old, shown, changes, open: chg.length ? "chg" : null, sel: -1 }; bar(null); revRender();
+    status("Revisionsvergleich: " + neu.length + " neu, " + chg.length + " mit geänderten Attributen, " + kept.length + " unverändert, " + del.length + " gelöscht.");
   } catch (e) { bar(null); fail(e); }
   b.disabled = !(V.revList && V.revList.length);
 };
 function revRender() {
   const r = V.rev, box = $("revOut"); if (!r) { box.hidden = true; return; }
+  const revName = (v, alt) => (v && v.revision ? "Rev. " + v.revision : alt), ra = revName(r.old, "alt") + " (alt)", rb = revName(V.revCur, "neu") + " (neu)";
+  const cell = (v, cls, none) => '<td class="' + cls + (v === undefined ? " e" : "") + '">' + (v === undefined ? none : esc(v)) + '</td>';
+  const table = el => { const l = r.changes.get(el.i) || []; return '<table class="chg"><tr><th>Merkmal</th><th>' + esc(ra) + '</th><th>' + esc(rb) + '</th></tr>' + l.slice(0, 200).map(c => '<tr><td>' + esc(c.k) + '</td>' + cell(c.a, "o", "(kein Wert)") + cell(c.b, "n", "(entfernt)") + '</tr>').join("") + (l.length > 200 ? '<tr><td colspan="3" class="mut">… ' + (l.length - 200) + ' weitere</td></tr>' : '') + '</table>'; };
   const row = (k, label, col, list, hint) => '<div class="lgr"><button class="tw2" data-rx="' + k + '"' + (list.length ? "" : " disabled") + ' title="Bauteile auflisten">' + (r.open === k ? "▾" : "▸") + '</button><button class="it" data-rg="' + k + '"><span class="sw" style="background:' + col[0] + ';opacity:' + col[1] + '"></span><span class="n">' + label + (hint ? ' <span class="mut">' + hint + '</span>' : '') + '</span><span class="c">' + list.length + '</span></button></div>' +
-    (r.open === k ? '<div class="els">' + list.slice(0, 300).map((el, n) => '<button class="el" data-re="' + k + '|' + n + '"><span class="n">' + esc(el.name || "(ohne Name)") + '</span><span class="c">' + esc(el.cls || "") + '</span></button>').join("") + (list.length > 300 ? '<div class="mut small">… ' + (list.length - 300) + ' weitere</div>' : '') + '</div>' : '');
+    (r.open === k ? '<div class="els">' + list.slice(0, 300).map((el, n) => { const nc = k === "chg" ? (r.changes.get(el.i) || []).length : 0, on = k === "chg" && r.sel === n;
+      return '<button class="el' + (on ? " on" : "") + '" data-re="' + k + '|' + n + '"><span class="n">' + esc(el.name || "(ohne Name)") + (nc ? ' <span class="pill p-wait">' + nc + (nc === 1 ? " Änderung" : " Änderungen") + '</span>' : '') + '</span><span class="c">' + esc(el.cls || "") + '</span></button>' + (on ? table(el) : ''); }).join("") + (list.length > 300 ? '<div class="mut small">… ' + (list.length - 300) + ' weitere</div>' : '') + '</div>' : '');
   const delHint = !r.del.length ? "" : typeof r.shown === "number" ? (r.shown < r.del.length ? "(" + r.shown + " im Viewer rot gezeigt)" : "") : "(nur als Liste)";
   box.hidden = false;
   box.innerHTML = (r.del.length && typeof r.shown === "string" ? '<div class="warn small">Die gelöschten Bauteile können nicht im Modell gezeigt werden: ' + esc(r.shown) + ' Sie stehen unten als Liste.</div>' : '') +
     (r.del.length && r.shown === null ? '<div class="hint small">Die gelöschten Bauteile sind nur in der älteren Version vorhanden. Mit dem Haken oben werden sie im Viewer rot gezeigt.</div>' : '') +
-    '<div class="lst">' + row("neu", "neu", ["#3AA35A", 1], r.neu) + row("kept", "bestehend", ["#C8C8C8", .55], r.kept) + row("del", "gelöscht", ["#D63C32", 1], r.del, delHint) + '</div>' +
-    '<p class="small mut">Klick auf eine Zeile wählt die Bauteile im Viewer aus; der Pfeil listet sie einzeln auf.</p>';
+    '<div class="lst">' + row("neu", "neu", ["#3AA35A", 1], r.neu) + row("chg", "geändert (Attribute)", ["#E6A23C", 1], r.chg) + row("kept", "bestehend (unverändert)", ["#C8C8C8", .55], r.kept) + row("del", "gelöscht", ["#D63C32", 1], r.del, delHint) + '</div>' +
+    '<p class="small mut">Klick auf eine Zeile wählt die Bauteile im Viewer aus; der Pfeil listet sie einzeln auf. Bei «geändert» zeigt ein Klick auf ein Bauteil die Tabelle mit den Werten der alten und der neuen Revision.</p>';
 }
 async function revSelect(k, els) {
   const r = V.rev;
@@ -554,7 +567,10 @@ $("revOut").addEventListener("click", async e => {
   const x = e.target.closest("[data-rx]"), g = e.target.closest("[data-rg]"), el = e.target.closest("[data-re]");
   try {
     if (x) { r.open = r.open === x.dataset.rx ? null : x.dataset.rx; revRender(); return; }
-    if (el) { const [k, n] = el.dataset.re.split("|"); for (const o of $("revOut").querySelectorAll(".el.on")) o.classList.remove("on"); el.classList.add("on"); return revSelect(k, [r[k][+n]]); }
+    if (el) { const [k, n] = el.dataset.re.split("|");
+      if (k === "chg") { r.sel = r.sel === +n ? -1 : +n; const top = $("revOut").scrollTop; revRender(); $("revOut").scrollTop = top; if (r.sel < 0) return; }
+      else { for (const o of $("revOut").querySelectorAll(".el.on")) o.classList.remove("on"); el.classList.add("on"); }
+      return revSelect(k, [r[k][+n]]); }
     if (g) return revSelect(g.dataset.rg, r[g.dataset.rg]);
   } catch (err) { fail(err); }
 });

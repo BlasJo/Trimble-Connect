@@ -48,6 +48,28 @@ const MODEL = {
     } finally { try { a.CloseModel(m); } catch (e) { /* egal */ } }
     return out;
   },
+  /* Flache Liste der vergleichbaren Angaben eines Bauteils: «Merkmalsgruppe · Merkmal» → Text (dazu Klasse, Name, Beschreibung, Typ) */
+  flat(el) {
+    const o = {}, txt = x => (x && typeof x === "object" && "v" in x ? x.v : x), put = (k, v) => { v = txt(v); if (v !== undefined && v !== null && String(v) !== "") o[k] = String(v); };
+    put("IFC-Klasse", el.cls); put("Name", el.attrs.Name); put("Beschreibung", el.attrs.Description); put("Objekttyp", el.attrs.ObjectType); put("Vordefinierter Typ", el.attrs.PredefinedType);
+    for (const [set, props] of this.psets(el)) for (const [k, v] of props) put(set + " · " + k, v);
+    return o;
+  },
+  /* Eine zweite IFC-Datei vollständig lesen (Bauteile mit allen Merkmalen), ohne das geladene Modell zu verlieren – für den Revisionsvergleich */
+  STATE: ["modelID", "elements", "schema", "containers", "byGuid", "byId", "_own", "_type", "_typeSets", "_pset", "_mat", "_cls", "_parent"],
+  async snapshot(bytes, onStep) {
+    const keep = {}; for (const k of this.STATE) keep[k] = this[k];
+    this.modelID = null; // sonst würde read() das geladene Modell schliessen
+    try {
+      await this.read(bytes, onStep);
+      const out = new Map(); let n = 0;
+      for (const el of this.elements) { out.set(el.guid, { guid: el.guid, cls: el.cls, name: el.name, props: this.flat(el) }); if (++n % 2000 === 0) await new Promise(r => setTimeout(r, 0)); }
+      return out;
+    } finally {
+      if (this.modelID !== null && this.modelID !== keep.modelID) { try { this.api.CloseModel(this.modelID); } catch (e) { /* egal */ } }
+      for (const k of this.STATE) this[k] = keep[k];
+    }
+  },
   async read(bytes, onStep) {
     await this.init();
     const a = this.api, step = async t => { if (onStep) onStep(t); await new Promise(r => setTimeout(r, 0)); };

@@ -220,3 +220,6 @@ dialog.pdfcmp .seg{display:inline-flex;border:1px solid var(--line);border-radiu
 dialog.pdfcmp .seg button.on{background:var(--acc);color:#fff}
 dialog.pdfcmp .pc-info{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;padding:6px 14px;border-bottom:1px solid var(--line);background:var(--pan)}dialog.pdfcmp .pc-info .legend{margin:0}
 dialog.pdfcmp .pc-view{flex:1 1 auto;overflow:auto;background:#6B6B70;padding:12px;cursor:grab}dialog.pdfcmp .pc-view canvas{display:block;margin:0 auto;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.4)}
+#revOut table.chg{border-collapse:collapse;width:100%;font-size:12px;background:#fff;margin:4px 0 8px;table-layout:fixed}#revOut table.chg th,#revOut table.chg td{border:1px solid var(--line);padding:3px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+#revOut table.chg th{background:#E5E5EA;font-weight:600}#revOut table.chg td.o{color:#B0002D;background:#FDF1F3}#revOut table.chg td.n{color:#1F6B41;background:#EFF8F2}#revOut table.chg td.e{color:#AEAEB2}
+#revOut .els{max-height:420px}
