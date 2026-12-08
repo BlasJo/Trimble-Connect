@@ -1,79 +1,81 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Prüfung &amp; Freigabe – Übersicht</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main class="wide">
+<title>Prüfung &amp; Freigabe</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main class="wide">
 <div class="top">
-  <div><h1>Prüfung &amp; Freigabe · Übersicht nach Modellplan</h1><span class="mut small" id="sub">Verbinde mit Trimble Connect…</span></div>
-  <div class="btns" style="margin:0 0 0 auto;align-items:center"><button id="bPop" disabled>In eigenem Fenster öffnen</button><img class="logo" src="../logo.png" alt="Logo" onerror="this.remove()"></div>
+  <div><h1>Prüfung &amp; Freigabe</h1><span class="mut small" id="sub">Verbinde mit Trimble Connect…</span></div>
+  <div class="btns" style="margin:0 0 0 auto;align-items:center"><button id="bRefresh" class="sm" disabled title="Dateien, Modellplan und Prüfstand neu einlesen">↻ Aktualisieren</button><button id="bPop" class="sm" disabled title="Diese Seite in einem eigenen, verschiebbaren Fenster öffnen">⧉ Eigenes Fenster</button><img class="logo" src="../logo.png" alt="Logo" onerror="this.remove()"></div>
 </div>
 <div class="warn" id="err" hidden></div>
 <div class="warn" id="testBar" hidden></div>
 <div class="tabrow"><div class="tabs" role="tablist">
-  <button data-tab="plan" class="on">Übersicht</button><button data-tab="mine">Meine Aufgaben <span id="nMine"></span></button><button data-tab="extra">Nicht im Modellplan <span id="nExtra"></span></button>
-  <button data-tab="dup">Doppelablagen <span id="nDup"></span></button><button data-tab="set">Einstellungen</button>
-</div><div class="btns tabr"><select id="modeSeg" aria-label="Ansicht der Übersicht" title="Ansicht der Übersicht wechseln"></select><button id="bRefresh" disabled>Aktualisieren</button></div></div>
+  <button data-tab="mine">Meine Aufgaben <span id="nMine" class="badge" hidden></span></button><button data-tab="plan" class="on">Alle Dokumente</button><button data-tab="extra">Ablage-Hinweise <span id="nExtra" class="badge" hidden></span></button>
+  <button data-tab="set" class="tset">⚙ Einstellungen</button>
+</div></div>
 <section id="tab-plan">
+<div class="viewrow" id="viewRow" hidden><span class="phl">Ansicht</span><span class="seg" id="modeSeg" role="group" aria-label="Ansicht wechseln"></span></div>
 <div id="mList">
   <div class="kpirow"><div class="kpis" id="kpis"></div><div class="kpis right" id="phases" aria-label="Modelle je Phase – Klick filtert die Liste"></div></div>
   <div class="filters">
-    <select id="fArt" aria-label="Dokumenttyp" hidden></select><select id="fObj" aria-label="Objekt" hidden></select><select id="fFach" aria-label="Fachbereich" hidden></select><select id="fStat" aria-label="Status" hidden></select><select id="fDue" aria-label="Massgebender Termin" hidden></select>
+    <select id="fArt" aria-label="Dokumentart" hidden></select><select id="fObj" aria-label="Objekt" hidden></select><select id="fFach" aria-label="Fachbereich" hidden></select><select id="fStat" aria-label="Status" hidden></select><select id="fDue" aria-label="Massgebender Termin" hidden></select>
     <input type="search" id="fQ" placeholder="Suche (Dateiname, Kürzel …)" aria-label="Suche">
     <span id="count" hidden></span><button id="bPick" class="sm" hidden></button>
-    <span class="fr"><span class="mut small" id="copyMsg"></span><button id="bRemind" class="sm" hidden title="Erinnert alle Personen, deren Prüfung überfällig ist, mit einem Kommentar in ihrem bestehenden ToDo">Überfällige erinnern</button><button id="bCols" class="sm" title="Spalten der Tabelle ein- und ausblenden (wird für dich in diesem Browser gespeichert)">Spalten…</button><button id="bCopy" class="sm" hidden>Bereitstellen…</button></span>
+    <span class="fr"><span class="mut small" id="copyMsg"></span><button id="bRemind" class="sm" hidden title="Wähle, wer eine Erinnerung erhält. Sie wird als Kommentar in das bestehende ToDo der Person geschrieben.">Prüfende erinnern …</button><button id="bFilt" class="sm" aria-pressed="false" title="Unter jedem Spaltentitel ein Filterfeld ein- oder ausblenden">Spaltenfilter</button><button id="bCols" class="sm" title="Spalten der Tabelle ein- und ausblenden (wird für dich in diesem Browser gespeichert)">Spalten wählen …</button><button id="bCopy" class="sm" hidden>Freigegebene bereitstellen …</button></span>
   </div>
-  <div class="warn small" id="revNote" hidden></div>
   <div class="tblwrap"><table id="tPlan"></table></div>
+  <p class="mut small" style="margin:6px 0 0">Zeile anklicken öffnet die Details. Kennzahlen anklicken filtert die Liste.</p>
 </div>
 <div id="mRep" hidden></div>
 <div id="mTerm" hidden></div>
 <div id="mPers" hidden></div>
 </section>
-<section id="tab-mine" hidden><p class="mut small">Modelle, die in der aktuellen Stufe auf deine Prüfung warten.</p><div class="tblwrap"><table id="tMine"></table></div></section>
-<section id="tab-extra" hidden><p class="mut small">IFC-Dateien im Projekt, deren Name nicht im Modellplan steht.</p><div class="tblwrap"><table id="tExtra"></table></div></section>
-<section id="tab-dup" hidden><p class="mut small">Dateien mit gleichem Namen in mehreren Ordnern. Wer die Berechtigung «Doppelablagen löschen» hat, kann eine Datei hier löschen – die ältere direkt, die neuere erst nach einer zusätzlichen Rückfrage.</p><div class="tblwrap"><table id="tDup"></table></div></section>
+<section id="tab-mine" hidden><p id="mineLead"></p><div class="tblwrap" style="min-height:0"><table id="tMine"></table></div></section>
+<section id="tab-extra" hidden><div id="secExtra"><h2 style="margin-top:4px">Nicht im Modellplan <span class="mut small" id="cExtra"></span></h2><p class="mut small">IFC-Dateien im Projekt, deren Name nicht im Modellplan steht.</p><div class="tblwrap" style="min-height:0;max-height:38vh"><table id="tExtra"></table></div></div>
+<div id="secDup"><h2>Doppelablagen <span class="mut small" id="cDup"></span></h2><p class="mut small">Dateien mit gleichem Namen in mehreren Ordnern. Wer die Berechtigung «Doppelablagen löschen» hat, kann eine Datei hier löschen – die ältere direkt, die neuere erst nach einer zusätzlichen Rückfrage.</p><div class="tblwrap" style="min-height:0;max-height:38vh"><table id="tDup"></table></div></div></section>
 <section id="tab-set" hidden>
 <div class="setwrap"><nav id="setNav" aria-label="Kapitel der Einstellungen"></nav><div id="setBody">
 <div class="sc" data-c="files">
   <h2>Modellplan und Termine</h2>
   <label class="f">Modellplan (Excel-Datei im Projekt)<select id="sFile"></select></label>
-  <p><button class="sm" id="sPlanUp">Modellplan hochladen…</button><input type="file" id="sPlanFile" accept=".xlsx,.xlsm" hidden> <span class="small mut" id="sPlanMsg">Legt die Excel-Datei von deinem Computer im Projekt unter «00_BS-Extensions/Prüfung und Freigabe/Modellplan» ab und wählt sie als Modellplan. Eine Datei mit gleichem Namen wird als neue Version abgelegt.</span></p>
+  <p><button class="sm" id="sPlanUp">Modellplan hochladen …</button><input type="file" id="sPlanFile" accept=".xlsx,.xlsm" hidden> <span class="small mut" id="sPlanMsg">Legt die Excel-Datei von deinem Computer im Projekt unter «00_BS-Extensions/Prüfung und Freigabe/Modellplan» ab und wählt sie als Modellplan. Eine Datei mit gleichem Namen wird als neue Version abgelegt.</span></p>
   <label class="f">Tabellenblatt<select id="sSheet"></select></label>
-  <p><b>Weitere Blätter (z. B. Planliste):</b> <span id="sSheets"></span> <button class="sm" id="sSheetsBtn">wählen…</button><br><span class="mut small">Im Plan dürfen neben Modellen (IFC) auch 2D-Pläne und Listen stehen – mit vollem Dateinamen samt Endung, im gleichen oder in einem weiteren Blatt. Jedes Blatt braucht eine Spalte, deren Titel mit «Dateiname» beginnt.</span></p>
-  <p><b>Massgebende Termine (Spalten im Modellplan):</b> <span id="sDue"></span> <button class="sm" id="sDueBtn">wählen…</button><br><span class="mut small">Mehrere Spalten sind möglich. In der Übersicht erscheint jede als eigene Spalte; über «Termin» wählst du dort, welche für «überfällig» und «bald fällig» gilt.</span></p>
+  <p><b>Weitere Blätter (z. B. Planliste):</b> <span id="sSheets"></span> <button class="sm" id="sSheetsBtn">wählen …</button><br><span class="mut small">Im Plan dürfen neben Modellen (IFC) auch 2D-Pläne und Listen stehen – mit vollem Dateinamen samt Endung, im gleichen oder in einem weiteren Blatt. Jedes Blatt braucht eine Spalte, deren Titel mit «Dateiname» beginnt.</span></p>
+  <p><b>Spaltentitel in der Übersicht:</b> «Z» heisst <input class="txt" id="sTitZ" placeholder="Z" style="width:150px" aria-label="Titel der Spalte Z"> · «ING» heisst <input class="txt" id="sTitIng" placeholder="ING" style="width:150px" aria-label="Titel der Spalte ING"><br><span class="mut small">Leer lassen, um den Titel aus dem Modellplan zu übernehmen. Beispiel: «Zeichner», «Ingenieur».</span></p>
+  <p><b>Massgebende Termine (Spalten im Modellplan):</b> <span id="sDue"></span> <button class="sm" id="sDueBtn">wählen …</button><br><span class="mut small">Mehrere Spalten sind möglich. In der Übersicht erscheint jede als eigene Spalte; über «Termin» wählst du dort, welche für «überfällig» und «bald fällig» gilt.</span></p>
 </div>
 <div class="sc" data-c="files">
   <h2>Prüfdateien (Vorgabe für das Panel «Prüfung» im 3D-Viewer)</h2>
-  <p class="mut small">Die Dateien müssen im Projekt abgelegt sein, an beliebiger Stelle. Es können mehrere Dateien gewählt werden; im Viewer lassen sich jederzeit weitere hinzufügen oder entfernen. Mit «hochladen…» wählst du Dateien von deinem Computer; sie werden im Projekt unter «00_BS-Extensions/Prüfung und Freigabe/Prüfdateien/IDS» bzw. «…/Farbansichten» abgelegt und gleich als Vorgabe gespeichert. Eine Datei mit gleichem Namen wird als neue Version abgelegt. Mit «Öffnen / bearbeiten» siehst du alle Regeln einer Datei und kannst sie anpassen; gespeichert wird als neue Version der Datei (oder unter neuem Namen als Kopie).</p><p class="small" id="sUpMsg"></p>
-  <p><b>IDS-Dateien (.ids):</b> <span id="sIds" class="flist"></span> <button class="sm" id="sIdsBtn">wählen…</button> <button class="sm" id="sIdsUp">hochladen…</button> <button class="sm" id="sIdsNew">neu erstellen…</button><input type="file" id="sIdsFile" accept=".ids" multiple hidden></p>
-  <p><b>Farbansicht-Dateien (.bcsv, Format BIMcollab SmartView):</b> <span id="sSv" class="flist"></span> <button class="sm" id="sSvBtn">wählen…</button> <button class="sm" id="sSvUp">hochladen…</button> <button class="sm" id="sSvNew">neu erstellen…</button><input type="file" id="sSvFile" accept=".bcsv" multiple hidden></p>
+  <p class="small" style="margin-bottom:2px">Diese Dateien lädt das Panel «Prüfung» im 3D-Viewer als Vorgabe.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Die Dateien müssen im Projekt abgelegt sein, an beliebiger Stelle. Es können mehrere Dateien gewählt werden; im Viewer lassen sich jederzeit weitere hinzufügen oder entfernen. Mit «hochladen…» wählst du Dateien von deinem Computer; sie werden im Projekt unter «00_BS-Extensions/Prüfung und Freigabe/Prüfdateien/IDS» bzw. «…/Farbansichten» abgelegt und gleich als Vorgabe gespeichert. Eine Datei mit gleichem Namen wird als neue Version abgelegt. Mit «Öffnen / bearbeiten» siehst du alle Regeln einer Datei und kannst sie anpassen; gespeichert wird als neue Version der Datei (oder unter neuem Namen als Kopie).</p></details><p class="small" id="sUpMsg"></p>
+  <p><b>IDS-Dateien (.ids):</b> <span id="sIds" class="flist"></span> <button class="sm" id="sIdsBtn">wählen …</button> <button class="sm" id="sIdsUp">hochladen …</button> <button class="sm" id="sIdsNew">neu erstellen …</button><input type="file" id="sIdsFile" accept=".ids" multiple hidden></p>
+  <p><b>Farbansicht-Dateien (.bcsv, Format BIMcollab SmartView):</b> <span id="sSv" class="flist"></span> <button class="sm" id="sSvBtn">wählen …</button> <button class="sm" id="sSvUp">hochladen …</button> <button class="sm" id="sSvNew">neu erstellen …</button><input type="file" id="sSvFile" accept=".bcsv" multiple hidden></p>
 </div>
 <div class="sc" data-c="allg">
   <h2>Logo</h2>
   <p class="small mut">Das Logo erscheint oben rechts in «Prüfung &amp; Freigabe» und im Panel «Prüfung», z. B. das gemeinsame Logo einer Ingenieurgemeinschaft.</p>
-  <p><img id="sLogo" alt="Aktuelles Logo" style="height:40px;vertical-align:middle;border:1px solid var(--line);border-radius:4px;padding:3px;background:#fff"> <button class="sm" id="sLogoBtn">Logo ändern…</button> <button class="sm" id="sLogoStd">Standard-Logo</button><input type="file" id="sLogoFile" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden></p>
+  <p><img id="sLogo" alt="Aktuelles Logo" style="height:40px;vertical-align:middle;border:1px solid var(--line);border-radius:4px;padding:3px;background:#fff"> <button class="sm" id="sLogoBtn">Logo ändern …</button> <button class="sm" id="sLogoStd">Standard-Logo</button><input type="file" id="sLogoFile" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden></p>
 </div>
 <div class="sc" data-c="prozess">
   <h2>Prüfstufen</h2>
-  <p class="mut small">Die Stufen werden der Reihe nach durchlaufen. Eine Stufe ist abgeschlossen, wenn alle zugewiesenen Personen geprüft haben. Mit ▲ und ▼ änderst du die Reihenfolge. Wer in einer Stufe prüft und für welche Dokumentarten sie gilt, legst du darunter fest. Bereits erfasste Prüfungen bleiben bei ihrer Stufe; bei laufenden Prüfungen kann sich durch Änderungen ergeben, welche Stufe als nächste an der Reihe ist.</p>
+  <p class="small" style="margin-bottom:2px">Jedes Dokument durchläuft die Stufen der Reihe nach. Eine Stufe ist abgeschlossen, wenn alle Zugewiesenen gemeldet haben.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Die Stufen werden der Reihe nach durchlaufen. Eine Stufe ist abgeschlossen, wenn alle zugewiesenen Personen geprüft haben. Mit ▲ und ▼ änderst du die Reihenfolge. Wer in einer Stufe prüft und für welche Dokumentarten sie gilt, legst du darunter fest. Bereits erfasste Prüfungen bleiben bei ihrer Stufe; bei laufenden Prüfungen kann sich durch Änderungen ergeben, welche Stufe als nächste an der Reihe ist.</p></details>
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tStages"></table></div>
   <div class="btns"><button id="bAddStage">Stufe hinzufügen</button></div>
   <h2>Wer prüft? – je Dokumentart</h2>
-  <p class="mut small">Wähle oben die Dokumentart. Die Haken bestimmen, welche Stufen sie durchläuft (mindestens eine). Die Zeile «Alle Objekte» ist die Grundeinstellung: Personen aus einer Spalte des Modellplans (über die Kürzel) und/oder feste Personen. Darunter kannst du je Objekt eigene Prüfende festlegen – sie ersetzen für dieses Objekt die Grundeinstellung. Eine Zuweisung direkt am einzelnen Dokument (im Detailfenster) hat weiterhin Vorrang. Begleitdateien (z. B. .abs oder .dwg zum gleichnamigen PDF) werden nicht geprüft und bei der Bereitstellung mitkopiert.</p>
+  <p class="small" style="margin-bottom:2px">Je Dokumentart: welche Stufen gelten und wer prüft. Ein Eintrag bei einem Objekt ersetzt die Grundeinstellung.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Wähle oben die Dokumentart. Die Haken bestimmen, welche Stufen sie durchläuft (mindestens eine). Die Zeile «Alle Objekte» ist die Grundeinstellung: Personen aus einer Spalte des Modellplans (über die Kürzel) und/oder feste Personen. Darunter kannst du je Objekt eigene Prüfende festlegen – sie ersetzen für dieses Objekt die Grundeinstellung. Eine Zuweisung direkt am einzelnen Dokument (im Detailfenster) hat weiterhin Vorrang. Begleitdateien (z. B. .abs oder .dwg zum gleichnamigen PDF) werden nicht geprüft und bei der Bereitstellung mitkopiert.</p></details>
   <div id="artBox"></div>
 </div>
-<div class="sc" data-c="team">
-  <h2>Kürzel aus dem Modellplan</h2>
-  <p class="mut small">Ordne jedem Kürzel aus den bei den Stufen gewählten Spalten ein Projektmitglied zu. Mit einer Kürzelliste (PDF mit Name, Personalnummer, Kürzel) geht das automatisch: Die Namen werden unter den Projektmitgliedern gesucht und zugewiesen. Die Liste wird nur in deinem Browser gelesen und nicht hochgeladen.</p>
-  <div class="btns"><button id="bKList" class="sm">Kürzelliste (PDF) wählen…</button><button id="bKUndo" class="sm" hidden>Auslesen rückgängig</button><button id="bKClear" class="sm" hidden>Namen aus Liste entfernen</button><input type="file" id="kListFile" accept="application/pdf,.pdf" hidden><span class="small" id="kListMsg"></span></div>
-  <div class="tblwrap" style="max-height:320px;min-height:0"><table id="tKuerzel"></table></div>
+<div class="sc" data-c="kuerzel">
+  <h2>Kürzel den Personen zuordnen</h2>
+  <p class="small" style="margin-bottom:2px">Damit die Extension weiss, welche Person hinter einem Kürzel im Modellplan steht.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Ordne jedem Kürzel aus den bei den Stufen gewählten Spalten ein Projektmitglied zu. Mit einer Kürzelliste (PDF mit Name, Personalnummer, Kürzel) geht das automatisch: Die Namen werden unter den Projektmitgliedern gesucht und zugewiesen. Die Liste wird nur in deinem Browser gelesen und nicht hochgeladen.</p></details>
+  <div class="btns"><button id="bKList" class="sm">Kürzelliste (PDF) einlesen …</button><button id="bKUndo" class="sm" hidden>Auslesen rückgängig</button><button id="bKClear" class="sm" hidden>Namen aus Liste entfernen</button><input type="file" id="kListFile" accept="application/pdf,.pdf" hidden><span class="small" id="kListMsg"></span></div>
+  <div class="btns" style="margin-bottom:6px"><span class="seg" id="kFilt"></span></div><div class="tblwrap" style="max-height:420px;min-height:0"><table id="tKuerzel" style="min-width:0"></table></div>
 </div>
 <div class="sc" data-c="prozess"><div id="zuwSc">
   <h2>Weitere Listen (gelten zusätzlich, für alle Dokumentarten)</h2>
   <div id="zuwBox"></div>
-  <p class="mut small">In diesen Listen legst du von Hand fest, wer in welcher Stufe prüft – je Wert einer Modellplan-Spalte (z. B. je Objekt). Mit «+ Ebene» unterteilst du beliebig weiter (z. B. je Fachbereich, je Bauteil). Mit «Weitere Liste hinzufügen» legst du eine eigene, von den anderen unabhängige Liste an (z. B. je Büro). Alle zutreffenden Personen aus allen Listen prüfen; sie kommen zu jenen aus der Modellplan-Spalte und den festen Personen der Stufe hinzu. Für ein einzelnes Modell geht es individuell im Detailfenster über «Prüfende für dieses Modell ändern».</p>
+  <p class="small" style="margin-bottom:2px">Ältere Zusatzlisten: Die Personen daraus prüfen zusätzlich zu jenen aus «Wer prüft?».</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">In diesen Listen legst du von Hand fest, wer in welcher Stufe prüft – je Wert einer Modellplan-Spalte (z. B. je Objekt). Mit «+ Ebene» unterteilst du beliebig weiter (z. B. je Fachbereich, je Bauteil). Mit «Weitere Liste hinzufügen» legst du eine eigene, von den anderen unabhängige Liste an (z. B. je Büro). Alle zutreffenden Personen aus allen Listen prüfen; sie kommen zu jenen aus der Modellplan-Spalte und den festen Personen der Stufe hinzu. Für ein einzelnes Modell geht es individuell im Detailfenster über «Prüfende für dieses Modell ändern».</p></details>
 </div></div>
 <div class="sc" data-c="bereit">
   <h2>Bereitstellung</h2>
-  <p class="mut small">Lege fest, für wen freigegebene Dokumente bereitgestellt werden – z. B. getrennt für «Unternehmer» und «Bauleitung», wenn beide im gleichen Projekt in eigenen Bereichen arbeiten. Jede Bereitstellung hat einen eigenen Zielordner und erscheint in der Übersicht als eigene Spalte «Bereitgestellt: …» neben «Freigegebener Stand». Mit «Bereitstellen…» in der Übersicht werden freigegebene Dokumente in den Zielordner kopiert – in dieselbe Unterordner-Struktur wie am Ausgangsort. Beispiel: Ausgangsordner «Planer/», Zielordner «Unternehmer/»: «Planer/Tragwerk/Modell.ifc» wird nach «Unternehmer/Tragwerk/» kopiert. Liegt dort schon eine Datei mit gleichem Namen, entsteht eine neue Version. Wann für wen bereitgestellt wird, entscheidest du beim Bereitstellen je Empfänger.</p>
+  <p class="small" style="margin-bottom:2px">Freigegebene Dokumente werden je Empfänger in einen Zielordner kopiert.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Lege fest, für wen freigegebene Dokumente bereitgestellt werden – z. B. getrennt für «Unternehmer» und «Bauleitung», wenn beide im gleichen Projekt in eigenen Bereichen arbeiten. Jede Bereitstellung hat einen eigenen Zielordner und erscheint in der Übersicht als eigene Spalte «Bereitgestellt: …» neben «Freigegebener Stand». Mit «Bereitstellen…» in der Übersicht werden freigegebene Dokumente in den Zielordner kopiert – in dieselbe Unterordner-Struktur wie am Ausgangsort. Beispiel: Ausgangsordner «Planer/», Zielordner «Unternehmer/»: «Planer/Tragwerk/Modell.ifc» wird nach «Unternehmer/Tragwerk/» kopiert. Liegt dort schon eine Datei mit gleichem Namen, entsteht eine neue Version. Wann für wen bereitgestellt wird, entscheidest du beim Bereitstellen je Empfänger.</p></details>
   <div id="zielBox"></div>
   <div class="btns"><button id="bAddZiel">Bereitstellung hinzufügen</button></div>
 </div>
@@ -81,24 +83,24 @@
   <h2>Status im Explorer</h2>
   <div class="chk"><input type="checkbox" id="sFirst"><label for="sFirst">Erste Prüfstufe benachrichtigen: Für neu gelieferte Modelle bekommen die Prüfenden der ersten Stufe ein ToDo. Es entsteht, sobald jemand «Prüfung &amp; Freigabe» öffnet. <span class="mut" id="sFirstInfo"></span></label></div>
   <div class="chk"><input type="checkbox" id="sTags"><label for="sTags">Prüfstatus als Tag an der Modelldatei setzen (im Explorer in der Spalte «Kennungen» sichtbar, mit der Bezeichnung der laufenden Stufe, z. B. «Eigenprüfung», sowie «Freigegeben» und «Abgelehnt»)</label></div>
-  <p class="mut small">Einen Status erhalten nur Modelle, die im Modellplan stehen und geliefert sind. Nach dem Einschalten bitte «Speichern» klicken; danach wird der Status bei jeder Prüfung und beim Öffnen der Übersicht nachgeführt.</p>
+  <p class="small" style="margin-bottom:2px">Nach dem Einschalten speichern; der Status wird danach laufend nachgeführt.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Einen Status erhalten nur Modelle, die im Modellplan stehen und geliefert sind. Nach dem Einschalten bitte «Speichern» klicken; danach wird der Status bei jeder Prüfung und beim Öffnen der Übersicht nachgeführt.</p></details>
   <div class="btns"><button id="bTags">Status jetzt abgleichen</button><span class="small" id="tagMsg"></span></div>
 </div>
 <div class="sc" data-c="test">
   <h2>Testmodus</h2>
-  <p class="mut small">Zum Ausprobieren des Ablaufs ohne echte Konten: Lege fiktive Personen an und weise sie wie Projektmitglieder den Stufen, Kürzeln oder Listen zu. Wer «Super Admin» ist, kann dann oben auf der Seite «handeln als …» wählen und in ihrem Namen prüfen. Diese Einträge sind im Protokoll als Test erkennbar. Im echten Betrieb den Testmodus ausschalten.</p>
+  <p class="small" style="margin-bottom:2px">Ablauf ohne echte Konten ausprobieren: mit fiktiven Personen, in deren Namen ein Super Admin prüft.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Zum Ausprobieren des Ablaufs ohne echte Konten: Lege fiktive Personen an und weise sie wie Projektmitglieder den Stufen, Kürzeln oder Listen zu. Wer «Super Admin» ist, kann dann oben auf der Seite «handeln als …» wählen und in ihrem Namen prüfen. Diese Einträge sind im Verlauf als Test erkennbar. Im echten Betrieb den Testmodus ausschalten.</p></details>
   <div class="chk"><input type="checkbox" id="tsOn"><label for="tsOn">Testmodus einschalten</label></div>
   <div id="tsList" style="margin:6px 0"></div>
   <div class="btns"><input class="txt" id="tsName" placeholder="Name der Testperson, z. B. Test Prüfer 1" aria-label="Name der Testperson" style="min-width:260px"><button class="sm" id="tsAdd">Testperson hinzufügen</button></div>
 </div>
-<div class="sc" data-c="team">
+<div class="sc" data-c="rechte">
   <h2>Berechtigungen</h2>
-  <p class="mut small">Rollen und Gruppen stammen aus der Benutzerverwaltung von Trimble Connect. Projekt-Administratoren dürfen immer alles. Wichtig: Der Menüpunkt selbst wird von Trimble Connect allen angezeigt; wer keine Berechtigung hat, sieht nur einen Hinweis. Wer die Daten gar nicht lesen darf, wird zusätzlich über die Ordnerrechte von «00_BS-Extensions» gesteuert.</p>
+  <p class="small" style="margin-bottom:2px">Wer darf was? Projekt-Administratoren dürfen immer alles.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Rollen und Gruppen stammen aus der Benutzerverwaltung von Trimble Connect. Projekt-Administratoren dürfen immer alles. Wichtig: Der Menüpunkt selbst wird von Trimble Connect allen angezeigt; wer keine Berechtigung hat, sieht nur einen Hinweis. Wer die Daten gar nicht lesen darf, wird zusätzlich über die Ordnerrechte von «00_BS-Extensions» gesteuert.</p></details>
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tRights" style="min-width:0"></table></div>
 </div>
-  <div class="foot"><button id="bPrev">‹ Zurück</button><button id="bSave" class="pri">Speichern und weiter ›</button><button id="bSaveOnly">Speichern</button><span class="mut small" id="setStep"></span><span class="mut small" id="saveMsg"></span></div>
+  <div class="savebar" id="saveBar" hidden><b>● Ungespeicherte Änderungen</b><span class="small" id="saveMsg"></span><span class="sp"></span><button id="bDiscard">Verwerfen</button><button id="bSave" class="pri">Speichern</button></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_BS-Extensions/Prüfung und Freigabe/Einstellungen/config.json». Der Modellplan kann an beliebiger Stelle im Projekt liegen. Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 72 · 08.12.2026 12:14</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 73 · 08.12.2026 14:29</span></p>
 </div></div>
 </section>
 </main>

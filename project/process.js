@@ -20,9 +20,9 @@ const PROC = {
     try { const me = await TC.rest("projects/" + TC.project.id + "/users/me"); this.isAdmin = !!me && me.role === "ADMIN"; if (me && me.id) TC.user.id = me.id; } catch (e) { this.isAdmin = false; }
   },
   /* ---- Berechtigungen: Projekt-Admins dürfen immer alles; sonst gemäss Einstellung (alle / nur Admins / gewählte Gruppen und Personen) ---- */
-  RIGHTS: { nutzen: ["Extension benutzen (Übersicht sehen, prüfen)", "alle"], verwalten: ["Prüfende zuweisen, Stufen vorzeitig abschliessen, IDS-Fehler zulassen", "admin"], kopieren: ["Freigegebene Dokumente bereitstellen (in die Zielordner kopieren)", "admin"], extra: ["Reiter «Nicht im Modellplan» sehen", "alle"], dup: ["Reiter «Doppelablagen» sehen", "alle"], loeschen: ["Doppelablagen löschen", "admin"], einstellungen: ["Reiter «Einstellungen» sehen und Einstellungen ändern", "admin"],
+  RIGHTS: { nutzen: ["Extension benutzen (Übersicht sehen, prüfen)", "alle"], verwalten: ["Prüfende zuweisen, Stufen vorzeitig abschliessen, IDS-Fehler akzeptieren", "admin"], kopieren: ["Freigegebene Dokumente bereitstellen (in die Zielordner kopieren)", "admin"], ansichten: ["Ansichten «Auswertung», «Termine» und «Personen» nutzen", "admin"], extra: ["Ablage-Hinweise «Nicht im Modellplan» sehen", "alle"], dup: ["Ablage-Hinweise «Doppelablagen» sehen", "alle"], loeschen: ["Doppelablagen löschen", "admin"], einstellungen: ["Reiter «Einstellungen» sehen und Einstellungen ändern", "admin"],
     superadmin: ["Super Admin: Stufen überspringen, Modell direkt freigeben, Prüfungen und Stufen rückgängig machen", "auswahl"] },
-  groups: [], can: { nutzen: true, verwalten: false, kopieren: false, extra: true, dup: true, loeschen: false, einstellungen: false, superadmin: false }, _groupUsers: {},
+  groups: [], can: { nutzen: true, verwalten: false, kopieren: false, ansichten: false, extra: true, dup: true, loeschen: false, einstellungen: false, superadmin: false }, _groupUsers: {},
   rightOf(cfg, key) { const r = (cfg.rechte || {})[key] || {}; return { modus: r.modus || this.RIGHTS[key][1], gruppen: r.gruppen || [], personen: r.personen || [] }; },
   async loadGroups() { try { this.groups = await TC.rest("groups?projectId=" + encodeURIComponent(TC.project.id)) || []; } catch (e) { this.groups = []; } return this.groups; },
   async groupUsers(id) {
@@ -300,13 +300,13 @@ const PROC = {
     return { sent, errors };
   },
   /* Erinnerung: Kommentar in das bestehende ToDo der Personen, die in der laufenden Stufe noch nicht geprüft haben. Es wird nie ein neues ToDo angelegt. */
-  async remind(cfg, row, by) {
+  async remind(cfg, row, by, only) {
     const p = this.state(cfg, row), out = { sent: 0, ohne: [], errors: [] };
     if (p.status !== "running") return out;
     const st = p.stages[p.index], c = st.notify ? await this.content(st.notify) : {}, an = [];
     const text = "Erinnerung: Das Modell «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + st.name + "»)." + (by ? " Erinnert von " + by + "." : "");
     for (const u of st.persons) {
-      if (st.votes[u] || this.isTest(u)) continue;
+      if (st.votes[u] || this.isTest(u) || (only && !only.has(u))) continue;
       const id = c.todos && c.todos[u]; if (!id) { out.ohne.push(this.nameOf(u)); continue; }
       try { await TC.rest("comments", { method: "POST", body: { objectId: id, objectType: "TODO", description: text } }); out.sent++; an.push(u); } catch (e) { out.errors.push(this.nameOf(u) + ": " + e.message); }
     }
@@ -467,11 +467,21 @@ const PROC = {
     return r;
   },
   /* Verspätet: die laufende Stufe dauert länger als ihre Frist (Beginn = Abschluss der vorherigen Stufe bzw. Hochladen der Datei) */
-  isLate(row) {
-    const p = row.proc; if (!p || p.status !== "running" || !row.file) return false;
-    const st = p.stages[p.index], begin = p.index > 0 ? p.stages[p.index - 1].doneTs : Date.parse(row.file.modifiedOn);
-    return isFinite(begin) && Date.now() > begin + (st.frist || 7) * 864e5;
+  /* Was nach dem Melden geschieht – ein Satz je Ergebnis (steht direkt beim Meldeformular) */
+  voteHint(p, val) {
+    const next = p.stages[p.index + 1], weiter = next ? "Geht weiter an «" + next.name + "», sobald alle in dieser Stufe gemeldet haben." : "Das Dokument ist freigegeben, sobald alle in dieser Stufe gemeldet haben.";
+    if (val === "ok") return weiter;
+    if (val === "okb") return weiter + " Deine Bemerkungen gehen als BCF-Thema an die Erstellenden.";
+    if (val === "nok") return "Das Dokument wird zurückgewiesen. Du schreibst ein BCF-Thema an die Erstellenden; nach einer neuen Version beginnt die Prüfung wieder bei Stufe 1.";
+    return "Wähle ein Ergebnis – darunter steht jeweils, was danach geschieht.";
   },
+  /* Bis wann die laufende Stufe geprüft sein soll (Zeitstempel) – null, wenn nichts läuft */
+  stageDue(row) {
+    const p = row.proc; if (!p || p.status !== "running" || !row.file) return null;
+    const st = p.stages[p.index], begin = p.index > 0 ? p.stages[p.index - 1].doneTs : Date.parse(row.file.modifiedOn);
+    return isFinite(begin) ? begin + (st.frist || 7) * 864e5 : null;
+  },
+  isLate(row) { const d = this.stageDue(row); return d !== null && Date.now() > d; },
   lastCopy(row, key) { const evs = this.events.filter(e => e.type === "copy" && (!key || e.stage === key) && row.keys.includes(e.fileId) && row.fassungen.includes(e.versionId)); return evs[evs.length - 1] || null; },
 
   /* ---- Prüfergebnisse (IDS) im Protokoll ---- */
@@ -503,13 +513,13 @@ const PROC = {
   },
   /* Vor dem Melden nachfragen, wenn Farb- oder IDS-Prüfung fehlen. Ergebnis: Liste der bewusst ausgelassenen Prüfungen, oder null bei Abbruch */
   async askSkipped(keys, fassungen, user) {
-    const m = this.myChecks(keys, fassungen, user), miss = [m.sv ? null : "Farbprüfung", m.ids ? null : "IDS-Prüfung"].filter(Boolean);
+    const m = this.myChecks(keys, fassungen, user), miss = [m.sv ? null : "Prüfung der Farbansichten", m.ids ? null : "IDS-Prüfung"].filter(Boolean);
     if (!miss.length) return [];
     const esc = TC.esc, both = miss.length === 2;
     return new Promise(res => {
       const d = document.createElement("dialog"); d.className = "bcfdlg";
-      d.innerHTML = '<h2 style="margin-top:0">Ohne ' + esc(miss.join(" und ")) + ' melden?</h2><p>Du hast für diese Modellversion <b>keine ' + esc(miss.join(" und keine ")) + '</b> gemacht' + (both ? '' : ' (die ' + (m.sv ? "Farbprüfung" : "IDS-Prüfung") + ' ist vorhanden)') + '.</p>' +
-        '<p class="small mut">Beide Prüfungen sind freiwillig. Wenn du ohne sie meldest, wird das bei deiner Prüfung im Protokoll vermerkt. Die Prüfungen machst du im 3D-Viewer in der Extension «Prüfung».</p>' +
+      d.innerHTML = '<h2 style="margin-top:0">Ohne ' + esc(miss.join(" und ")) + ' melden?</h2><p>Du hast für diese Modellversion <b>keine ' + esc(miss.join(" und keine ")) + '</b> gemacht' + (both ? '' : ' (die ' + (m.sv ? "Prüfung der Farbansichten" : "IDS-Prüfung") + ' ist vorhanden)') + '.</p>' +
+        '<p class="small mut">Beide Prüfungen sind freiwillig. Wenn du ohne sie meldest, wird das bei deiner Prüfung im Verlauf vermerkt. Die Prüfungen machst du im 3D-Viewer in der Extension «Prüfung».</p>' +
         '<div class="btns"><button class="pri" id="skOk">Ja, ohne ' + esc(miss.join(" und ")) + ' melden</button><button id="skNo">Abbrechen</button></div>';
       document.body.appendChild(d);
       const done = v => { d.close(); d.remove(); res(v); };
@@ -527,7 +537,7 @@ const PROC = {
   askNoCompare() {
     return new Promise(res => {
       const d = document.createElement("dialog"); d.className = "bcfdlg";
-      d.innerHTML = '<h2 style="margin-top:0">Ohne Versionsvergleich melden?</h2><p>Von diesem Dokument gibt es eine ältere Version, du hast aber <b>keinen Versionsvergleich</b> gemacht.</p><p class="small mut">Der Vergleich ist freiwillig. Wenn du ohne ihn meldest, wird das bei deiner Prüfung im Protokoll vermerkt.</p><div class="btns"><button class="pri" id="skOk">Ja, ohne Versionsvergleich melden</button><button id="skNo">Abbrechen</button></div>';
+      d.innerHTML = '<h2 style="margin-top:0">Ohne Versionsvergleich melden?</h2><p>Von diesem Dokument gibt es eine ältere Version, du hast aber <b>keinen Versionsvergleich</b> gemacht.</p><p class="small mut">Der Vergleich ist freiwillig. Wenn du ohne ihn meldest, wird das bei deiner Prüfung im Verlauf vermerkt.</p><div class="btns"><button class="pri" id="skOk">Ja, ohne Versionsvergleich melden</button><button id="skNo">Abbrechen</button></div>';
       document.body.appendChild(d);
       const done = v => { d.close(); d.remove(); res(v); };
       d.querySelector("#skOk").onclick = () => done(true); d.querySelector("#skNo").onclick = () => done(false);

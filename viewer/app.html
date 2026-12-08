@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Prüfung</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main class="panel">
-<div class="top phead"><h1>Prüfung</h1><button class="sm" id="bList">Prüfliste öffnen</button><img class="logo" src="../logo.png" alt="Logo" onerror="this.remove()"></div>
+<div class="top phead"><h1>Prüfung</h1><button class="sm" id="bList" title="Übersicht «Prüfung &amp; Freigabe» in einem eigenen Fenster öffnen">Zur Übersicht ↗</button><img class="logo" src="../logo.png" alt="Logo" onerror="this.remove()"></div>
 <div class="warn small" id="testBar" hidden></div>
 <select id="model" aria-label="Modell" title="Modell"><option>Lade…</option></select>
 <div class="small mut" id="status">Verbinde…</div>
@@ -9,26 +9,27 @@
 <div class="warn small" id="err" hidden></div>
 
 <div class="tabs" role="tablist">
-  <button role="tab" data-tab="job" class="on">Auftrag</button>
-  <button role="tab" data-tab="sv">Farbansichten</button>
-  <button role="tab" data-tab="ids">IDS-Prüfung</button>
-  <button role="tab" data-tab="rev">Revisionsvergleich</button>
+  <button role="tab" data-tab="job" class="on" title="Dein Auftrag, Prüfablauf und Meldung">Meine Prüfung</button>
+  <button role="tab" data-tab="sv" title="Farbansichten: Merkmale farbig im Modell zeigen">Farben</button>
+  <button role="tab" data-tab="ids" title="IDS-Prüfung: Regeln automatisch prüfen">IDS</button>
+  <button role="tab" data-tab="rev" title="Mit einer älteren Version vergleichen">Vergleich</button>
 </div>
 
 <section id="tab-job"><div id="job" class="small mut">Lade Freigabestand…</div>
-  <h2>Prüfdateien</h2>
-  <p class="small mut" style="margin:2px 0">Diese Dateien gelten für die Register «Farbansichten» und «IDS-Prüfung».</p>
+  <details class="fold" id="srcBox" style="margin-top:12px;border-top:1px solid var(--line)"><summary>Prüfdateien <span class="mut small" id="srcSum"></span></summary>
+  <p class="small mut" style="margin:2px 0" id="srcNote">Diese Dateien gelten für die Reiter «Farben» und «IDS».</p>
   <label class="f">Farbansicht-Dateien (.bcsv)<select id="svFile"></select></label>
   <div class="chips" id="svFiles"></div>
   <input type="file" id="svLocal" accept=".bcsv,.xml" multiple hidden>
   <label class="f">IDS-Dateien (.ids)<select id="idsFile"></select></label>
   <div class="chips" id="idsFiles"></div>
   <input type="file" id="idsLocal" accept=".ids,.xml" multiple hidden>
+  </details>
 </section>
 
 <section id="tab-sv" class="split" hidden>
-  <div class="btns"><button id="svReset" class="sm">Farben zurücksetzen</button><button id="svAll" class="sm" disabled>Alle auswerten</button><button id="svBcfAll" class="sm" hidden title="Ein gemeinsames BCF-Thema für alle Farbansichten mit fehlenden Werten">BCF für alle fehlenden Werte</button></div>
-  <div id="svMsg" class="small mut">Noch keine Farbansicht-Datei geladen. Dateien im Register «Auftrag» unter «Prüfdateien» hinzufügen.</div>
+  <div class="btns"><button id="svReset" class="sm">Farben zurücksetzen</button><button id="svAll" class="sm" disabled>Alle Farbansichten prüfen</button><button id="svBcfAll" class="sm" hidden title="Ein gemeinsames BCF-Thema für alle Farbansichten mit fehlenden Werten">BCF-Thema für alle fehlenden Werte …</button></div>
+  <div id="svMsg" class="small mut">Noch keine Farbansicht-Datei geladen. Dateien unter «Meine Prüfung» › «Prüfdateien» hinzufügen.</div>
   <input id="svFind" type="search" placeholder="Farbansicht suchen…" aria-label="Farbansicht suchen" hidden>
   <div class="chk small" id="svOnlyBox" hidden><input type="checkbox" id="svOnly"><label for="svOnly">Nur Farbansichten zeigen, die in diesem Modell Werte gefunden haben</label></div>
   <div id="svHead" hidden><span>Farbansicht</span><span class="v" title="Ja: mindestens ein Bauteil dieses Modells hat einen Wert. Beim Satz: mindestens eine Farbansicht darunter.">Werte gefunden</span></div>
@@ -38,23 +39,22 @@
 </section>
 
 <section id="tab-ids" hidden>
+  <div class="btns" style="margin-top:2px"><button id="idsRun" class="pri" disabled>Prüfen</button><button id="idsDone" class="sm" disabled hidden title="Speichert das Ergebnis endgültig zum Modell (alle Befunde und Excel-Bericht).">Ergebnis zum Modell speichern</button><details class="menu" id="idsMenu" hidden><summary class="btnlike">Ergebnis ▾</summary><div>
+      <button id="idsColor">Im Modell einfärben</button><button id="idsReset">Farben zurücksetzen</button><button id="idsBcfAll">BCF-Thema für alle Fehler …</button><button id="idsXls">Excel herunterladen</button><button id="idsXlsUp">Excel im Projekt ablegen</button></div></details></div>
+  <details class="more" id="idsOpt"><summary>Optionen</summary>
   <div class="chk small"><input type="checkbox" id="oVisible"><label for="oVisible">Nur sichtbare Bauteile prüfen</label></div>
   <div class="chk small"><input type="checkbox" id="oStruct" checked><label for="oStruct" title="Grundstück, Bauwerk, Geschoss, Anlage und deren Teile (IfcSite, IfcBuilding, IfcBuildingStorey, IfcFacility, IfcBridge, IfcRoad, IfcRailway …). Räume (IfcSpace) werden weiterhin geprüft.">Strukturelemente nicht prüfen (IfcSite, IfcBuilding, IfcBuildingStorey …)</label></div>
   <div class="chk small"><input type="checkbox" id="oTypes" checked><label for="oTypes">Datentyp genau prüfen (z. B. IFCTEXT statt IFCLABEL gilt als Fehler)</label></div>
-  <div class="btns"><button id="idsRun" class="pri" disabled>Prüfung starten</button><button id="idsDone" disabled title="Speichert das Ergebnis endgültig zum Modell (alle Befunde und Excel-Bericht). Danach kannst du diese Modellversion nicht noch einmal prüfen.">Prüfung abschliessen</button></div>
+  </details>
   <div id="idsLock" class="hint small" hidden></div>
   <div id="idsOpen" class="warn small" hidden></div>
-  <div id="idsMsg" class="small mut">Noch keine IDS-Datei geladen. Dateien im Register «Auftrag» unter «Prüfdateien» hinzufügen.</div>
+  <div id="idsMsg" class="small mut">Noch keine IDS-Datei geladen. Dateien unter «Meine Prüfung» › «Prüfdateien» hinzufügen.</div>
   <div id="idsOut" hidden>
     <div id="idsRo" class="warn small" hidden></div>
     <div class="kpis s" id="idsKpi"></div>
-    <div class="btns">
-      <button id="idsBcfAll" class="sm">BCF für alle Fehler</button><button id="idsColor" class="sm">Ergebnis einfärben</button><button id="idsReset" class="sm">Farben zurücksetzen</button>
-      <button id="idsXls" class="sm">Excel herunterladen</button><button id="idsXlsUp" class="sm">Excel im Projekt ablegen</button>
-    </div>
     <div id="idsSel" class="hint small" hidden></div>
-    <div class="filters"><select id="idsFilter" aria-label="Filter"><option value="fail">nur nicht bestandene</option><option value="">alle Anforderungen</option><option value="pass">nur bestandene</option><option value="acc">nur zugelassene Fehler</option><option value="na">nur ohne passendes Bauteil</option></select>
-      <input type="search" id="idsSearch" placeholder="Suchen…" aria-label="Anforderungen durchsuchen"></div>
+    <div class="filters"><select id="idsFilter" aria-label="Filter"><option value="fail">nur nicht erfüllte</option><option value="">alle Regeln</option><option value="pass">nur erfüllte</option><option value="acc">nur akzeptierte Fehler</option><option value="na">betrifft Modell nicht</option></select>
+      <input type="search" id="idsSearch" placeholder="Regel suchen …" aria-label="Regeln durchsuchen"></div>
     <div class="small mut" id="idsCount"></div>
     <div id="idsList" class="lst"></div>
   </div>
@@ -71,7 +71,7 @@
   </div>
   <div id="revOut" hidden></div>
 </section>
-<p class="small mut" style="margin-top:18px">Die Merkmale eines Bauteils zeigt Trimble Connect selbst an (Bauteil anklicken → Eigenschaften). <a href="test.html" id="lnkTest">Verbindungstest</a> · <span id="ver">Version 72 · 08.12.2026 12:14</span></p>
+<p class="small mut" style="margin-top:18px">Die Merkmale eines Bauteils zeigt Trimble Connect selbst an (Bauteil anklicken → Eigenschaften). <a href="test.html" id="lnkTest">Verbindungstest</a> · <span id="ver">Version 73 · 08.12.2026 14:29</span></p>
 </main>
 <div class="ctx" id="ctx" hidden><button data-c="iso">Isolieren</button><button data-c="undo">Isolierung aufheben</button><button data-c="sel">Auswählen</button></div>
 <script src="../vendor/trimbleconnect.workspace.api.js"></script>

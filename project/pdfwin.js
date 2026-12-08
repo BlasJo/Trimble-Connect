@@ -74,7 +74,12 @@ async function buildBase() {
   $("pcPage").textContent = "Seite " + n + " / " + count(); $("pcPrev").disabled = n <= 1; $("pcNext").disabled = n >= count();
   pagesInfo();
 }
-function pagesInfo() { const l = Object.keys(W.pages).filter(k => W.pages[k]).map(Number).sort((x, y) => x - y); $("pcPages").innerHTML = W.scanned ? (l.length ? "Seiten mit Unterschieden: " + l.map(n => '<button class="lk" data-go="' + n + '">' + n + '</button>').join(" ") : "Keine Seite hat Unterschiede.") : ""; }
+const diffPages = () => Object.keys(W.pages).filter(k => W.pages[k]).map(Number).sort((x, y) => x - y);
+function pagesInfo() {
+  const l = diffPages(), nb = $("pcDiffNext");
+  $("pcPages").innerHTML = W.scanned ? (l.length ? '<span class="pill p-wait">Änderungen auf Seite ' + l.map(n => '<button class="lk" data-go="' + n + '">' + n + '</button>').join(", ") + '</span>' : '<span class="pill p-ok">Keine Seite hat Unterschiede</span>') : "";
+  nb.hidden = !W.scanned || !l.length; nb.disabled = l.length === 1 && l[0] === W.n;
+}
 /* Alle Seiten klein vergleichen: betroffene Seiten direkt anspringen, Vergleich im Protokoll festhalten */
 async function scan() {
   W.scanned = false; W.pages = {}; const n = count(), key = W.old; if (!W.alt) return;
@@ -114,7 +119,8 @@ function wire() {
   $("pcPrev").onclick = () => { if (W.n > 1) { W.n--; buildBase().catch(fail); } }; $("pcNext").onclick = () => { if (W.n < count()) { W.n++; buildBase().catch(fail); } };
   $("pcIn").onclick = () => zoomAt(panes()[0].w / 2, W.ch / 2, 1.4); $("pcOut").onclick = () => zoomAt(panes()[0].w / 2, W.ch / 2, 1 / 1.4); $("pcFit").onclick = fit;
   $("pcPages").onclick = e => { const b = e.target.closest("[data-go]"); if (b) { W.n = +b.dataset.go; buildBase().catch(fail); } };
-  $("pcSide").onclick = () => { const h = !$("pcProc").hidden; $("pcProc").hidden = h; $("pcSide").textContent = h ? "Prüfschritte einblenden" : "Prüfschritte ausblenden"; };
+  $("pcSide").onclick = () => { const h = !$("pcProc").hidden, b = $("pcSide"); $("pcProc").hidden = h; b.textContent = h ? "‹" : "›"; b.title = "Seitenleiste «Prüfung» " + (h ? "einblenden" : "ausblenden"); b.setAttribute("aria-label", b.title); };
+  $("pcDiffNext").onclick = () => { const l = diffPages(); if (!l.length) return; W.n = l.find(n => n > W.n) || l[0]; buildBase().catch(fail); };
   cv.addEventListener("wheel", e => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0016)); }, { passive: false });
   let drag = null;
   cv.addEventListener("pointerdown", e => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, x0: W.x0, y0: W.y0 }; cv.setPointerCapture(e.pointerId); cv.style.cursor = "grabbing"; });
@@ -126,6 +132,7 @@ function wire() {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === "q") fit();
+    else if (k === "n") $("pcDiffNext").click();
     else if (k === "s" && W.alt) { setMode(mode() === "side" ? "diff" : "side"); fit(); }
     else if (k === "v" && W.alt && mode() !== "side") { const o = ["neu", "alt", "diff"]; setMode(o[(o.indexOf(mode()) + 1) % 3]); draw(); }
     else if (e.key === "ArrowRight") $("pcNext").click(); else if (e.key === "ArrowLeft") $("pcPrev").click();
@@ -146,16 +153,16 @@ const massgebend = () => !!(W.row && W.row.file && W.row.file.id === W.file.id &
 function tellOpener() { try { if (window.opener && !window.opener.closed) window.opener.postMessage({ src: "freigabe-pdf", fileId: W.file.id }, location.origin); } catch (e) { /* Hauptfenster geschlossen */ } }
 async function renderProc(text) {
   const box = $("pp"), row = W.row;
-  if (!W.ctx) { box.innerHTML = '<p class="mut">Lade Prüfschritte…</p>'; return; }
+  if (!W.ctx) { box.innerHTML = '<p class="mut">Lade Prüfung…</p>'; return; }
   if (!row) { box.innerHTML = '<div class="hint">' + (W.ctx.plan ? "Dieses Dokument steht nicht im Modellplan. Der Vergleich ist möglich, eine Prüfung im Prozess nicht." : "Es ist noch kein Modellplan eingerichtet.") + '</div>'; return; }
   const p = row.proc = PROC.state(W.ctx.cfg, row), cur = p.stages[Math.min(p.index, p.stages.length - 1)], me = TC.user.id;
   for (const st of p.stages) for (const v of Object.values(st.votes)) await PROC.content(v);
   let h = text ? '<div class="hint">' + esc(text) + '</div>' : '';
   if (PROC.realId && me !== PROC.realId) h += '<div class="warn"><b>Testmodus</b> · du handelst als «' + esc(PROC.nameOf(me)) + '».</div>';
   h += '<p><b>' + esc(row.dateiText || row.datei) + '</b><br>' + esc([row.objekt, row.modell, row.bauteil].filter(Boolean).join(" · ")) + (row.due ? '<br>Termin: ' + fmtDate(row.due) : '') + '</p>';
-  if (!massgebend()) h += '<div class="warn">Achtung: Geöffnet ist nicht die massgebende, neueste Fassung dieses Dokuments. Eine Prüfung kann nur für die massgebende Fassung gemeldet werden.</div>';
+  if (!massgebend()) h += '<div class="warn">Achtung: Geöffnet ist nicht die massgebende, neueste Version dieses Dokuments. Eine Prüfung kann nur für die massgebende Version gemeldet werden.</div>';
   h += PROC.stepsHtml(p, fmtDate, []);
-  if (p.status === "released") h += '<div class="hint"><b>Freigegeben.</b> Alle Stufen sind für diese Fassung abgeschlossen.</div>';
+  if (p.status === "released") h += '<div class="hint"><b>Freigegeben.</b> Alle Stufen sind für diese Version abgeschlossen.</div>';
   if (p.status === "rejected") h += '<div class="warn"><b>Zurückgewiesen in «' + esc(cur.name) + '».</b> Die Prüfung beginnt neu, sobald eine neue Version hochgeladen ist.</div>';
   if (p.status === "unassigned") h += '<div class="warn"><b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b> Zuweisung in der Übersicht «Prüfung &amp; Freigabe».</div>';
   for (const st of p.stages.slice(0, p.status === "released" ? p.stages.length : p.index + 1)) {
@@ -171,10 +178,11 @@ async function renderProc(text) {
     h += '<div class="form"><b>Meine Prüfung · ' + esc(cur.name) + '</b>' + (mine ? ' <span class="mut">(bereits gemeldet, änderbar bis alle geprüft haben)</span>' : '') + '<div style="margin-top:6px">' +
       Object.entries(PROC.VOTES).map(([k, t]) => '<label><input type="radio" name="vote" value="' + k + '"' + (mine && mine.value === k ? " checked" : "") + '> ' + t + '</label>').join("") +
       '</div><textarea id="pComment" placeholder="Bemerkungen / Befunde (Pflicht bei «mit Bemerkungen» und «nicht i.O.»)">' + esc(mine && mine.content && mine.content.kommentar || "") + '</textarea>' +
-      '<p class="mut" style="margin:6px 0 0">Bei «i.O. mit Bemerkungen» und «nicht i.O.» öffnet sich das BCF-Fenster. Dein Text steht dort als Vorschlag, das Thema geht an die Erstellenden.</p>' +
+      '<p id="pWhat" style="margin:6px 0 0">' + esc(PROC.voteHint(p, mine && mine.value)) + '</p>' +
       '<div class="btns"><button class="pri" id="pVote">Prüfung melden</button><span class="mut" id="pMsg"></span></div></div>';
   } else if (p.status === "running" && !cur.persons.includes(me)) h += '<p class="mut">Du bist in dieser Stufe nicht als prüfende Person eingetragen.</p>';
   box.innerHTML = h;
+  const w = $("pWhat"); if (w) box.querySelectorAll("input[name=vote]").forEach(r => r.onchange = () => { w.textContent = PROC.voteHint(p, r.value); });
 }
 $("pp").addEventListener("click", async e => {
   const lk = e.target.closest("[data-note]"); if (lk) { e.preventDefault(); return PROC.showNote("Bemerkung · " + (lk.dataset.who || ""), lk.dataset.note); }
@@ -206,7 +214,7 @@ async function start() {
         if (QS.get("as")) PROC.actAs(QS.get("as"));
         W.row = W.ctx.rows.find(r => r.file && r.file.id === W.file.id) || W.ctx.rows.find(r => r.keys.includes(W.file.id)) || null;
         await renderProc();
-      } catch (e) { W.ctx = null; $("pp").innerHTML = '<div class="warn">Die Prüfschritte konnten nicht geladen werden (' + esc(e.message) + '). Der Vergleich funktioniert trotzdem.</div>'; }
+      } catch (e) { W.ctx = null; $("pp").innerHTML = '<div class="warn">Die Prüfung konnte nicht geladen werden (' + esc(e.message) + '). Der Vergleich funktioniert trotzdem.</div>'; }
     })();
     await PDFCMP.lib(); msg("Aktuelle Version wird geladen…");
     const [neu, vs] = await Promise.all([PDFCMP.doc(W.file.id, W.file.versionId || undefined), PDFCMP.versions(W.file)]);

@@ -15,7 +15,7 @@ const PDFCMP = {
     let cur = list.findIndex(v => v.versionId === file.versionId); if (cur < 0) cur = 0;
     return { cur: list[cur] || null, older: list.slice(cur + 1) };
   },
-  label(v, fmt) { return (v.revision ? "Rev. " + v.revision + " · " : "") + (v.modifiedOn ? fmt(v.modifiedOn) : "Version " + String(v.versionId).slice(0, 8)) + (v.modifiedBy ? " · " + ((v.modifiedBy.firstName || "") + " " + (v.modifiedBy.lastName || "")).trim() : ""); },
+  label(v, fmt) { return (v.revision ? "Version " + v.revision + " · " : "") + (v.modifiedOn ? fmt(v.modifiedOn) : "Version " + String(v.versionId).slice(0, 8)) + (v.modifiedBy ? " · " + ((v.modifiedBy.firstName || "") + " " + (v.modifiedBy.lastName || "")).trim() : ""); },
   async doc(fileId, versionId) { return pdfjsLib.getDocument({ data: await TC.downloadBytes(fileId, versionId) }).promise; },
   /* Ausschnitt einer Seite zeichnen: x0/y0 in PDF-Punkten, k = Bildpunkte je Punkt. Fehlt die Seite, bleibt das Blatt weiss. */
   async region(doc, n, x0, y0, k, w, h) {
