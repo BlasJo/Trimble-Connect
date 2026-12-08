@@ -20,9 +20,9 @@ const PLAN = {
   /* Modellplan aus dem Hauptblatt und den weiteren Blättern (z. B. Planliste) zusammenführen */
   load(wb, cfg) {
     const names = [cfg.sheet].concat((cfg.sheets || []).filter(n => n !== cfg.sheet && wb.Sheets[n]));
-    const plan = this.parse(wb, names[0]);
+    const plan = this.parse(wb, names[0], cfg);
     for (const n of names.slice(1)) {
-      let q; try { q = this.parse(wb, n); } catch (e) { continue; }
+      let q; try { q = this.parse(wb, n, cfg); } catch (e) { continue; }
       for (const d of q.dateCols) if (!plan.dateCols.some(x => x.title === d.title)) plan.dateCols.push(d);
       for (const c of q.cols) if (!plan.cols.includes(c)) plan.cols.push(c);
       for (const it of q.items) { it.n = plan.items.length; plan.items.push(it); }
@@ -30,16 +30,18 @@ const PLAN = {
     return plan;
   },
 
-  parse(wb, sheetName) {
+  parse(wb, sheetName, cfg) {
     const ws = wb.Sheets[sheetName]; if (!ws) throw new Error("Tabellenblatt «" + sheetName + "» fehlt im Modellplan.");
     const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }), norm = this.norm;
     const hi = rows.findIndex(r => r && r.some(c => norm(c).startsWith("dateiname")));
     if (hi < 0) throw new Error("Im Blatt «" + sheetName + "» wurde keine Spalte «Dateiname …» gefunden.");
     const head = rows[hi].map(norm), col = pred => head.findIndex(pred);
+    /* Spalten «Z» und «ING»: in den Einstellungen wählbar, sonst die Spalte mit genau diesem Titel */
+    const pick = (want, std) => { const w = String(want || "").replace(/\s+/g, " ").trim().toLowerCase(), i = w ? col(h => h.replace(/\s+/g, " ") === w) : -1; return i >= 0 ? i : col(h => h === std); };
     const c = {
       objekt: col(h => h === "objekt"), fach: col(h => h.startsWith("fachbereich")), modell: col(h => h.startsWith("fachmodell")),
       bauteil: col(h => h === "bauteil"), datei: col(h => h.startsWith("dateiname")), buero: col(h => h === "büro" || h === "buero"),
-      z: col(h => h === "z"), ing: col(h => h === "ing")
+      z: pick(cfg && cfg.colZ, "z"), ing: pick(cfg && cfg.colIng, "ing")
     };
     const data = rows.slice(hi + 1).filter(r => r && typeof r[c.datei] === "string" && r[c.datei].trim().length > 5 && /\.[a-z0-9]{1,6}$/i.test(r[c.datei].trim()) && (c.objekt < 0 || r[c.objekt]));
     const dateCols = head.map((h, i) => ({ i, title: String(rows[hi][i] ?? "").replace(/\s+/g, " ").trim() }))

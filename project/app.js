@@ -119,7 +119,7 @@ function planCols() {
   const dc = dueCols(), multi = dc.length > 1, ziele = PROC.ziele(S.cfg), G = "Freigegebener Stand";
   const cols = [
     { id: "datei", title: "Dokument", tip: "Dateiname gemäss Modellplan", fix: true, text: r => (r.dateiText || r.datei) + " " + (r.art !== "Modell" ? r.art : ""), html: r => (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="' + (r.art === "Modell" ? "Im 3D-Viewer öffnen" : r.file && PLAN.ext(r.file.name) === "pdf" ? "Planvergleich und Prüfung öffnen (eigenes Fenster)" : "Datei öffnen (neues Fenster)") + '">' + esc(r.dateiText || r.datei) + '</a>' : esc(r.dateiText || r.datei)) + (r.art !== "Modell" ? ' <span class="pill p-none">' + esc(r.art) + '</span>' : '') },
-    { id: "fach", title: "Fachbereich", html: r => esc(r.fach) }, { id: "modell", title: "Fachmodell", html: r => esc(r.modell) }, { id: "bauteil", title: "Bauteil", html: r => esc(r.bauteil) }, { id: "z", title: (S.cfg.colTitles || {}).z || "Z", html: r => esc(r.z) }, { id: "ing", title: (S.cfg.colTitles || {}).ing || "ING", html: r => esc(r.ing) }
+    { id: "fach", title: "Fachbereich", html: r => esc(r.fach) }, { id: "modell", title: "Fachmodell", html: r => esc(r.modell) }, { id: "bauteil", title: "Bauteil", html: r => esc(r.bauteil) }, { id: "z", title: S.cfg.colZ || (S.cfg.colTitles || {}).z || "Z", html: r => esc(r.z) }, { id: "ing", title: S.cfg.colIng || (S.cfg.colTitles || {}).ing || "ING", html: r => esc(r.ing) }
   ].concat(dc.map(c => ({ id: "due:" + c, title: (c || "Termin") + (c === S.cfg.dueCol && multi ? " ●" : ""), tip: c === S.cfg.dueCol && multi ? "massgebend für «überfällig» und «bald fällig»" : "", nw: true, date: r => c === S.cfg.dueCol ? r.due : (r.dates || {})[c], html: r => c === S.cfg.dueCol ? fmtDate(r.due) : '<span class="mut">' + fmtDate((r.dates || {})[c]) + '</span>' })), [
     { id: "lief", title: "Lieferung", nw: true, html: r => { const s = STATUS[r.status]; return '<span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.file ? ' <span class="pill p-n" title="' + (typeof r.file.revision === "number" ? "Version " + r.rev + " in Trimble Connect" : "Trimble Connect liefert für diese Datei keine Versionsnummer. Die Extension zählt selbst (Versionen, die in die Prüfung gingen); die Zahl kann vom Explorer abweichen.") + ' Hochgeladen am ' + fmtDate(r.file.modifiedOn) + '.">Version ' + r.rev + (typeof r.file.revision === "number" ? "" : " ⓘ") + ' · ' + fmtDate(r.file.modifiedOn).slice(0, 6) + '</span>' : '') + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Version vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : ''); } },
     { id: "frei", title: "Stand der Prüfung", nw: true, html: r => r.mit ? (r.file ? procPill(r.proc, r) + ' ' : '') + '<span class="mut small" title="Gleicher Plan in anderem Format. Geprüft wird «' + esc(r.mit.datei) + '»; diese Datei übernimmt den Stand und wird mitkopiert.">Begleitdatei zu ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : procPill(r.proc, r) + (r.begleit && r.begleit.length ? ' <span class="mut small" title="' + esc("Begleitdateien: " + r.begleit.map(f => f.name).join(", ")) + '">+ ' + esc([...new Set(r.begleit.map(f => PLAN.ext(f.name).toUpperCase()))].join(", ")) + '</span>' : '') },
@@ -261,19 +261,31 @@ async function logHtml(row) {
     : '<p class="mut">Für dieses Modell ist noch nichts protokolliert.</p>';
 }
 /* ---- Einstellungen ---- */
+const chip = (n, rmTitle) => '<span class="chip">' + esc(n) + (rmTitle && S.can.einstellungen ? '<button type="button" data-rm="' + esc(n) + '" title="' + esc(rmTitle) + '" aria-label="' + esc(rmTitle) + '">✕</button>' : '') + '</span>';
 function renderSettings() {
-  $("sTitZ").value = (S.cfg.colTitles || {}).z || ""; $("sTitIng").value = (S.cfg.colTitles || {}).ing || "";
+  { const cols = S.plan && S.plan.cols || [], has = t => cols.some(c => c.toLowerCase() === t);
+    for (const [id, key, std] of [["sColZ", "colZ", "z"], ["sColIng", "colIng", "ing"]]) {
+      fillSelect($(id), cols.length ? (has(std) ? "– Spalte «" + std.toUpperCase() + "» (Standard) –" : "– keine –") : "zuerst Hauptblatt wählen", cols.map(c => [c, c]));
+      $(id).value = cols.includes(S.cfg[key]) ? S.cfg[key] : ""; $(id).disabled = !S.can.einstellungen || !cols.length;
+      $(id).onchange = () => { try { S.cfg[key] = $(id).value; S.plan = PLAN.load(S.wb, S.cfg); renderSettings(); } catch (e) { fail(e); } };
+    } }
   const xl = S.files.filter(f => /\.xls[xm]$/i.test(f.name));
   fillSelect($("sFile"), xl.length ? "– bitte wählen –" : "Keine Excel-Datei im Projekt gefunden", xl.map(f => [f.id, (f.path || "/") + f.name]));
   $("sFile").value = S.cfg.planFileId && xl.some(f => f.id === S.cfg.planFileId) ? S.cfg.planFileId : "";
   const sheets = S.wb ? planSheets(S.wb) : [];
   fillSelect($("sSheet"), sheets.length ? "– bitte wählen –" : "zuerst Modellplan wählen", sheets); $("sSheet").value = sheets.includes(S.cfg.sheet) ? S.cfg.sheet : "";
   { const more = sheets.filter(n => n !== S.cfg.sheet); S.cfg.sheets = (S.cfg.sheets || []).filter(n => more.includes(n));
-    $("sSheets").textContent = S.cfg.sheets.length ? S.cfg.sheets.join(" · ") : (more.length ? "– keine –" : "kein weiteres Blatt mit einer Spalte «Dateiname …»");
+    $("sSheets").innerHTML = S.cfg.sheets.length ? S.cfg.sheets.map(n => chip(n, "Blatt «" + n + "» entfernen")).join("") : '<span class="mut">' + (more.length ? "keine" : "kein weiteres Blatt mit einer Spalte «Dateiname …»") + '</span>';
+    $("sSheets").onclick = e => { const b = e.target.closest("button[data-rm]"); if (!b) return; try { S.cfg.sheets = S.cfg.sheets.filter(n => n !== b.dataset.rm); S.plan = PLAN.load(S.wb, S.cfg); renderSettings(); } catch (x) { fail(x); } };
     $("sSheetsBtn").disabled = !S.can.einstellungen || !more.length;
     $("sSheetsBtn").onclick = async () => { const sel = await pickItems("Weitere Blätter (z. B. Planliste)", more.map(n => ({ id: n, label: n })), S.cfg.sheets); if (sel) { try { S.cfg.sheets = sel; S.plan = PLAN.load(S.wb, S.cfg); renderSettings(); } catch (e) { fail(e); } } }; }
   const dues = S.plan ? S.plan.dateCols.map(d => d.title) : [];
-  $("sDue").textContent = dues.length ? (dueCols().filter(Boolean).join(" · ") || "– bitte wählen –") : "zuerst Tabellenblatt wählen"; $("sDueBtn").disabled = !S.can.einstellungen || !dues.length;
+  { const dc = dueCols().filter(Boolean);
+    $("sDue").innerHTML = dues.length ? (dc.map(n => chip(n, dc.length > 1 ? "Spalte «" + n + "» entfernen" : "")).join("") || '<span class="miss">noch keine gewählt</span>') : '<span class="mut">zuerst Hauptblatt wählen</span>';
+    $("sDue").onclick = e => { const b = e.target.closest("button[data-rm]"); if (!b) return; S.cfg.dueCols = dueCols().filter(n => n && n !== b.dataset.rm); if (!S.cfg.dueCols.includes(S.cfg.dueCol)) S.cfg.dueCol = S.cfg.dueCols[0] || ""; renderSettings(); };
+    const pOk = !!(S.plan && $("sFile").value && $("sSheet").value);
+    $("stPlan").className = "st " + (pOk ? "ok" : "miss"); $("stPlan").textContent = pOk ? "✓ " + S.plan.items.length + " Einträge gelesen" : !$("sFile").value ? "! Excel-Datei wählen" : "! Hauptblatt wählen";
+    $("stCols").className = "st " + (dc.length ? "ok" : "miss"); $("stCols").textContent = dc.length ? "✓ " + dc.length + (dc.length === 1 ? " Termin-Spalte gewählt" : " Termin-Spalten gewählt") : "! Termin-Spalte wählen"; } $("sDueBtn").disabled = !S.can.einstellungen || !dues.length;
   $("sDueBtn").onclick = async () => { const sel = await pickItems("Massgebende Termine (Spalten im Modellplan)", dues.map(d => ({ id: d, label: d })), dueCols()); if (sel && sel.length) { S.cfg.dueCols = sel; if (!sel.includes(S.cfg.dueCol)) S.cfg.dueCol = sel[0]; renderSettings(); } };
   const logoDraw = () => { $("sLogo").src = S.cfg.logo || "../logo.png"; $("sLogoStd").disabled = !S.can.einstellungen || !S.cfg.logo; TC.applyLogo(S.cfg); };
   logoDraw(); $("sLogoBtn").disabled = !S.can.einstellungen;
@@ -296,7 +308,9 @@ function renderSettings() {
     if (!S.cfg[key]) S.cfg[key] = S.cfg[old] ? [S.cfg[old]] : [];
     const kind = id === "sIds" ? "ids" : "sv";
     const draw = () => { const cur = S.cfg[key].map(x => fl.find(f => f.id === x)).filter(Boolean);
-      $(id).innerHTML = cur.length ? cur.map(f => '<span class="fl"><span>' + esc((f.path || "/") + f.name) + '</span><button class="sm" data-ed="' + esc(f.id) + '">Öffnen / bearbeiten</button>' + (S.can.einstellungen ? '<button class="sm" data-rm="' + esc(f.id) + '" title="Aus der Vorgabe entfernen (die Datei bleibt im Projekt)">Entfernen</button>' : '') + '</span>').join("") : esc(fl.length ? "– keine Vorgabe –" : "Keine " + ext + "-Datei im Projekt gefunden"); };
+      $(id).innerHTML = cur.length ? '<table class="fl">' + cur.map(f => '<tr><td><b>' + esc(f.name) + '</b><br><span class="mut small">' + esc(f.path || "/") + '</span></td><td><button class="sm" data-ed="' + esc(f.id) + '">Bearbeiten …</button>' + (S.can.einstellungen ? ' <button class="sm" data-rm="' + esc(f.id) + '" title="Aus der Vorgabe entfernen (die Datei bleibt im Projekt)">Entfernen</button>' : '') + '</td></tr>').join("") + '</table>' : '<div class="empty">Noch keine Datei gewählt. Ohne Vorgabe wählt jede prüfende Person die Datei selbst im Panel.' + (fl.length ? "" : " Im Projekt liegt noch keine " + ext + "-Datei.") + '</div>';
+      const ni = (S.cfg.idsFileIds || []).filter(x => S.files.some(f => f.id === x)).length, ns = (S.cfg.svFileIds || []).filter(x => S.files.some(f => f.id === x)).length, st = $("stChk");
+      st.className = "st " + (ni && ns ? "ok" : "miss"); st.textContent = ni && ns ? "✓ " + ni + " IDS · " + ns + " Farbansicht-Datei" + (ns === 1 ? "" : "en") : !ni && !ns ? "! noch keine Vorgabe" : !ni ? "! IDS-Dateien fehlen noch" : "! Farbansichten fehlen noch"; };
     $(id).onclick = e => { const b = e.target.closest("button"); if (!b) return;
       if (b.dataset.rm) { S.cfg[key] = S.cfg[key].filter(x => x !== b.dataset.rm); draw(); $("saveMsg").textContent = "Vorgabe geändert – bitte «Speichern» klicken."; }
       else if (b.dataset.ed) openCheckFile(kind, fl.find(f => f.id === b.dataset.ed)); };
@@ -515,7 +529,7 @@ function looksLikeKuerzel(col) {
   return ok / vals.length >= 0.7;
 }
 function colOpts(cur) {
-  const val = t => (t.toLowerCase() === "z" ? "Z" : t.toLowerCase() === "ing" ? "ING" : "col:" + t);
+  const val = t => (S.cfg.colZ ? t === S.cfg.colZ : t.toLowerCase() === "z") ? "Z" : (S.cfg.colIng ? t === S.cfg.colIng : t.toLowerCase() === "ing") ? "ING" : "col:" + t;
   const o = [["", "– keine Spalte –"]].concat(S.plan && S.plan.cols ? S.plan.cols.map(t => [val(t), "Spalte «" + t + "»", !looksLikeKuerzel(t) && val(t) !== cur]) : [["Z", "Spalte «Z»"], ["ING", "Spalte «ING»"]]);
   if (cur && !o.some(x => x[0] === cur)) o.push([cur, "Spalte «" + cur.replace(/^col:/, "") + "» (fehlt im Modellplan)"]);
   return o;
@@ -618,7 +632,7 @@ async function saveCfg() { await TC.writeJson("config.json", cfgForSave()); S.cf
 function updDirty() { const d = !!(S.can.einstellungen && S.cfgSaved !== undefined && S.plan && cfgSnap() !== S.cfgSaved); S.dirty = d; $("saveBar").hidden = !d; if (!d) $("saveMsg").textContent = ""; }
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, sheets: S.cfg.sheets || [], dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], zuwArt: S.cfg.zuwArt, test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, colTitles: S.cfg.colTitles || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, sheets: S.cfg.sheets || [], dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], zuwArt: S.cfg.zuwArt, test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, colTitles: S.cfg.colTitles || {}, colZ: S.cfg.colZ || "", colIng: S.cfg.colIng || "", objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -685,7 +699,7 @@ $("setNav").addEventListener("click", e => { const b = e.target.closest("button[
 $("bSave").onclick = () => saveSettings();
 $("bDiscard").onclick = async () => { $("bDiscard").disabled = true; await refresh(); showTab("set"); $("bDiscard").disabled = false; toast("Änderungen verworfen."); };
 $("tab-set").addEventListener("input", () => setTimeout(updDirty, 0));
-for (const id of ["sTitZ", "sTitIng"]) $(id).oninput = () => { S.cfg.colTitles = { z: $("sTitZ").value.trim(), ing: $("sTitIng").value.trim() }; };
+
 /* Die Kapitel-Kurzinfos nach jeder Änderung nachführen */
 $("tab-set").addEventListener("change", () => setTimeout(renderSetNav, 0));
 $("tab-set").addEventListener("click", e => { if (!e.target.closest("#setNav")) setTimeout(renderSetNav, 0); });
