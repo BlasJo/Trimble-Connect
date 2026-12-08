@@ -115,6 +115,34 @@ const PROC = {
     const z = cfg.zuw; if (Array.isArray(z)) return z;
     return z ? [{ cols: [z.a, z.b].filter(Boolean), map: z.map || {} }] : [];
   },
+  /* Prüfende je Objekt und Dokumentart: cfg.zuwArt[Art] = { cols: [Spalte, …], map: { "Wert": {Stufe: [Personen]}, "Wert|Wert2": … } }.
+     Der tiefste Eintrag mit Personen gilt und ERSETZT die Grundeinstellung der Stufe. */
+  zuwArtPersons(cfg, row, key) {
+    const l = (cfg.zuwArt || {})[row.art || "Modell"]; if (!l) return [];
+    let id = "", best = [];
+    for (const c of l.cols || []) { const v = (row.raw || {})[c] || ""; if (!v) break; id = id ? id + "|" + v : v; const p = ((l.map || {})[id] || {})[key] || []; if (p.length) best = p; }
+    return best;
+  },
+  /* Einstellungen in die Form «je Dokumentart» bringen (ältere Einstellungen werden übernommen). cols = Spaltentitel des Modellplans */
+  norm(cfg, cols) {
+    if (!cfg) return cfg;
+    if (!cfg.stufen || !cfg.stufen.length) cfg.stufen = JSON.parse(JSON.stringify(this.DEFAULT_STAGES));
+    if (!cfg.zuwArt) {
+      let lists; const has = m => m && Object.keys(m).length, col = f => (cols || []).find(f) || "";
+      if (cfg.zuw) lists = this.zuwLists(cfg);
+      else if (has(cfg.objekt) || has(cfg.fach)) {
+        if (!cols) return cfg; // ohne Modellplan lassen sich die alten Zuweisungen keiner Spalte zuordnen
+        const ca = col(t => t.toLowerCase() === "objekt"), cb = col(t => t.toLowerCase().startsWith("fachbereich"));
+        lists = [{ cols: [ca, ca ? cb : ""].filter(Boolean), map: Object.assign({}, cfg.objekt || {}, cfg.fach || {}) }];
+      } else lists = [];
+      const first = lists[0] || { cols: [], map: {} };
+      cfg.zuwArt = {};
+      for (const a of ["Modell", "Plan", "Liste", "Dokument"]) cfg.zuwArt[a] = JSON.parse(JSON.stringify({ cols: first.cols || [], map: first.map || {} }));
+      cfg.zuw = lists.slice(1);
+    }
+    for (const st of cfg.stufen) { st.artP = st.artP || {}; for (const a of this.artenOf(st)) if (!st.artP[a]) st.artP[a] = { rolle: st.rolle || "", personen: (st.personen || []).slice() }; }
+    return cfg;
+  },
   zuwPersons(cfg, row, key) {
     const get = (m, id) => ((m || {})[id] || {})[key] || [];
     if (!cfg.zuw) return get(cfg.objekt, row.objekt).concat(get(cfg.fach, row.objekt + "|" + row.fach));
@@ -126,9 +154,10 @@ const PROC = {
   persons(cfg, row, stage) {
     const over = ((cfg.modell || {})[row.datei.toLowerCase()] || {})[stage.key];
     if (over && over.length) return [...new Set(over)];
-    const out = [];
-    for (const k of this.kuerzel(this.stageText(row, stage))) { const id = (cfg.kuerzel || {})[k]; if (id) out.push(id); }
-    out.push(...(this.stageFor(stage, row.art).personen || []), ...this.zuwPersons(cfg, row, stage.key));
+    const out = [], obj = this.zuwArtPersons(cfg, row, stage.key);
+    if (obj.length) out.push(...obj); // eigens für dieses Objekt festgelegt: ersetzt die Grundeinstellung
+    else { for (const k of this.kuerzel(this.stageText(row, stage))) { const id = (cfg.kuerzel || {})[k]; if (id) out.push(id); } out.push(...(this.stageFor(stage, row.art).personen || [])); }
+    out.push(...this.zuwPersons(cfg, row, stage.key));
     return [...new Set(out)];
   },
 

@@ -120,6 +120,7 @@ const PLAN = {
       step("Lese Modellplan…");
       const wb = XLSX.read(await TC.downloadBytes(pf.id), { type: "array", cellDates: true });
       plan = this.load(wb, Object.assign({}, cfg, { sheet: cfg.sheet && wb.Sheets[cfg.sheet] ? cfg.sheet : this.sheets(wb)[0] }));
+      PROC.norm(cfg, plan.cols);
       rows = this.match(plan, files, cfg).rows;
     }
     return { files, cfg, plan, rows };

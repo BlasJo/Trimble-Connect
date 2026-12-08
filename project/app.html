@@ -53,11 +53,12 @@
 </div>
 <div class="sc" data-c="prozess">
   <h2>Prüfstufen</h2>
-  <p class="mut small">Die Stufen werden der Reihe nach durchlaufen. Eine Stufe ist abgeschlossen, wenn alle zugewiesenen Personen geprüft haben. Jede Stufe ist frei einstellbar: Die Personen kommen aus einer beliebigen Spalte des Modellplans (über die Kürzel), oder du legst sie von Hand an – als feste Personen der Stufe oder weiter unten je Objekt und Fachbereich. Mit ▲ und ▼ änderst du die Reihenfolge. Bereits erfasste Prüfungen bleiben bei ihrer Stufe; bei laufenden Prüfungen kann sich dadurch ändern, welche Stufe als nächste an der Reihe ist.</p>
+  <p class="mut small">Die Stufen werden der Reihe nach durchlaufen. Eine Stufe ist abgeschlossen, wenn alle zugewiesenen Personen geprüft haben. Mit ▲ und ▼ änderst du die Reihenfolge. Wer in einer Stufe prüft und für welche Dokumentarten sie gilt, legst du darunter fest. Bereits erfasste Prüfungen bleiben bei ihrer Stufe; bei laufenden Prüfungen kann sich durch Änderungen ergeben, welche Stufe als nächste an der Reihe ist.</p>
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tStages"></table></div>
-  <p class="mut small">Haken = die Stufe gilt für diese Dokumentart. Unter dem Haken steht, wer prüft: «wie Standard» (Spalten links) oder eigene Personen für diese Art. Jede Dokumentart braucht mindestens eine Stufe. Begleitdateien (z. B. .abs oder .dwg zum gleichnamigen PDF) werden nicht geprüft und bei der Bereitstellung mitkopiert.</p>
-  <div class="stflow" id="stFlow"></div>
   <div class="btns"><button id="bAddStage">Stufe hinzufügen</button></div>
+  <h2>Wer prüft? – je Dokumentart</h2>
+  <p class="mut small">Wähle oben die Dokumentart. Die Haken bestimmen, welche Stufen sie durchläuft (mindestens eine). Die Zeile «Alle Objekte» ist die Grundeinstellung: Personen aus einer Spalte des Modellplans (über die Kürzel) und/oder feste Personen. Darunter kannst du je Objekt eigene Prüfende festlegen – sie ersetzen für dieses Objekt die Grundeinstellung. Eine Zuweisung direkt am einzelnen Dokument (im Detailfenster) hat weiterhin Vorrang. Begleitdateien (z. B. .abs oder .dwg zum gleichnamigen PDF) werden nicht geprüft und bei der Bereitstellung mitkopiert.</p>
+  <div id="artBox"></div>
 </div>
 <div class="sc" data-c="team">
   <h2>Kürzel aus dem Modellplan</h2>
@@ -65,11 +66,11 @@
   <div class="btns"><button id="bKList" class="sm">Kürzelliste (PDF) wählen…</button><button id="bKUndo" class="sm" hidden>Auslesen rückgängig</button><button id="bKClear" class="sm" hidden>Namen aus Liste entfernen</button><input type="file" id="kListFile" accept="application/pdf,.pdf" hidden><span class="small" id="kListMsg"></span></div>
   <div class="tblwrap" style="max-height:320px;min-height:0"><table id="tKuerzel"></table></div>
 </div>
-<div class="sc" data-c="prozess">
-  <h2>Prüfende (Listen)</h2>
+<div class="sc" data-c="prozess"><div id="zuwSc">
+  <h2>Weitere Listen (gelten zusätzlich, für alle Dokumentarten)</h2>
   <div id="zuwBox"></div>
   <p class="mut small">In diesen Listen legst du von Hand fest, wer in welcher Stufe prüft – je Wert einer Modellplan-Spalte (z. B. je Objekt). Mit «+ Ebene» unterteilst du beliebig weiter (z. B. je Fachbereich, je Bauteil). Mit «Weitere Liste hinzufügen» legst du eine eigene, von den anderen unabhängige Liste an (z. B. je Büro). Alle zutreffenden Personen aus allen Listen prüfen; sie kommen zu jenen aus der Modellplan-Spalte und den festen Personen der Stufe hinzu. Für ein einzelnes Modell geht es individuell im Detailfenster über «Prüfende für dieses Modell ändern».</p>
-</div>
+</div></div>
 <div class="sc" data-c="bereit">
   <h2>Bereitstellung</h2>
   <p class="mut small">Lege fest, für wen freigegebene Dokumente bereitgestellt werden – z. B. getrennt für «Unternehmer» und «Bauleitung», wenn beide im gleichen Projekt in eigenen Bereichen arbeiten. Jede Bereitstellung hat einen eigenen Zielordner und erscheint in der Übersicht als eigene Spalte «Bereitgestellt: …» neben «Freigegebener Stand». Mit «Bereitstellen…» in der Übersicht werden freigegebene Dokumente in den Zielordner kopiert – in dieselbe Unterordner-Struktur wie am Ausgangsort. Beispiel: Ausgangsordner «Planer/», Zielordner «Unternehmer/»: «Planer/Tragwerk/Modell.ifc» wird nach «Unternehmer/Tragwerk/» kopiert. Liegt dort schon eine Datei mit gleichem Namen, entsteht eine neue Version. Wann für wen bereitgestellt wird, entscheidest du beim Bereitstellen je Empfänger.</p>
@@ -97,7 +98,7 @@
 </div>
   <div class="foot"><button id="bPrev">‹ Zurück</button><button id="bSave" class="pri">Speichern und weiter ›</button><button id="bSaveOnly">Speichern</button><span class="mut small" id="setStep"></span><span class="mut small" id="saveMsg"></span></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_BS-Extensions/Prüfung und Freigabe/Einstellungen/config.json». Der Modellplan kann an beliebiger Stelle im Projekt liegen. Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 71 · 08.12.2026 11:58</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 72 · 08.12.2026 12:14</span></p>
 </div></div>
 </section>
 </main>

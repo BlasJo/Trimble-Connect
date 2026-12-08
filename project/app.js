@@ -376,24 +376,53 @@ const ART_HINT = { Modell: "IFC", Plan: "PDF, DWG …", Liste: "Excel, Word", Do
 /* Kurztext «wer prüft» für eigene Personen einer Dokumentart */
 const artWho = o => [o.rolle ? "Spalte «" + (o.rolle.startsWith("col:") ? o.rolle.slice(4) : o.rolle) + "»" : "", personNames(o.personen) === "–" || !(o.personen || []).length ? "" : personNames(o.personen)].filter(Boolean).join(" + ") || "niemand";
 const artLeer = () => PLAN.ARTEN.filter(a => !S.cfg.stufen.some(st => PROC.artenOf(st).includes(a)));
-/* Fenster «wer prüft bei dieser Dokumentart?»: wie Standard oder eigene Spalte / feste Personen */
-function pickArtPersons(st, art) {
-  return new Promise(res => {
-    const cur = (st.artP || {})[art], w = { rolle: cur ? cur.rolle || "" : "", personen: cur ? (cur.personen || []).slice() : [] }, d = document.createElement("dialog"); d.className = "bcfdlg";
-    const draw = own => { d.innerHTML = '<h2 style="margin-top:0">«' + esc(st.name) + '» bei ' + art + ' – wer prüft?</h2>' +
-      '<label class="chk"><input type="radio" name="apw" value="std"' + (own ? "" : " checked") + '> wie Standard (' + esc(artWho(st)) + ')</label>' +
-      '<label class="chk"><input type="radio" name="apw" value="own"' + (own ? " checked" : "") + '> eigene Personen für ' + art + ':</label>' +
-      '<div style="margin:4px 0 0 26px"' + (own ? "" : " hidden") + '><p style="margin:6px 0">Personen aus Modellplan: <select id="apR">' + colOpts(w.rolle).map(o => '<option value="' + o[0] + '"' + (w.rolle === o[0] ? " selected" : "") + '>' + o[1] + '</option>').join("") + '</select></p>' +
-      '<p style="margin:6px 0">Feste Personen: <b>' + esc(personNames(w.personen)) + '</b> <button class="sm" id="apP">ändern</button></p></div>' +
-      '<div class="btns"><button class="pri" id="apOk">Übernehmen</button><button id="apNo">Abbrechen</button></div>';
-      d.querySelectorAll("input[name=apw]").forEach(r => r.onchange = () => draw(r.value === "own"));
-      if (own) { d.querySelector("#apR").onchange = e => { w.rolle = e.target.value; }; d.querySelector("#apP").onclick = async () => { const sel = await pickPersons("Feste Personen: " + st.name + " (" + art + ")", w.personen); if (sel) { w.personen = sel; draw(true); } }; }
-      d.querySelector("#apOk").onclick = () => done(own ? w : "std"); d.querySelector("#apNo").onclick = () => done(null); };
-    const done = v => { d.close(); d.remove(); res(v); };
-    d.addEventListener("cancel", e => { e.preventDefault(); done(null); });
-    document.body.appendChild(d); draw(!!cur); d.showModal();
-  });
+/* Wer prüft? – ein Reiter je Dokumentart, eine Tabelle Objekt × Stufe */
+const baseTxt = o => { const r = o && o.rolle ? "gemäss Spalte «" + (o.rolle.startsWith("col:") ? o.rolle.slice(4) : o.rolle) + "»" : "", p = o && (o.personen || []).length ? personNames(o.personen) : ""; return [r, p].filter(Boolean).join(" + ") || "– niemand –"; };
+function renderArtBox() {
+  const box = $("artBox"), dis = S.can.einstellungen ? "" : " disabled";
+  if (!S.plan || !S.cfg.zuwArt) { box.innerHTML = '<p class="mut">Zuerst einen Modellplan wählen.</p>'; return; }
+  const a = S.artTab = PLAN.ARTEN.includes(S.artTab) ? S.artTab : "Modell", cols = S.plan.cols || [], sts = S.cfg.stufen, on = st => PROC.artenOf(st).includes(a);
+  const l = S.cfg.zuwArt[a] = S.cfg.zuwArt[a] || { cols: [], map: {} };
+  if (!l.cols.length && !Object.keys(l.map).length) { const c = cols.find(t => t.toLowerCase() === "objekt"); if (c) l.cols = [c]; }
+  let h = '<div class="arttabs" role="tablist">' + PLAN.ARTEN.map(x => '<button role="tab" data-arttab="' + x + '"' + (x === a ? ' class="on" aria-selected="true"' : '') + '>' + x + ' <small>' + ART_HINT[x] + '</small></button>').join("") + '</div><div class="artpane">';
+  h += '<div class="flowl"><b>Stufen für ' + a + ':</b>' + sts.map((st, i) => '<label class="chip' + (on(st) ? "" : " offc") + '"><input type="checkbox" data-art="' + a + '" data-i="' + i + '"' + (on(st) ? " checked" : "") + dis + '> ' + (i + 1) + ' ' + esc(st.name) + '</label><span class="arr">→</span>').join("") + '<span class="chip end">freigegeben</span>' +
+    '<span class="cp">Alles übernehmen von <select id="artFrom"' + dis + '>' + PLAN.ARTEN.filter(x => x !== a).map(x => '<option>' + x + '</option>').join("") + '</select> <button class="sm" id="artCopy"' + dis + '>übernehmen</button></span></div>';
+  const val = (it, c) => (it.raw || {})[c] || "", rows = [], walk = (items, d, id) => { if (d >= l.cols.length) return; for (const v of [...new Set(items.map(i => val(i, l.cols[d])).filter(Boolean))]) { const nid = id ? id + "|" + v : v; rows.push([d, v, nid]); walk(items.filter(i => val(i, l.cols[d]) === v), d + 1, nid); } };
+  walk(S.plan.items, 0, "");
+  const own = (id, k) => ((l.map[id] || {})[k] || []), inh = (id, st) => { const parts = id.split("|"); for (let n = parts.length - 1; n > 0; n--) { const p = own(parts.slice(0, n).join("|"), st.key); if (p.length) return personNames(p); } return baseTxt(st.artP[a]); };
+  h += '<div class="tblwrap" style="max-height:520px;min-height:0"><table class="artm"><tr><th>' + esc(l.cols.join(" / ") || "Objekt") + '</th>' + sts.map((st, i) => '<th' + (on(st) ? "" : ' class="na"') + '>' + (i + 1) + ' ' + esc(st.name) + (on(st) ? "" : '<small>gilt nicht für ' + a + '</small>') + '</th>').join("") + '</tr>' +
+    '<tr class="base"><td><b>Alle Objekte</b><br><span class="mut small">Grundeinstellung für ' + a + '</span></td>' + sts.map((st, i) => { if (!on(st)) return '<td class="na">–</td>'; const o = st.artP[a];
+      return '<td><select data-ar="' + i + '" aria-label="Personen aus Modellplan, ' + esc(st.name) + '"' + dis + '>' + colOpts(o.rolle).map(x => '<option value="' + x[0] + '"' + (o.rolle === x[0] ? " selected" : "") + '>' + x[1] + '</option>').join("") + '</select><br><span class="mut small">+ feste Personen: ' + esc(personNames(o.personen)) + '</span> <button class="lk" data-ap="' + i + '"' + dis + '>ändern</button></td>'; }).join("") + '</tr>' +
+    (rows.map(([d, v, id]) => '<tr><td style="padding-left:' + (10 + d * 18) + 'px"><b>' + esc(v) + '</b></td>' + sts.map(st => { if (!on(st)) return '<td class="na">–</td>'; const p = own(id, st.key);
+      return '<td>' + (p.length ? '<span class="own">' + esc(personNames(p)) + '</span>' : '<span class="inh">' + esc(inh(id, st)) + '</span>') + ' <button class="lk" data-zo="' + esc(id) + '" data-s="' + esc(st.key) + '"' + dis + '>ändern</button></td>'; }).join("") + '</tr>').join("") ||
+      '<tr><td colspan="' + (sts.length + 1) + '" class="mut">' + (l.cols.length ? "Der Modellplan enthält in dieser Spalte keine Werte." : "Unten eine Spalte für die Gruppierung wählen, um je Objekt eigene Prüfende festzulegen.") + '</td></tr>') + '</table></div>';
+  const sel = (cur, d) => '<select data-al="' + d + '" aria-label="Gruppierung, Ebene ' + (d + 1) + '"' + dis + '><option value="">' + (d ? "– Ebene entfernen –" : "– keine –") + '</option>' + cols.map(t => '<option value="' + esc(t) + '"' + (t === cur ? " selected" : "") + '>' + esc(t) + '</option>').join("") + '</select>';
+  h += '<div class="artleg"><span><span class="inh">grau</span> = übernommen aus der Zeile «Alle Objekte» (oder der Ebene darüber)</span><span><span class="own">fett mit Punkt</span> = eigens festgelegt, ersetzt die Grundeinstellung</span><span>Gruppierung: ' + (l.cols.length ? l.cols.map(sel).join(" › ") : sel("", 0)) + ' <button class="sm" id="artLvl"' + (dis || !l.cols.length || l.cols.length >= cols.length ? " disabled" : "") + '>+ Ebene</button></span></div></div>';
+  box.innerHTML = h;
 }
+$("artBox").addEventListener("change", async e => {
+  const t = e.target, a = S.artTab, l = S.cfg.zuwArt[a];
+  if (t.dataset.ar !== undefined) { S.cfg.stufen[+t.dataset.ar].artP[a].rolle = t.value; renderProcSettings(); }
+  if (t.dataset.al !== undefined) {
+    const d = +t.dataset.al;
+    if (Object.values(l.map).some(m => Object.values(m).some(x => x && x.length)) && !await confirmDlg("Gruppierung ändern?", "Die eigens je Objekt festgelegten Prüfenden für «" + a + "» passen nicht mehr zur neuen Gruppierung und werden geleert.")) return renderArtBox();
+    if (t.value) l.cols[d] = t.value; else l.cols.length = d;
+    l.cols = l.cols.filter((c, i) => l.cols.indexOf(c) === i); l.map = {}; renderArtBox();
+  }
+});
+$("artBox").addEventListener("click", async e => {
+  const t = e.target.closest("button"); if (!t) return; const a = S.artTab, l = S.cfg.zuwArt[a];
+  if (t.dataset.arttab) { S.artTab = t.dataset.arttab; renderArtBox(); const b = $("artBox").querySelector('[data-arttab="' + S.artTab + '"]'); if (b) b.focus(); }
+  if (t.dataset.ap !== undefined) { const st = S.cfg.stufen[+t.dataset.ap], sel = await pickPersons("Feste Personen: " + st.name + " (" + a + ")", st.artP[a].personen); if (sel) { st.artP[a].personen = sel; renderProcSettings(); } }
+  if (t.dataset.zo !== undefined) { const id = t.dataset.zo, k = t.dataset.s, st = S.cfg.stufen.find(x => x.key === k), sel = await pickPersons("Prüfende «" + st.name + "» · " + id.split("|").join(" · ") + " (" + a + ") – nichts gewählt = Grundeinstellung", (l.map[id] || {})[k] || []);
+    if (sel) { l.map[id] = l.map[id] || {}; if (sel.length) l.map[id][k] = sel; else delete l.map[id][k]; if (!Object.keys(l.map[id]).length) delete l.map[id]; renderArtBox(); } }
+  if (t.id === "artLvl") { const free = (S.plan.cols || []).find(c => !l.cols.includes(c)); if (free) { l.cols.push(free); renderArtBox(); } }
+  if (t.id === "artCopy") { const src = $("artFrom").value;
+    if (!await confirmDlg("Alles von «" + src + "» übernehmen?", "Stufen, Grundeinstellung und die Prüfenden je Objekt von «" + esc(a) + "» werden durch die Einstellungen von «" + esc(src) + "» ersetzt.", "Übernehmen")) return;
+    for (const st of S.cfg.stufen) { const set = new Set(PROC.artenOf(st)); PROC.artenOf(st).includes(src) ? set.add(a) : set.delete(a); st.arten = set.size === PLAN.ARTEN.length ? [] : PLAN.ARTEN.filter(x => set.has(x)); if (st.artP[src] && set.has(a)) st.artP[a] = JSON.parse(JSON.stringify(st.artP[src])); else delete st.artP[a]; if (!set.size) st.arten = [src]; }
+    S.cfg.zuwArt[a] = JSON.parse(JSON.stringify(S.cfg.zuwArt[src] || { cols: [], map: {} })); renderProcSettings(); toast("Einstellungen von «" + src + "» für «" + a + "» übernommen."); }
+  setTimeout(renderSetNav, 0);
+});
 function allKuerzel() {
   const set = new Set(); if (S.plan) for (const it of S.plan.items) for (const st of PROC.stages(S.cfg)) for (const k of PROC.kuerzel(PROC.stageText(it, st))) set.add(k);
   return [...set].sort((a, b) => a.localeCompare(b, "de"));
@@ -476,23 +505,18 @@ function renderProcSettings() {
   if (!S.cfg.stufen || !S.cfg.stufen.length) S.cfg.stufen = JSON.parse(JSON.stringify(PROC.DEFAULT_STAGES));
   S.cfg.kuerzel = S.cfg.kuerzel || {}; S.cfg.modell = S.cfg.modell || {};
   const dis = S.can.einstellungen ? "" : " disabled";
-  $("tStages").innerHTML = '<tr><th>Nr.</th><th>Bezeichnung</th><th>Personen aus Modellplan</th><th>Feste Personen</th><th>Frist (Tage)</th>' + PLAN.ARTEN.map(a => '<th class="artc" title="Haken = die Stufe gilt für diese Dokumentart">' + a + '<small>' + ART_HINT[a] + '</small></th>').join("") + '<th></th></tr>' + S.cfg.stufen.map((st, i) =>
-    '<tr><td class="nw">' + (i + 1) + ' <button class="sm" data-mv="-1" data-i="' + i + '" title="Stufe nach oben verschieben" aria-label="Stufe ' + (i + 1) + ' nach oben"' + (i === 0 ? " disabled" : dis) + '>▲</button><button class="sm" data-mv="1" data-i="' + i + '" title="Stufe nach unten verschieben" aria-label="Stufe ' + (i + 1) + ' nach unten"' + (i === S.cfg.stufen.length - 1 ? " disabled" : dis) + '>▼</button></td><td><input class="txt" data-i="' + i + '" data-f="name" value="' + esc(st.name) + '"' + dis + '></td><td><select data-i="' + i + '" data-f="rolle"' + dis + '>' +
-    colOpts(st.rolle).map(o => '<option value="' + o[0] + '"' + (st.rolle === o[0] ? " selected" : "") + '>' + o[1] + '</option>').join("") +
-    '</select></td><td>' + esc(personNames(st.personen)) + ' <button class="sm" data-pick="stage" data-i="' + i + '"' + dis + '>ändern</button></td><td><input class="txt" style="width:70px" type="number" min="1" data-i="' + i + '" data-f="frist" value="' + esc(st.frist || 7) + '"' + dis + '></td>' +
-    PLAN.ARTEN.map(a => { const on = PROC.artenOf(st).includes(a), o = (st.artP || {})[a];
-      return '<td class="artc' + (on ? "" : " off") + '"><label class="artk"><input type="checkbox" data-art="' + a + '" data-i="' + i + '"' + (on ? " checked" : "") + dis + ' aria-label="«' + esc(st.name) + '» gilt für ' + a + '"></label>' + (on ? '<span class="who">' + (o ? '<b>' + esc(artWho(o)) + '</b>' : 'wie Standard') + ' <button class="lk" data-artp="' + a + '" data-i="' + i + '"' + dis + '>ändern</button></span>' : '') + '</td>'; }).join("") + '<td>' +
+  PROC.norm(S.cfg, S.plan && S.plan.cols);
+  $("tStages").innerHTML = '<tr><th>Nr.</th><th>Bezeichnung</th><th>Frist (Tage)</th><th>Gilt für</th><th></th></tr>' + S.cfg.stufen.map((st, i) =>
+    '<tr><td class="nw">' + (i + 1) + ' <button class="sm" data-mv="-1" data-i="' + i + '" title="Stufe nach oben verschieben" aria-label="Stufe ' + (i + 1) + ' nach oben"' + (i === 0 ? " disabled" : dis) + '>▲</button><button class="sm" data-mv="1" data-i="' + i + '" title="Stufe nach unten verschieben" aria-label="Stufe ' + (i + 1) + ' nach unten"' + (i === S.cfg.stufen.length - 1 ? " disabled" : dis) + '>▼</button></td><td><input class="txt" data-i="' + i + '" data-f="name" value="' + esc(st.name) + '"' + dis + '></td>' +
+    '<td><input class="txt" style="width:70px" type="number" min="1" data-i="' + i + '" data-f="frist" value="' + esc(st.frist || 7) + '"' + dis + '></td><td class="mut small">' + esc(PROC.artenOf(st).join(", ")) + '</td><td>' +
     (S.cfg.stufen.length > 1 ? '<button class="sm" data-del="' + i + '"' + dis + '>entfernen</button>' : "") + '</td></tr>').join("");
-  /* Ablauf je Dokumentart, mit abweichenden Personen */
-  $("stFlow").innerHTML = '<b>So läuft die Prüfung je Dokumentart</b><div class="flow">' + PLAN.ARTEN.map(a => { const l = S.cfg.stufen.map((st, i) => [st, i]).filter(([st]) => PROC.artenOf(st).includes(a));
-    return '<b>' + a + '</b><div>' + l.map(([st, i]) => '<span class="chip">' + (i + 1) + ' ' + esc(st.name) + ((st.artP || {})[a] ? ' · ' + esc(artWho(st.artP[a])) : '') + '</span><span class="arr">→</span>').join("") + (l.length ? '<span class="chip end">freigegeben</span>' : '<span class="pill p-bad">keine Stufe – bitte mindestens eine ankreuzen</span>') + '</div>'; }).join("") + '</div>';
+  renderArtBox();
   const ks = allKuerzel();
   $("tKuerzel").innerHTML = '<tr><th>Kürzel</th><th>Projektmitglied</th></tr>' + (ks.map(k => '<tr><td>' + esc(k) + (S.cfg.kuerzelName && S.cfg.kuerzelName[k] ? ' <span class="mut small">· laut Liste: ' + esc(S.cfg.kuerzelName[k]) + '</span>' : '') + '</td><td><select data-k="' + esc(k) + '"' + dis + '><option value="">– nicht zugeordnet –</option>' +
     S.members.map(m => '<option value="' + esc(m.id) + '"' + (S.cfg.kuerzel[k] === m.id ? " selected" : "") + '>' + esc(nameOf(m.id)) + '</option>').join("") + '</select></td></tr>').join("") || '<tr><td colspan="2" class="mut">Zuerst einen Modellplan wählen.</td></tr>');
   /* Prüfende je frei gewählter Spalte: beliebig viele unabhängige Listen mit beliebig vielen Ebenen */
   const cols = S.plan && S.plan.cols ? S.plan.cols : [];
-  if (!S.cfg.zuw) { const ca = cols.find(t => t.toLowerCase() === "objekt") || "", cb = cols.find(t => t.toLowerCase().startsWith("fachbereich")) || ""; S.cfg.zuw = [{ cols: [ca, ca ? cb : ""].filter(Boolean), map: Object.assign({}, S.cfg.objekt || {}, S.cfg.fach || {}) }]; }
-  S.cfg.zuw = PROC.zuwLists(S.cfg);
+  S.cfg.zuw = PROC.zuwLists(S.cfg); $("zuwSc").style.display = S.cfg.zuw.length ? "" : "none"; // ältere Zusatzlisten: nur zeigen, wenn es sie gibt
   const val = (it, c) => (it.raw || {})[c] || "";
   $("zuwBox").innerHTML = S.cfg.zuw.map((l, li) => {
     const sel = (cur, d) => '<select data-zl="' + li + '" data-zd="' + d + '" aria-label="Ebene ' + (d + 1) + '"' + dis + '><option value="">' + (d ? "– Ebene entfernen –" : "– Spalte wählen –") + '</option>' + cols.map(t => '<option value="' + esc(t) + '"' + (t === cur ? " selected" : "") + '>' + esc(t) + '</option>').join("") + '</select>';
@@ -517,20 +541,19 @@ $("tab-set").addEventListener("change", e => {
     const st = S.cfg.stufen[+t.dataset.i], set = new Set(PROC.artenOf(st)), before = st.arten;
     t.checked ? set.add(t.dataset.art) : set.delete(t.dataset.art);
     st.arten = set.size === PLAN.ARTEN.length ? [] : PLAN.ARTEN.filter(a => set.has(a));
+    if (t.checked && !(st.artP || {})[t.dataset.art]) { st.artP = st.artP || {}; const von = Object.values(st.artP)[0]; st.artP[t.dataset.art] = von ? JSON.parse(JSON.stringify(von)) : { rolle: "", personen: [] }; }
     if (!set.size || artLeer().length) { st.arten = before; toast(!set.size ? "Eine Stufe muss für mindestens eine Dokumentart gelten – sonst die Stufe entfernen." : "Jede Dokumentart braucht mindestens eine Stufe."); }
     renderProcSettings();
   }
 });
 $("tab-set").addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
-  if (t.dataset.pick === "stage") { const st = S.cfg.stufen[+t.dataset.i], sel = await pickPersons("Feste Personen: " + st.name, st.personen); if (sel) { st.personen = sel; renderProcSettings(); } }
-  if (t.dataset.artp) { const st = S.cfg.stufen[+t.dataset.i], r = await pickArtPersons(st, t.dataset.artp); if (r) { st.artP = st.artP || {}; if (r === "std") delete st.artP[t.dataset.artp]; else st.artP[t.dataset.artp] = r; if (!Object.keys(st.artP).length) delete st.artP; renderProcSettings(); setTimeout(renderSetNav, 0); } }
   if (t.dataset.del !== undefined) { const [weg] = S.cfg.stufen.splice(+t.dataset.del, 1); if (artLeer().length) { S.cfg.stufen.splice(+t.dataset.del, 0, weg); toast("Nicht entfernt: «" + artLeer().join(", ") + "» hätte sonst keine Stufe mehr. Zuerst eine andere Stufe dafür ankreuzen."); } renderProcSettings(); }
   if (t.dataset.mv) { const i = +t.dataset.i, j = i + +t.dataset.mv, l = S.cfg.stufen; if (j >= 0 && j < l.length) { [l[i], l[j]] = [l[j], l[i]]; renderProcSettings(); const b = document.querySelector('#tStages button[data-mv="' + t.dataset.mv + '"][data-i="' + j + '"]'); if (b && !b.disabled) b.focus(); } }
 });
 $("bAddStage").onclick = () => {
   let n = 1; while (S.cfg.stufen.some(st => st.key === "s" + n)) n++;
-  S.cfg.stufen.push({ key: "s" + n, name: "Neue Stufe", rolle: "", personen: [], frist: 7 }); renderProcSettings();
+  S.cfg.stufen.push({ key: "s" + n, name: "Neue Stufe", rolle: "", personen: [], frist: 7, artP: {} }); renderProcSettings();
 };
 /* Unterordner in der Ablage der Extension suchen oder anlegen; liefert die Ordner-ID */
 async function uploadFolder(names) {
@@ -566,7 +589,7 @@ async function openCheckFile(kind, file) {
 }
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], zuwArt: S.cfg.zuwArt, test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -578,6 +601,7 @@ async function loadWorkbook() {
   if (!sheets.includes(S.cfg.sheet)) S.cfg.sheet = sheets[0];
   S.plan = PLAN.load(S.wb, S.cfg);
   if (!S.plan.dateCols.some(d => d.title === S.cfg.dueCol)) S.cfg.dueCol = defaultDue(S.plan);
+  PROC.norm(S.cfg, S.plan.cols);
 }
 $("sPlanUp").onclick = () => $("sPlanFile").click();
 $("sPlanFile").onchange = async () => {
@@ -610,7 +634,7 @@ async function saveSettings() {
 /* ---- Einstellungen als geführte Einrichtung: links die Kapitel, rechts das gewählte ---- */
 const SETCH = [
   ["files", "Dateien", () => { const a = (S.cfg.svFileIds || []).length, b = (S.cfg.idsFileIds || []).length; return [!!(S.cfg.planFileId && S.cfg.sheet && S.cfg.dueCol), (S.plan ? S.plan.items.length + " Einträge im Modellplan" : "Modellplan wählen") + " · " + b + " IDS · " + a + " Farbansicht-Datei(en)"]; }],
-  ["prozess", "Freigabeprozess", () => { const l = PROC.zuwLists(S.cfg); return [!!(S.cfg.stufen && S.cfg.stufen.length && S.cfg.stufen.every(x => String(x.name).trim())), (S.cfg.stufen || []).length + " Stufen · " + l.length + " Liste(n) Prüfende"]; }],
+  ["prozess", "Freigabeprozess", () => { const l = PROC.zuwLists(S.cfg); return [!!(S.cfg.stufen && S.cfg.stufen.length && S.cfg.stufen.every(x => String(x.name).trim())), (S.cfg.stufen || []).length + " Stufen · Prüfende je Dokumentart" + (l.length ? " · " + l.length + " Zusatzliste(n)" : "")]; }],
   ["team", "Team", () => { const k = allKuerzel(), n = k.filter(x => (S.cfg.kuerzel || {})[x]).length; return [!k.length || n === k.length, (k.length ? n + " von " + k.length + " Kürzeln zugeordnet" : "keine Kürzel") + " · Berechtigungen"]; }],
   ["bereit", "Bereitstellung", () => { const z = PROC.ziele(S.cfg), n = z.filter(x => x.zielOrdnerId).length; return [n > 0, z.length ? z.map(x => x.name || "?").join(" · ") : "kein Empfänger eingerichtet"]; }],
   ["allg", "Allgemein", () => [true, (S.cfg.logo ? "eigenes Logo" : "Standard-Logo") + " · Status im Explorer " + (S.cfg.tags ? "an" : "aus")]],
