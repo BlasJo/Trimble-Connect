@@ -18,14 +18,15 @@ const rtOf = els => els.map(e => V.runtime[typeof e === "number" ? e : e.i]).fil
 document.querySelector(".tabs").addEventListener("click", e => {
   const b = e.target.closest("button[data-tab]"); if (!b) return;
   for (const x of document.querySelectorAll(".tabs button")) x.classList.toggle("on", x === b);
-  for (const t of ["job", "sv", "ids"]) $("tab-" + t).hidden = t !== b.dataset.tab;
+  for (const t of ["job", "sv", "ids", "rev"]) $("tab-" + t).hidden = t !== b.dataset.tab;
+  if (b.dataset.tab === "rev") revVersions().catch(fail);
   layoutSv();
 });
 
 /* ---------- Modelle im Viewer ---------- */
 async function loadModels() {
   let list = []; try { list = await TC.api.viewer.getModels("loaded") || []; } catch (e) { list = []; }
-  V.models = list.filter(m => /\.ifc$/i.test(m.name || ""));
+  V.models = list.filter(m => /\.ifc$/i.test(m.name || "") && !(V.revOld && m.versionId && m.versionId === V.revOld.versionId)); // die zum Vergleich eingeblendete ältere Version ist kein eigenes Prüfmodell
   const prev = $("model").value, known = V.known || [];
   const fresh = V.models.filter(m => !known.includes(m.id)); V.known = V.models.map(m => m.id);
   $("model").innerHTML = V.models.length ? V.models.map(m => '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>').join("") : '<option value="">Kein IFC-Modell eingeblendet</option>';
@@ -38,6 +39,7 @@ async function pickModel() {
   if ((m && m.id) === (V.model && V.model.id)) return;
   V.model = m; V.read = null; V.res = null; V.ro = null; V.sum = null; V.svRes = null; V.failIndex = null; V.fileId = null; V.versionId = null;
   $("idsOut").hidden = true; $("svLegend").innerHTML = ""; markView(null); V.svAll = null; $("svBcfAll").hidden = true;
+  V.rev = null; V.revList = null; V.revFor = null; $("revOut").hidden = true; $("revMsg").textContent = ""; $("revRun").disabled = true; if (!$("tab-rev").hidden) setTimeout(() => revVersions().catch(fail), 0);
   if (!m) { status("Bitte im Viewer ein IFC-Modell einblenden."); renderJob(); updateButtons(); return; }
   let lf = null; try { lf = await TC.api.viewer.getLoadedModel(m.id); } catch (e) { /* ohne Angaben weiter */ }
   V.cand = [[lf && lf.file && lf.file.id, lf && lf.versionId], [lf && lf.id, lf && lf.versionId], [m.id, m.versionId], [m.id, null]].filter(c => c[0]);
@@ -467,6 +469,96 @@ $("svAll").onclick = async () => {
     status(set.views.length + " Farbansichten ausgewertet: " + cnt.ok + " vollständig, " + cnt.bad + " mit fehlenden Werten, " + cnt.none + " ohne Bauteile." + saved);
   } catch (e) { fail(e); }
 };
+
+/* ---------- Revisionsvergleich: geöffnetes Modell gegen eine ältere Version (Vergleich über die GlobalId) ---------- */
+async function revVersions() {
+  const sel0 = $("revOld");
+  if (!V.model || !V.fileId) { sel0.innerHTML = '<option value="">Kein IFC-Modell eingeblendet</option>'; $("revRun").disabled = true; return; }
+  if (V.revFor === V.model.id && V.revList) return;
+  V.revFor = V.model.id; sel0.innerHTML = '<option value="">Lade Versionen…</option>'; $("revRun").disabled = true;
+  let list = [];
+  try { const res = await TC.rest("files/" + encodeURIComponent(V.fileId) + "/versions"); list = Array.isArray(res) ? res : (res && (res.versions || res.items)) || []; } catch (e) { $("revMsg").textContent = "Die Versionen konnten nicht gelesen werden (" + e.message + ")."; }
+  list = list.filter(v => v && v.versionId).sort((a, b) => String(b.modifiedOn || "").localeCompare(String(a.modifiedOn || "")) || (parseInt(b.revision, 10) || 0) - (parseInt(a.revision, 10) || 0));
+  /* geöffnete Version: die im Viewer geladene, sonst die neueste; zur Auswahl stehen nur ältere, die neueste davon zuerst (Standard) */
+  let cur = list.findIndex(v => v.versionId === V.versionId); if (cur < 0) cur = 0;
+  V.revCur = list[cur] || null; V.revList = list.slice(cur + 1);
+  const label = v => (v.revision ? "Rev. " + v.revision + " · " : "") + (v.modifiedOn ? fmtTime(v.modifiedOn) : "Version " + String(v.versionId).slice(0, 8)) + (v.modifiedBy ? " · " + ((v.modifiedBy.firstName || "") + " " + (v.modifiedBy.lastName || "")).trim() : "");
+  sel0.innerHTML = V.revList.length ? V.revList.map((v, i) => '<option value="' + esc(v.versionId) + '">' + esc(label(v)) + (i === 0 ? " (vorherige Version)" : "") + '</option>').join("") : '<option value="">Keine ältere Version vorhanden</option>';
+  $("revRun").disabled = !V.revList.length;
+  if (!$("revMsg").textContent) $("revMsg").textContent = V.revList.length ? "Geöffnet: " + (V.revCur ? label(V.revCur) : "aktuelle Version") + ". " + V.revList.length + " ältere Version(en) zur Auswahl." : "Von dieser Datei gibt es nur eine Version – es gibt nichts zu vergleichen.";
+}
+/* Ältere Version wieder aus dem Viewer nehmen */
+async function revUnload() {
+  const o = V.revOld; V.revOld = null; if (!o) return;
+  try { await TC.api.viewer.toggleModelVersion({ modelId: o.fileId, versionId: o.versionId }, false); } catch (e) { /* war nicht eingeblendet */ }
+}
+/* Gelöschte Bauteile zeigen: ältere Version zusätzlich einblenden, dort alles ausser den gelöschten ausblenden und diese rot färben. Gibt die Zahl der gezeigten Bauteile zurück, oder einen Hinweistext. */
+async function revShowDeleted(versionId, oldEls, deleted) {
+  const v = TC.api.viewer;
+  if (typeof v.toggleModelVersion !== "function") return "Der Viewer kann keine zweite Version einblenden.";
+  V.revOld = { fileId: V.fileId, versionId };
+  try { await v.toggleModelVersion({ modelId: V.fileId, versionId }, true, false); } catch (e) { V.revOld = null; return "Die ältere Version liess sich nicht einblenden (" + e.message + ")."; }
+  let om = null;
+  for (let t = 0; t < 20 && !om; t++) { await new Promise(r => setTimeout(r, 500)); try { om = ((await v.getModels("loaded")) || []).find(m => m.versionId === versionId) || null; } catch (e) { om = null; } }
+  if (!om) return "Die ältere Version wurde vom Viewer nicht als eigenes Modell gemeldet.";
+  if (om.id === V.read) { await revUnload(); return "Der Viewer unterscheidet die beiden Versionen nicht (gleiche Modell-Kennung)."; }
+  const conv = async (els, f) => { const out = []; for (const part of chunk(els, 1000)) { let ids = []; try { ids = await v.convertToObjectRuntimeIds(om.id, part.map(e => f(e.guid))); } catch (e) { ids = []; } for (const id of ids) if (id !== undefined && id !== null) out.push(id); } return out; };
+  const both = async els => { let r = await conv(els, g => g); if (!r.length && els.length) r = await conv(els, g => toUuid(g) || g); return r; };
+  const delSet = new Set(deleted), red = await both(deleted), rest = await both(oldEls.filter(e => !delSet.has(e)));
+  for (const part of chunk(rest, 4000)) await v.setObjectState({ modelObjectIds: [{ modelId: om.id, objectRuntimeIds: part }] }, { visible: false });
+  for (const part of chunk(red, 4000)) await v.setObjectState({ modelObjectIds: [{ modelId: om.id, objectRuntimeIds: part }] }, { color: RED, visible: true });
+  V.revOld.modelId = om.id; V.revOld.red = red;
+  return red.length;
+}
+$("revRun").onclick = async () => {
+  const b = $("revRun"), versionId = $("revOld").value; if (!versionId) return;
+  b.disabled = true; clearErr();
+  try {
+    await revUnload(); await ensureModel();
+    const old = V.revList.find(v => v.versionId === versionId);
+    status("Ältere Version wird heruntergeladen…"); bar(0.2);
+    const bytes = await TC.downloadBytes(V.fileId, versionId);
+    status("Ältere Version wird gelesen…"); bar(0.5);
+    const oldEls = await MODEL.guidList(bytes), oldSet = new Set(oldEls.map(e => e.guid));
+    const neu = MODEL.elements.filter(el => !oldSet.has(el.guid)), kept = MODEL.elements.filter(el => oldSet.has(el.guid)), del = oldEls.filter(e => !MODEL.byGuid.has(e.guid));
+    status("Modell wird eingefärbt…"); bar(0.8);
+    await resetColors(); markView(null); V.isolated = null; V.painted = true; $("svLegend").innerHTML = ""; V.svRes = null;
+    await paint(kept, GREY); await paint(neu, GREEN);
+    let shown = null; if (del.length && $("revShowOld").checked) shown = await revShowDeleted(versionId, oldEls, del);
+    V.rev = { neu, kept, del, old, shown, open: null }; bar(null); revRender();
+    status("Revisionsvergleich: " + neu.length + " neu, " + kept.length + " bestehend, " + del.length + " gelöscht.");
+  } catch (e) { bar(null); fail(e); }
+  b.disabled = !(V.revList && V.revList.length);
+};
+function revRender() {
+  const r = V.rev, box = $("revOut"); if (!r) { box.hidden = true; return; }
+  const row = (k, label, col, list, hint) => '<div class="lgr"><button class="tw2" data-rx="' + k + '"' + (list.length ? "" : " disabled") + ' title="Bauteile auflisten">' + (r.open === k ? "▾" : "▸") + '</button><button class="it" data-rg="' + k + '"><span class="sw" style="background:' + col[0] + ';opacity:' + col[1] + '"></span><span class="n">' + label + (hint ? ' <span class="mut">' + hint + '</span>' : '') + '</span><span class="c">' + list.length + '</span></button></div>' +
+    (r.open === k ? '<div class="els">' + list.slice(0, 300).map((el, n) => '<button class="el" data-re="' + k + '|' + n + '"><span class="n">' + esc(el.name || "(ohne Name)") + '</span><span class="c">' + esc(el.cls || "") + '</span></button>').join("") + (list.length > 300 ? '<div class="mut small">… ' + (list.length - 300) + ' weitere</div>' : '') + '</div>' : '');
+  const delHint = !r.del.length ? "" : typeof r.shown === "number" ? (r.shown < r.del.length ? "(" + r.shown + " im Viewer rot gezeigt)" : "") : "(nur als Liste)";
+  box.hidden = false;
+  box.innerHTML = (r.del.length && typeof r.shown === "string" ? '<div class="warn small">Die gelöschten Bauteile können nicht im Modell gezeigt werden: ' + esc(r.shown) + ' Sie stehen unten als Liste.</div>' : '') +
+    (r.del.length && r.shown === null ? '<div class="hint small">Die gelöschten Bauteile sind nur in der älteren Version vorhanden. Mit dem Haken oben werden sie im Viewer rot gezeigt.</div>' : '') +
+    '<div class="lst">' + row("neu", "neu", ["#3AA35A", 1], r.neu) + row("kept", "bestehend", ["#C8C8C8", .55], r.kept) + row("del", "gelöscht", ["#D63C32", 1], r.del, delHint) + '</div>' +
+    '<p class="small mut">Klick auf eine Zeile wählt die Bauteile im Viewer aus; der Pfeil listet sie einzeln auf.</p>';
+}
+async function revSelect(k, els) {
+  const r = V.rev;
+  if (k !== "del") { const n = await select(els); status(n + " Bauteile ausgewählt."); return; }
+  if (!V.revOld || !V.revOld.modelId) { status("Gelöschte Bauteile sind im geöffneten Modell nicht vorhanden und können darum nicht ausgewählt werden."); return; }
+  let ids = V.revOld.red;
+  if (els.length !== r.del.length) { ids = []; for (const f of [g => g, g => toUuid(g) || g]) { try { ids = ((await TC.api.viewer.convertToObjectRuntimeIds(V.revOld.modelId, els.map(e => f(e.guid)))) || []).filter(x => x !== undefined && x !== null); } catch (e) { ids = []; } if (ids.length) break; } }
+  await TC.api.viewer.setSelection({ modelObjectIds: [{ modelId: V.revOld.modelId, objectRuntimeIds: ids }] }, "set"); status(ids.length + " gelöschte Bauteile ausgewählt (ältere Version).");
+}
+$("revOut").addEventListener("click", async e => {
+  const r = V.rev; if (!r) return;
+  const x = e.target.closest("[data-rx]"), g = e.target.closest("[data-rg]"), el = e.target.closest("[data-re]");
+  try {
+    if (x) { r.open = r.open === x.dataset.rx ? null : x.dataset.rx; revRender(); return; }
+    if (el) { const [k, n] = el.dataset.re.split("|"); for (const o of $("revOut").querySelectorAll(".el.on")) o.classList.remove("on"); el.classList.add("on"); return revSelect(k, [r[k][+n]]); }
+    if (g) return revSelect(g.dataset.rg, r[g.dataset.rg]);
+  } catch (err) { fail(err); }
+});
+$("revReset").onclick = async () => { try { await revUnload(); await resetColors(); V.painted = false; V.rev = null; revRender(); status("Farben zurückgesetzt."); } catch (e) { fail(e); } };
 
 /* ---------- IDS-Prüfung ---------- */
 /* Alle geladenen IDS-Dateien zusammen prüfen */

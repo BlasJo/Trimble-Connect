@@ -12,6 +12,7 @@
   <button role="tab" data-tab="job" class="on">Auftrag</button>
   <button role="tab" data-tab="sv">Farbansichten</button>
   <button role="tab" data-tab="ids">IDS-Prüfung</button>
+  <button role="tab" data-tab="rev">Revisionsvergleich</button>
 </div>
 
 <section id="tab-job"><div id="job" class="small mut">Lade Freigabestand…</div>
@@ -58,7 +59,19 @@
     <div id="idsList" class="lst"></div>
   </div>
 </section>
-<p class="small mut" style="margin-top:18px">Die Merkmale eines Bauteils zeigt Trimble Connect selbst an (Bauteil anklicken → Eigenschaften). <a href="test.html" id="lnkTest">Verbindungstest</a> · <span id="ver">Version 66 · 08.12.2026 09:47</span></p>
+
+<section id="tab-rev" hidden>
+  <p class="small mut" style="margin:2px 0 6px">Vergleicht das geöffnete Modell mit einer älteren Version derselben Datei. Verglichen werden die Bauteile über ihre GlobalId (GUID) – nicht ihre Merkmale oder ihre Form.</p>
+  <label class="f">Vergleichen mit<select id="revOld"><option value="">Lade Versionen…</option></select></label>
+  <div class="chk small"><input type="checkbox" id="revShowOld" checked><label for="revShowOld">Gelöschte Bauteile im Viewer rot zeigen (blendet dafür die ältere Version zusätzlich ein)</label></div>
+  <div class="btns"><button id="revRun" class="pri" disabled>Vergleichen</button><button id="revReset" class="sm">Farben zurücksetzen</button></div>
+  <div id="revMsg" class="small mut"></div>
+  <div class="legend small" id="revLegend">
+    <span><i style="background:#3AA35A"></i>neu</span><span><i style="background:#C8C8C8;opacity:.55"></i>bestehend (unverändert vorhanden)</span><span><i style="background:#D63C32"></i>gelöscht</span>
+  </div>
+  <div id="revOut" hidden></div>
+</section>
+<p class="small mut" style="margin-top:18px">Die Merkmale eines Bauteils zeigt Trimble Connect selbst an (Bauteil anklicken → Eigenschaften). <a href="test.html" id="lnkTest">Verbindungstest</a> · <span id="ver">Version 67 · 08.12.2026 09:51</span></p>
 </main>
 <div class="ctx" id="ctx" hidden><button data-c="iso">Isolieren</button><button data-c="undo">Isolierung aufheben</button><button data-c="sel">Auswählen</button></div>
 <script src="../vendor/trimbleconnect.workspace.api.js"></script>

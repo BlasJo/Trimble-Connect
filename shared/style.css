@@ -205,3 +205,10 @@ table.edt th{white-space:nowrap}table.edt select{min-width:74px}table.edt input.
 .stand{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:8px 0;background:var(--pan)}.stand ul{list-style:none;margin:4px 0 0;padding:0}
 .stand li{padding:2px 0 2px 22px;position:relative}.stand li::before{position:absolute;left:0;font-weight:700}
 .stand li.y::before{content:"✓";color:var(--ok)}.stand li.n::before{content:"○";color:var(--mut)}
+/* Revisionsvergleich */
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(0,0,0,.25);margin-right:5px;vertical-align:-1px}
+#revOut .lgr{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}#revOut .lgr .it{border-bottom:0;flex:1 1 auto;min-width:0}
+#revOut .tw2{flex:0 0 28px;border:0;border-right:1px solid var(--line);border-radius:0;background:#fff;padding:0;cursor:pointer;font-size:12px}#revOut .tw2:hover:not(:disabled){background:var(--pan)}
+#revOut .els{border-bottom:1px solid var(--line);background:var(--pan);padding:4px 6px 6px 28px;max-height:260px;overflow:auto}
+#revOut .el{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:#fff;padding:4px 8px;cursor:pointer;font-size:12.5px}
+#revOut .el .n{overflow-wrap:anywhere}#revOut .el .c{color:var(--mut);white-space:nowrap}#revOut .el.on{background:var(--sel);font-weight:600}

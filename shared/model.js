@@ -33,6 +33,21 @@ const MODEL = {
     return { v, t };
   },
 
+  /* Nur die Bauteile (GlobalId, Klasse, Name) einer zweiten IFC-Datei lesen, ohne das geladene Modell zu verändern – für den Revisionsvergleich */
+  async guidList(bytes) {
+    await this.init();
+    const a = this.api, m = a.OpenModel(bytes), out = [];
+    try {
+      const v = a.GetLineIDsWithType(m, WebIFC.IFCPRODUCT, true);
+      for (let i = 0; i < v.size(); i++) {
+        let l = null; try { l = a.GetLine(m, v.get(i), false); } catch (e) { continue; }
+        const g = l && l.GlobalId && l.GlobalId.value; if (!g) continue;
+        out.push({ guid: g, cls: String(a.GetNameFromTypeCode(l.type) || "").toUpperCase(), name: (l.Name && l.Name.value) || "" });
+        if (i % 5000 === 4999) await new Promise(r => setTimeout(r, 0));
+      }
+    } finally { try { a.CloseModel(m); } catch (e) { /* egal */ } }
+    return out;
+  },
   async read(bytes, onStep) {
     await this.init();
     const a = this.api, step = async t => { if (onStep) onStep(t); await new Promise(r => setTimeout(r, 0)); };
