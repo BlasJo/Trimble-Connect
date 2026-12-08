@@ -397,11 +397,27 @@ function renderRights() {
   $("tRights").innerHTML = G.map(([t, keys], i) => { const leer = keys.filter(k => { const r = PROC.rightOf(S.cfg, k); return r.modus === "auswahl" && !r.gruppen.length && !r.personen.length && k !== "superadmin"; }), m = [...new Set(keys.map(k => short[PROC.rightOf(S.cfg, k).modus]))];
     return '<section class="scard" data-k="r' + i + '"><header><span class="num">' + (i + 1) + '</span><b>' + t + '</b><span class="st ' + (leer.length ? "miss" : "mut2") + '">' + (leer.length ? "! Auswahl ohne Personen" : esc(m.join(" · "))) + '</span></header><div class="sbody"><table class="rt"><tr><th>Berechtigung</th><th>Wer</th><th>Gewählte Gruppen und Personen</th></tr>' + keys.map(row).join("") + '</table>' + (keys[0] === "nutzen" ? '<p class="small mut" style="margin:8px 0 0">Einzelnen Nutzergruppen den Zugriff sperren: «Administratoren + gewählte Gruppen / Personen» wählen und nur jene Gruppen ankreuzen, die Zugriff haben sollen. Alle anderen sehen die Extension nicht.</p>' : '') + '</div></section>'; }).join(""); applyCards();
 }
-function setRight(key, patch) { S.cfg.rechte = S.cfg.rechte || {}; S.cfg.rechte[key] = Object.assign(PROC.rightOf(S.cfg, key), patch); renderRights(); }
+function setRight(key, patch) { S.cfg.rechte = S.cfg.rechte || {}; S.cfg.rechte[key] = Object.assign(PROC.rightOf(S.cfg, key), patch); renderRights(); if (key === "nutzen") pruneRights().catch(e => console.warn(e)); }
+/* Wer darf die Extension überhaupt benutzen? Nur diese Gruppen und Personen können weitere Rechte bekommen. null = alle */
+async function useScope() {
+  const b = PROC.rightOf(S.cfg, "nutzen"); if (b.modus === "alle") return null;
+  const adm = new Set(S.members.filter(m => m.role === "ADMIN").map(m => m.id)), set = new Set(b.modus === "auswahl" ? b.personen : []), gr = new Set(b.modus === "auswahl" ? b.gruppen : []);
+  for (const g of gr) for (const u of await PROC.groupUsers(g)) set.add(u);
+  return { g: id => gr.has(id), p: id => adm.has(id) || set.has(id) };
+}
+/* Nach einer Änderung bei «Extension benutzen»: Gruppen und Personen ohne Zugriff aus den übrigen Rechten entfernen */
+async function pruneRights() {
+  const b0 = PROC.rightOf(S.cfg, "nutzen"); if (b0.modus === "auswahl" && !b0.gruppen.length && !b0.personen.length) return; // Auswahl noch leer: erst nach dem Wählen bereinigen
+  const ok = await useScope(); if (!ok) return; let n = 0;
+  for (const k of Object.keys(PROC.RIGHTS)) { if (k === "nutzen" || !(S.cfg.rechte || {})[k]) continue; const r = PROC.rightOf(S.cfg, k), g = r.gruppen.filter(ok.g), p = r.personen.filter(ok.p);
+    n += r.gruppen.length - g.length + r.personen.length - p.length; S.cfg.rechte[k] = Object.assign(r, { gruppen: g, personen: p }); }
+  if (n) { renderRights(); toast(n + " Gruppe(n)/Person(en) ohne Zugriff auf die Extension wurden aus den übrigen Berechtigungen entfernt."); }
+}
 $("tRights").addEventListener("change", e => { const k = e.target.dataset.right; if (k) setRight(k, { modus: e.target.value }); });
 $("tRights").addEventListener("click", async e => {
   const k = e.target.dataset.rpick; if (!k) return; const r = PROC.rightOf(S.cfg, k);
-  const items = [{ head: "Gruppen" }].concat(PROC.groups.length ? PROC.groups.map(g => ({ id: "g:" + g.id, label: g.name })) : [{ head: "(im Projekt sind keine Gruppen angelegt)" }], [{ head: "Personen" }], S.members.map(m => ({ id: "p:" + m.id, label: nameOf(m.id) + (m.role === "ADMIN" ? " (Administrator)" : "") })));
+  const ok = k === "nutzen" ? null : await useScope(), gs = PROC.groups.filter(g => !ok || ok.g(g.id)), ms = S.members.filter(m => !ok || ok.p(m.id));
+  const items = (ok ? [{ head: "Zur Auswahl stehen nur Gruppen und Personen, die die Extension benutzen dürfen (Karte «Benutzen»)." }] : []).concat([{ head: "Gruppen" }], gs.length ? gs.map(g => ({ id: "g:" + g.id, label: g.name })) : [{ head: PROC.groups.length ? "(keine Gruppe mit Zugriff auf die Extension)" : "(im Projekt sind keine Gruppen angelegt)" }], [{ head: "Personen" }], ms.map(m => ({ id: "p:" + m.id, label: nameOf(m.id) + (m.role === "ADMIN" ? " (Administrator)" : "") })));
   const sel = await pickItems(PROC.RIGHTS[k][0], items, r.gruppen.map(g => "g:" + g).concat(r.personen.map(p => "p:" + p)));
   if (sel) setRight(k, { gruppen: sel.filter(x => x.startsWith("g:")).map(x => x.slice(2)), personen: sel.filter(x => x.startsWith("p:")).map(x => x.slice(2)) });
 });
