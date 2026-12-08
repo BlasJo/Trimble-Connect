@@ -1361,6 +1361,6 @@ renderModes();
 $("bRefresh").onclick = refresh;
 $("bPop").onclick = () => { if (!TC.openPopout("project", "app.html")) fail(new Error("Das Fenster wurde blockiert (Popup-Blocker).")); };
 $("lTest").href = "test.html?v=" + Date.now();
-setInterval(() => { if (!$("tab-set").hidden && S.cfgSaved !== undefined) updDirty(); }, 1000);
+setInterval(() => { if (!S.noAccess && $("tab-set") && !$("tab-set").hidden && S.cfgSaved !== undefined) updDirty(); }, 1000);
 start();
 }
