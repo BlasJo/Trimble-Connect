@@ -386,6 +386,8 @@ function sum() {
   return (V.sum = s);
 }
 function idsSummary() { if (!V.res) return null; const s = sum(); return { datei: V.idsName, bestanden: s.pass, nichtBestanden: s.fail, zugelassen: s.acc, ohneBauteil: s.na, bauteile: V.res.elements, bauteileMitFehlern: s.failedElements }; }
+/* Räumliche Struktur des Modells: wird mit dem Haken «Strukturelemente nicht prüfen» ausgelassen (Räume bleiben Bauteile) */
+const STRUCT = /^IFC(SITE|BUILDING|BUILDINGSTOREY|FACILITY|FACILITYPART|FACILITYPARTCOMMON|BRIDGE|BRIDGEPART|ROAD|ROADPART|RAILWAY|RAILWAYPART|MARINEFACILITY|MARINEPART|SPATIALZONE)$/;
 $("idsRun").onclick = async () => {
   const b = $("idsRun"); b.disabled = true; clearErr();
   try {
@@ -397,6 +399,11 @@ $("idsRun").onclick = async () => {
       for (const mo of list) if (mo.modelId === V.read) for (const o of mo.objects || []) vis.add(o.id);
       els = els.filter(el => vis.has(V.runtime[el.i])); note = " (nur sichtbare)";
       if (!els.length) throw new Error("Es ist kein Bauteil dieses Modells sichtbar.");
+    }
+    if ($("oStruct").checked) { // Strukturelemente (Grundstück, Bauwerk, Geschoss, Anlage und deren Teile) sind keine Bauteile
+      const n0 = els.length; els = els.filter(el => !STRUCT.test(el.cls));
+      if (n0 > els.length) note += (note ? note.slice(0, -1) + ", " : " (") + "ohne " + (n0 - els.length) + " Strukturelement" + (n0 - els.length > 1 ? "e" : "") + ")";
+      if (!els.length) throw new Error("Nach dem Ausschluss der Strukturelemente bleibt kein Bauteil zum Prüfen.");
     }
     if (V.painted) { await resetColors(); markView(null); V.isolated = null; V.painted = false; $("svLegend").innerHTML = ""; V.svRes = null; } // Einfärbung der Farbansicht nicht in die IDS-Prüfung mitnehmen
     status("IDS-Prüfung läuft…"); bar(0);
@@ -534,7 +541,7 @@ function workbook() {
   const R = V.res, s = sum(), wb = XLSX.utils.book_new(), st = { pass: "bestanden", fail: "nicht bestanden", acc: "Fehler zugelassen", na: "nichts gefunden" };
   const head = [["IDS-Prüfbericht"], ["Modell", V.model.name], ["IDS-Datei", V.idsName], ["Datum", new Date().toLocaleString("de-CH")], ["Geprüft von", PROC.nameOf(TC.user.id)],
     ["Geprüfte Bauteile" + (R.note || ""), R.elements], ["Bauteile mit Fehlern", s.failedElements], ["Anforderungen bestanden", s.pass], ["Anforderungen nicht bestanden", s.fail], ["Fehler zugelassen", s.acc], ["Ohne passendes Bauteil (nichts gefunden)", s.na],
-    ["Optionen", $("oTypes").checked ? "Datentyp genau" : "Datentyp tolerant"], [],
+    ["Optionen", ($("oTypes").checked ? "Datentyp genau" : "Datentyp tolerant") + ($("oStruct").checked ? ", ohne Strukturelemente" : "")], [],
     ["Anforderung", "Ergebnis", "Passende Bauteile", "Fehlerhafte Bauteile", "Hinweis", "IDS-Datei"]];
   const ws1 = XLSX.utils.aoa_to_sheet(head.concat(R.results.map(r => [r.spec.name, st[eff(r)], r.applicable, r.failEls.length, eff(r) === "acc" ? "zugelassen von " + (V.accept[r.spec.name].von || "?") + (V.accept[r.spec.name].grund ? ": " + V.accept[r.spec.name].grund : "") : r.note, r.spec.src || ""])));
   ws1["!cols"] = [{ wch: 60 }, { wch: 18 }, { wch: 16 }, { wch: 18 }, { wch: 50 }];
@@ -563,7 +570,7 @@ $("idsSave").onclick = async e => {
   const b = e.currentTarget; b.disabled = true;
   try {
     const R = V.res, s = sum(); if (!V.key) throw new Error("Das Modell konnte keiner Datei im Projekt zugeordnet werden.");
-    await PROC.saveCheck(V.key, V.fassung, { pass: s.pass, fail: s.fail, na: s.na + s.acc }, { datei: V.model.name, ids: V.idsName, bauteile: R.elements, bauteileMitFehlern: s.failedElements, zugelassen: s.acc, nurSichtbare: !!R.note, datentypGenau: $("oTypes").checked,
+    await PROC.saveCheck(V.key, V.fassung, { pass: s.pass, fail: s.fail, na: s.na + s.acc }, { datei: V.model.name, ids: V.idsName, bauteile: R.elements, bauteileMitFehlern: s.failedElements, zugelassen: s.acc, nurSichtbare: /sichtbare/.test(R.note || ""), ohneStrukturelemente: $("oStruct").checked, datentypGenau: $("oTypes").checked,
       nichtBestanden: s.valid.slice(0, 300).map(r => ({ anforderung: r.spec.name, passend: r.applicable, fehlerhaft: r.failEls.length })) });
     status("Ergebnis gespeichert. Es erscheint beim Modell in der Extension «Prüfung & Freigabe»."); renderJob();
   } catch (err) { fail(err); }
