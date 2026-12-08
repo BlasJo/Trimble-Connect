@@ -101,8 +101,11 @@ const PROC = {
   stages(cfg) { return cfg.stufen && cfg.stufen.length ? cfg.stufen : this.DEFAULT_STAGES; },
 
   /* Text der Modellplan-Spalte, aus der eine Stufe ihre Prüfenden nimmt ("" = keine Spalte, nur manuelle Zuweisung) */
+  /* Je Dokumentart können eigene Personen gelten (stage.artP[Art] = { rolle, personen }); sonst der Standard der Stufe */
+  stageFor(stage, art) { return (stage.artP || {})[art || "Modell"] || stage; },
+  artenOf(stage) { return stage.arten && stage.arten.length ? stage.arten : ["Modell", "Plan", "Liste", "Dokument"]; },
   stageText(row, stage) {
-    const r = stage.rolle || "";
+    const r = this.stageFor(stage, row.art).rolle || "";
     if (r === "Z") return row.z; if (r === "ING") return row.ing;
     return r.startsWith("col:") ? ((row.raw || {})[r.slice(4)] || "") : "";
   },
@@ -125,7 +128,7 @@ const PROC = {
     if (over && over.length) return [...new Set(over)];
     const out = [];
     for (const k of this.kuerzel(this.stageText(row, stage))) { const id = (cfg.kuerzel || {})[k]; if (id) out.push(id); }
-    out.push(...(stage.personen || []), ...this.zuwPersons(cfg, row, stage.key));
+    out.push(...(this.stageFor(stage, row.art).personen || []), ...this.zuwPersons(cfg, row, stage.key));
     return [...new Set(out)];
   },
 
