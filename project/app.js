@@ -440,6 +440,7 @@ $("artBox").addEventListener("click", async e => {
 });
 /* In wie vielen Dokumenten des Modellplans kommt ein Kürzel vor? */
 function kuerzelUse() { const n = {}; if (S.plan) for (const it of S.plan.items) { const seen = new Set(); for (const st of PROC.stages(S.cfg)) for (const x of PROC.kuerzel(PROC.stageText(it, st))) seen.add(x); for (const x of seen) n[x] = (n[x] || 0) + 1; } return n; }
+function kuerzelCols() { const set = new Set(); for (const st of PROC.stages(S.cfg)) for (const x of [st, ...Object.values(st.artP || {})]) { const r = x && x.rolle || ""; if (r) set.add(r.startsWith("col:") ? r.slice(4) : r); } return [...set]; }
 function allKuerzel() {
   const set = new Set(); if (S.plan) for (const it of S.plan.items) for (const st of PROC.stages(S.cfg)) for (const k of PROC.kuerzel(PROC.stageText(it, st))) set.add(k);
   return [...set].sort((a, b) => a.localeCompare(b, "de"));
@@ -538,7 +539,7 @@ function renderProcSettings() {
   { const use = kuerzelUse(), open = ks.filter(k => !S.cfg.kuerzel[k]); if (S.kAll === undefined) S.kAll = !open.length; if (!open.length) S.kAll = true;
     $("kFilt").innerHTML = ks.length ? '<button type="button" data-kall="0"' + (S.kAll ? "" : ' class="on"') + (open.length ? "" : " disabled") + '>Nur offene (' + open.length + ')</button><button type="button" data-kall="1"' + (S.kAll ? ' class="on"' : "") + '>Alle (' + ks.length + ')</button>' : "";
     $("tKuerzel").innerHTML = '<tr><th>Kürzel</th><th>kommt vor in</th><th>Projektmitglied</th></tr>' + ((S.kAll ? ks : open).map(k => '<tr><td><b>' + esc(k) + '</b>' + (S.cfg.kuerzelName && S.cfg.kuerzelName[k] ? ' <span class="mut small">· laut Liste: ' + esc(S.cfg.kuerzelName[k]) + '</span>' : '') + '</td><td class="mut small nw">' + (use[k] || 0) + (use[k] === 1 ? " Dokument" : " Dokumenten") + '</td><td><select data-k="' + esc(k) + '"' + dis + '><option value="">– bitte wählen –</option>' +
-      S.members.map(m => '<option value="' + esc(m.id) + '"' + (S.cfg.kuerzel[k] === m.id ? " selected" : "") + '>' + esc(nameOf(m.id)) + '</option>').join("") + '</select></td></tr>').join("") || '<tr><td colspan="3" class="mut">Zuerst einen Modellplan wählen.</td></tr>'); }
+      S.members.map(m => '<option value="' + esc(m.id) + '"' + (S.cfg.kuerzel[k] === m.id ? " selected" : "") + '>' + esc(nameOf(m.id)) + '</option>').join("") + '</select></td></tr>').join("") || '<tr><td colspan="3" class="mut">' + (!S.plan ? "Zuerst unter «Dateien» einen Modellplan wählen." : !kuerzelCols().length ? "Im Moment nimmt keine Stufe ihre Prüfenden aus einer Spalte des Modellplans – darum gibt es keine Kürzel zuzuordnen. Unter «Prüfstufen &amp; Prüfende» bei einer Stufe eine Spalte wählen (z. B. «Z» oder «ING»), dann erscheinen die Kürzel hier." : "Die gewählten Spalten (" + esc(kuerzelCols().join(", ")) + ") enthalten im Modellplan keine Kürzel.") + '</td></tr>'); }
   /* Prüfende je frei gewählter Spalte: beliebig viele unabhängige Listen mit beliebig vielen Ebenen */
   const cols = S.plan && S.plan.cols ? S.plan.cols : [];
   S.cfg.zuw = PROC.zuwLists(S.cfg); $("zuwSc").style.display = S.cfg.zuw.length ? "" : "none"; // ältere Zusatzlisten: nur zeigen, wenn es sie gibt
@@ -663,7 +664,7 @@ async function saveSettings() {
 const SETCH = [
   ["files", "Dateien", () => { const a = (S.cfg.svFileIds || []).length, b = (S.cfg.idsFileIds || []).length; return [!!(S.cfg.planFileId && S.cfg.sheet && S.cfg.dueCol), (S.plan ? S.plan.items.length + " Einträge im Modellplan" : "Modellplan wählen") + " · " + b + " IDS · " + a + " Farbansicht-Datei(en)"]; }],
   ["prozess", "Prüfstufen & Prüfende", () => { const l = PROC.zuwLists(S.cfg); return [!!(S.cfg.stufen && S.cfg.stufen.length && S.cfg.stufen.every(x => String(x.name).trim())), (S.cfg.stufen || []).length + " Stufen · Prüfende je Dokumentart" + (l.length ? " · " + l.length + " Zusatzliste(n)" : "")]; }],
-  ["kuerzel", "Kürzel", () => { const k = allKuerzel(), n = k.filter(x => (S.cfg.kuerzel || {})[x]).length; return [!k.length || n === k.length, k.length ? (n === k.length ? "alle " + k.length + " zugeordnet" : (k.length - n) + " von " + k.length + " noch offen") : "keine Kürzel"]; }],
+  ["kuerzel", "Kürzel", () => { const k = allKuerzel(), n = k.filter(x => (S.cfg.kuerzel || {})[x]).length; return [!k.length || n === k.length, k.length ? (n === k.length ? "alle " + k.length + " zugeordnet" : (k.length - n) + " von " + k.length + " noch offen") : (kuerzelCols().length ? "keine Kürzel gefunden" : "nicht nötig – keine Spalte gewählt")]; }],
   ["rechte", "Berechtigungen", () => [true, "wer darf was"]],
   ["bereit", "Bereitstellung", () => { const z = PROC.ziele(S.cfg), n = z.filter(x => x.zielOrdnerId).length; return [n > 0, z.length ? z.map(x => x.name || "?").join(" · ") : "kein Empfänger eingerichtet"]; }],
   ["allg", "Allgemein", () => [true, (S.cfg.logo ? "eigenes Logo" : "Standard-Logo") + " · Status im Explorer " + (S.cfg.tags ? "an" : "aus")]],
