@@ -12,7 +12,7 @@ const BCFUI = {
     const people = (d.people || []).filter(p => p.email);
     dlg.innerHTML = '<form method="dialog"><h2 style="margin-top:0">BCF erstellen</h2>' + (d.intro ? '<p class="mut small">' + esc(d.intro) + '</p>' : '') +
       '<label class="f">Titel<input class="txt" id="bcT" maxlength="250"></label>' +
-      '<label class="f">Beschreibung<textarea id="bcD" rows="9"></textarea></label>' +
+      '<label class="f">Beschreibung<textarea id="bcD" rows="9"></textarea></label><div class="small mut" id="bcLen" style="margin:-4px 0 6px;text-align:right"></div>' +
       '<div class="grid2"><label class="f">Zugewiesen an<select id="bcA"><option value="">– niemand –</option>' + people.map(p => '<option value="' + esc(p.email) + '"' + (p.email === d.assignedTo ? " selected" : "") + '>' + esc(p.name) + '</option>').join("") + '</select></label>' +
       '<label class="f">Fällig am<input class="txt" type="date" id="bcDue" value="' + due + '"></label>' +
       '<label class="f">Typ<select id="bcTy">' + opts(ext.topic_type, type, "– Standard –") + '</select></label>' +
@@ -23,13 +23,20 @@ const BCFUI = {
       '<div class="btns"><button type="button" class="pri" id="bcOk">BCF erstellen</button><button type="button" id="bcNo">Abbrechen</button><span class="mut small" id="bcMsg"></span></div></form>';
     document.body.appendChild(dlg);
     const q = id => dlg.querySelector("#" + id);
-    q("bcT").value = d.title || ""; q("bcD").value = d.description || "";
+    /* Trimble Connect nimmt höchstens 2048 Zeichen Beschreibung an: Vorschlag an Zeilengrenzen kürzen, Länge anzeigen, zu langen Text nicht senden */
+    const MAXD = 2048, NOTE = "\n… (gekürzt – die Beschreibung darf höchstens " + MAXD + " Zeichen haben)";
+    let text = String(d.description || "");
+    if (text.length > MAXD) { const cut = text.slice(0, MAXD - NOTE.length), nl = cut.lastIndexOf("\n"); text = (nl > MAXD / 2 ? cut.slice(0, nl) : cut) + NOTE; }
+    q("bcT").value = d.title || ""; q("bcD").value = text;
+    const len = () => { const n = q("bcD").value.length, over = n > MAXD; q("bcLen").textContent = n + " / " + MAXD + " Zeichen" + (over ? " – bitte um " + (n - MAXD) + " Zeichen kürzen" : ""); q("bcLen").style.color = over ? "var(--bad)" : ""; return !over; };
+    q("bcD").addEventListener("input", len); len();
     return new Promise(res => {
       const done = v => { dlg.close(); dlg.remove(); res(v); };
       q("bcNo").onclick = () => done(null);
       dlg.addEventListener("cancel", e => { e.preventDefault(); done(null); });
       q("bcOk").onclick = async () => {
         const title = q("bcT").value.trim(); if (!title) { q("bcMsg").textContent = "Bitte einen Titel eintragen."; return; }
+        if (!len()) { q("bcMsg").textContent = "Die Beschreibung ist zu lang (höchstens " + MAXD + " Zeichen). Bitte kürzen."; return; }
         q("bcOk").disabled = true; q("bcMsg").textContent = "Erstelle Thema…";
         try {
           const t = await BCF.createTopic({ title, description: q("bcD").value, assignedTo: q("bcA").value, dueDate: q("bcDue").value ? new Date(q("bcDue").value + "T12:00:00").toISOString() : null,

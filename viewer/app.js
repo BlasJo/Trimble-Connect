@@ -381,9 +381,16 @@ $("svBcfAll").onclick = async e => {
   const b = e.currentTarget; if (!V.svAll || !V.svAll.length) return; b.disabled = true;
   try {
     const MAXL = 60, list = V.svAll.slice().sort((x, y) => y.els.length - x.els.length), all = new Set(); for (const v of list) for (const el of v.els) all.add(el);
-    const lines = list.slice(0, MAXL).map(v => "- " + (v.set ? v.set + " › " : "") + v.title + ": " + v.els.length + " Bauteile ohne Wert");
-    const text = "Auswertung der Farbansichten für das Modell «" + V.model.name + "»: " + list.length + " von " + V.svViews.length + " Farbansichten haben Bauteile ohne Wert, " + all.size + " Bauteile sind betroffen.\n\nGeprüft am: " + new Date().toLocaleString("de-CH") + "\n\nFehlende Werte:\n" + lines.join("\n") + (list.length > MAXL ? "\n… und " + (list.length - MAXL) + " weitere" : "") +
-      "\n\nAktueller Stand: Modell im 3D-Viewer öffnen → Panel «Prüfung» → Farbansichten → «Alle auswerten».";
+    /* Die Beschreibung darf höchstens 2048 Zeichen haben: je Farbansicht eine Zeile, wenn das passt – sonst je Satz eine Zeile */
+    const head = "Auswertung der Farbansichten für das Modell «" + V.model.name + "»: " + list.length + " von " + V.svViews.length + " Farbansichten haben Bauteile ohne Wert, " + all.size + " Bauteile sind betroffen.\n\nGeprüft am: " + new Date().toLocaleString("de-CH") + "\n\nFehlende Werte:\n",
+      foot = "\n\nAktueller Stand: Modell im 3D-Viewer öffnen → Panel «Prüfung» → Farbansichten → «Alle auswerten».", room = 2000 - head.length - foot.length;
+    let lines = list.slice(0, MAXL).map(v => "- " + (v.set ? v.set + " › " : "") + v.title + ": " + v.els.length + " Bauteile ohne Wert");
+    if (list.length > MAXL || lines.join("\n").length > room) {
+      const sets = new Map(); for (const v of list) { const g = sets.get(v.set) || { n: 0, els: new Set() }; g.n++; for (const el of v.els) g.els.add(el); sets.set(v.set, g); }
+      lines = [...sets.entries()].sort((x, y) => y[1].els.size - x[1].els.size).map(([name, g]) => "- " + (name || "(ohne Satz)") + ": " + g.n + (g.n === 1 ? " Farbansicht" : " Farbansichten") + ", " + g.els.size + " Bauteile ohne Wert");
+    }
+    let n = lines.length, more = ""; while (n > 1 && (lines.slice(0, n).join("\n") + more).length > room) { n--; more = "\n… und " + (lines.length - n) + " weitere"; }
+    const text = head + lines.slice(0, n).join("\n") + more + foot;
     await select([...all]);
     const t = await askBcf({ title: "Farbansichten: " + V.model.name + " – " + list.length + " mit fehlenden Werten", description: text, assignedTo: modellierer(), intro: "Ein gemeinsames Thema für alle Farbansichten mit fehlenden Werten. Angehängt werden die betroffenen Bauteile (höchstens 1000)." }, [...all].slice(0, 1000).map(x => x.guid));
     status(t ? "BCF-Thema für alle fehlenden Werte erstellt" + (t.hinweis ? " (" + t.hinweis + ")" : "") + "." : "Abgebrochen – kein Thema erstellt.");
@@ -575,9 +582,11 @@ $("idsBcfAll").onclick = async e => {
   try {
     const s = sum(), w = workbook(), MAXL = 60;
     const lines = s.valid.slice().sort((x, y) => y.failEls.length - x.failEls.length).slice(0, MAXL).map(r => "- " + r.spec.name + ": " + r.failEls.length + " von " + r.applicable + " Bauteilen");
-    const text = "IDS-Prüfung des Modells «" + V.model.name + "»: " + s.fail + " Anforderungen nicht erfüllt, " + s.failedElements + " von " + V.res.elements + " Bauteilen betroffen.\n\nIDS: " + V.idsName + "\nGeprüft am: " + new Date().toLocaleString("de-CH") + "\n\nNoch zu erfüllen:\n" + lines.join("\n") +
-      (s.valid.length > MAXL ? "\n… und " + (s.valid.length - MAXL) + " weitere" : "") + "\n\nVollständige Liste je Bauteil (Excel): " + TC.DATA_PATH + "/Berichte/" + w.name +
-      "\nAktueller Stand: Modell im 3D-Viewer öffnen → Panel «Prüfung» → IDS-Prüfung starten.";
+    /* Die Beschreibung darf höchstens 2048 Zeichen haben: so viele Zeilen, wie Platz haben; der Rest steht im Excel */
+    const head = "IDS-Prüfung des Modells «" + V.model.name + "»: " + s.fail + " Anforderungen nicht erfüllt, " + s.failedElements + " von " + V.res.elements + " Bauteilen betroffen.\n\nIDS: " + V.idsName + "\nGeprüft am: " + new Date().toLocaleString("de-CH") + "\n\nNoch zu erfüllen:\n",
+      foot = "\n\nVollständige Liste je Bauteil (Excel): " + TC.DATA_PATH + "/Berichte/" + w.name + "\nAktueller Stand: Modell im 3D-Viewer öffnen → Panel «Prüfung» → IDS-Prüfung starten.", room = 2000 - head.length - foot.length;
+    let n = lines.length, more = s.valid.length > n ? "\n… und " + (s.valid.length - n) + " weitere" : ""; while (n > 1 && (lines.slice(0, n).join("\n") + more).length > room) { n--; more = "\n… und " + (s.valid.length - n) + " weitere"; }
+    const text = head + lines.slice(0, n).join("\n") + more + foot;
     const guids = [...s.failedSet].slice(0, 1000).map(x => MODEL.elements[x].guid);
     await select([...s.failedSet]);
     const t = await askBcf({ title: "IDS-Prüfung: " + V.model.name + " – " + s.fail + " Anforderungen nicht erfüllt", description: text, assignedTo: modellierer(), intro: "Ein Thema für alle noch offenen IDS-Fehler. Zugelassene Fehler sind nicht enthalten. Der Excel-Bericht wird beim Erstellen im Projekt abgelegt." }, guids);
