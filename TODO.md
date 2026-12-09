@@ -19,4 +19,24 @@ Seit Version 70 läuft der Vergleich in einem eigenen Fenster (project/pdf.html,
 
 ## Weitere offene Entscheide
 
-- Ersatzbegriff für «SmartView» (Vorschlag «Farbansicht») – wartet auf Rückmeldung.
+- Ersatzbegriff für «SmartView»: entschieden und gebaut (Version 45), «Farbansicht».
+
+## Geplant ab 10.12.2026 (Stand Version 87, noch nichts davon gebaut)
+
+Konzepte und Entscheide liegen als Seiten vor (Roadmap, Abgabe an den Unternehmer, Kollisionsprüfung,
+Revisionsvergleich mit Geometrie, Projektstart). Reihenfolge der Umsetzung, je Paket eine Version:
+
+1. Abgabe-Nachweis (unsere Revision → Datei und Version beim Empfänger), Prüfung des Schreibrechts im Zielordner
+2. Abgeben in «Alle Dokumente»; der Reiter «Abgaben» entfällt
+3. Kennungen: Abgabe an der Datei beim Empfänger (nur die letzte), «abgegeben: …» an unserer Datei
+4. Abgabeliste.pdf zuoberst im Zielordner, mit Logo, Teile «Aktueller Stand» und «Verlauf»
+5. Übersteuern (Direkt freigeben): Fall 1 prüft in einer Stufe (eine Warnmeldung), Fall 2 sonst im Projekt
+   beteiligt (zwei Nachfragen, «in Vertretung von»); Z/ING allein zählen nicht als «im Prozess»;
+   Wahl «nur aktuelle Stufe / bis Freigabe»; Rückfrage «Prüfung läuft weiter / abschliessen»; Gründe einstellbar
+6. Links im Modell aus dem Dokumentnamen (CH_04_Dokumente, Dokument_{n}_Name/Link), nur beim Abgeben,
+   je Empfänger eigene Links, Nachliefern von Hand – braucht ein Beispielmodell
+7. Revisionsvergleich mit Geometrie (Toleranz 1 mm einstellbar; «unverändert, nur GUID neu», «geändert (Geometrie)»)
+8. Kollisionsprüfung: Rechenkern aus dem IfcEditor, Matrix mit Regeln, Ergebnisliste und Darstellung
+9. Kollisionsprüfung: Beurteilung, Pflicht-Stufe, Vorschläge, BCF je Bauteil-Gruppe, Excel-Bericht
+
+Im echten Projekt weiterhin offen: Kommt beim Abgeben die ältere, vorgemerkte Version an?
