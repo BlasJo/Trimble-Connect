@@ -331,3 +331,6 @@ table.abt{width:100%}table.abt td.act{text-align:right;white-space:nowrap}table.
 
 /* V81: einzelne Dokumente abgeben */
 .absel{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 14px;background:#FFF7DD;border-bottom:1px solid #E0B960;font-size:13.5px}table.abt td.c,table.abt th.c{width:28px;padding-right:0}.abopt input{flex:none}
+
+/* V85: Spalten verschieben */
+#tPlan th[draggable]{cursor:grab}#tPlan th.dropl{box-shadow:inset 3px 0 0 var(--red)}#tPlan th.dropr{box-shadow:inset -3px 0 0 var(--red)}

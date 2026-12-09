@@ -114,7 +114,11 @@ const strip = h => String(h).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").rep
 const FOPS = [["c", "enthält", "≈"], ["nc", "enthält nicht", "≉"], ["eq", "ist gleich", "="], ["ne", "ist nicht gleich", "≠"], ["sw", "beginnt mit", "a…"], ["ew", "endet mit", "…a"], ["lt", "vor (Datum)", "<"], ["gt", "nach (Datum)", ">"], ["e", "ist leer", "∅"], ["n", "ist nicht leer", "≠∅"]];
 S.cf = {}; S.hide = new Set();
 const colKey = () => "fgCols." + ((TC.project || {}).id || "") + "." + (PROC.realId || myId() || "");
-function loadCols() { try { S.hide = new Set(JSON.parse(localStorage.getItem(colKey()) || "[]")); } catch (e) { S.hide = new Set(); } }
+function loadCols() { try { S.hide = new Set(JSON.parse(localStorage.getItem(colKey()) || "[]")); } catch (e) { S.hide = new Set(); } try { S.order = JSON.parse(localStorage.getItem(colKey() + ".ord") || "[]"); } catch (e) { S.order = []; } }
+/* Reihenfolge der Spalten: je Person in diesem Browser gespeichert; neue Spalten stehen an ihrem üblichen Platz */
+function saveOrder() { try { S.order.length ? localStorage.setItem(colKey() + ".ord", JSON.stringify(S.order)) : localStorage.removeItem(colKey() + ".ord"); } catch (e) { /* gilt dann nur für diese Sitzung */ } }
+function orderCols(cols) { const o = S.order || []; if (!o.length) return cols; const pos = c => { const i = o.indexOf(c.id); return i < 0 ? 1e6 + cols.indexOf(c) : i; }; return cols.slice().sort((a, b) => pos(a) - pos(b)); }
+function moveCol(id, toId, after) { const ids = orderCols(planCols()).map(c => c.id), i = ids.indexOf(id); if (i < 0 || id === toId) return; ids.splice(i, 1); let j = ids.indexOf(toId); if (j < 0) return; ids.splice(j + (after ? 1 : 0), 0, id); S.order = ids; saveOrder(); renderHead(); renderBody(); }
 function planCols() {
   const dc = dueCols(), multi = dc.length > 1, ziele = [], G = "Freigegebener Stand";
   const cols = [
@@ -127,7 +131,7 @@ function planCols() {
   ], ziele.map(z => ({ id: "ziel:" + z.key, title: "Bereitgestellt: " + (z.name || "Empfänger"), tip: "Bereitstellung für «" + (z.name || "") + "»: liegt die freigegebene Version im Zielordner?", nw: true, html: r => zielCell(r, z) })));
   return cols;
 }
-const visCols = () => planCols().filter(c => c.fix || !S.hide.has(c.id));
+const visCols = () => orderCols(planCols()).filter(c => c.fix || !S.hide.has(c.id));
 function cfMatch(col, r, f) {
   if (!f) return true; const op = f.op || "c", v = String(f.v || "").trim().toLowerCase();
   const t = (col.text ? col.text(r) : strip(col.html(r))).toLowerCase();
@@ -141,7 +145,7 @@ function renderHead() {
   for (const c of cols) {
     const th = '<th' + (c.tip ? ' title="' + esc(c.tip) + '"' : '');
     if (c.grp) { if (c.grp !== last) r1 += '<th class="gh" colspan="' + cols.filter(x => x.grp === c.grp).length + '">' + esc(c.grp) + '</th>'; r2 += th + '>' + esc(c.title) + '</th>'; }
-    else r1 += th + (two ? ' rowspan="2"' : '') + '>' + esc(c.title) + '</th>';
+    else r1 += th + (two ? ' rowspan="2"' : '') + ' draggable="true" data-col="' + esc(c.id) + '">' + esc(c.title) + '</th>';
     last = c.grp || null;
   }
   const fr = cols.map(c => { const f = S.cf[c.id] || {}, op = FOPS.find(o => o[0] === (f.op || "c")), noVal = op[0] === "e" || op[0] === "n";
@@ -914,6 +918,14 @@ $("bRemind").onclick = async e => {
   tot.ohne = [...new Set(tot.ohne)]; $("copyMsg").textContent = ""; b.disabled = false; toast(PROC.remindText(tot)); if (tot.errors.length) console.warn(tot.errors);
 };
 $("bFilt").onclick = e => { S.showCf = !S.showCf; if (!S.showCf) S.cf = {}; e.currentTarget.setAttribute("aria-pressed", S.showCf); e.currentTarget.classList.toggle("on", S.showCf); renderHead(); renderBody(); };
+/* Spalten mit der Maus verschieben: Spaltentitel ziehen und auf einem anderen Titel loslassen */
+{ const tp = $("tPlan"); let drag = null; const clr = () => tp.querySelectorAll("th.dropl,th.dropr").forEach(x => x.classList.remove("dropl", "dropr"));
+  tp.addEventListener("dragstart", e => { const th = e.target.closest && e.target.closest("th[data-col]"); if (!th) return; drag = th.dataset.col; e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", drag); } catch (x) { /* egal */ } });
+  tp.addEventListener("dragover", e => { const th = e.target.closest && e.target.closest("th[data-col]"); if (!drag || !th || th.dataset.col === drag) return; e.preventDefault(); clr(); const r = th.getBoundingClientRect(); th.classList.add(e.clientX > r.left + r.width / 2 ? "dropr" : "dropl"); });
+  tp.addEventListener("dragleave", e => { if (!tp.contains(e.relatedTarget)) clr(); });
+  tp.addEventListener("drop", e => { const th = e.target.closest && e.target.closest("th[data-col]"); if (!drag || !th) return; e.preventDefault(); const r = th.getBoundingClientRect(), d = drag; drag = null; clr(); moveCol(d, th.dataset.col, e.clientX > r.left + r.width / 2); $("bColReset").hidden = !S.order.length; });
+  tp.addEventListener("dragend", () => { drag = null; clr(); });
+  $("bColReset").onclick = () => { S.order = []; saveOrder(); renderHead(); renderBody(); $("bColReset").hidden = true; toast("Spalten stehen wieder in der üblichen Reihenfolge."); }; }
 $("bCols").onclick = async () => {
   const cols = planCols().filter(c => !c.fix);
   const sel = await pickItems("Spalten wählen", cols.map(c => ({ id: c.id, label: (c.grp ? c.grp + " › " : "") + c.title.replace(" ●", "") })), cols.filter(c => !S.hide.has(c.id)).map(c => c.id));
@@ -1141,7 +1153,7 @@ function abDetail(row) {
 
 function show() {
   $("err").hidden = true;
-  applyTabs(); loadCols();
+  applyTabs(); loadCols(); $("bColReset").hidden = !S.order.length;
   if (!S.plan) { $("sub").textContent = "Noch kein Modellplan gewählt"; $("tPlan").innerHTML = '<tr><td class="mut">' + (S.can.einstellungen ? "Bitte unter «Einstellungen» den Modellplan wählen und speichern." : "Es ist noch kein Modellplan eingerichtet. Bitte wende dich an die Projektadministration.") + '</td></tr>'; $("kpis").innerHTML = ""; renderLists(); if (S.can.einstellungen) showTab("set"); return; }
   match(); for (const r of S.rows) { revInfo(r); }
   renderAbg(); renderFilters(); renderPlan(); renderLists(); applyTabs(); renderTestBar(); loadRevs();
