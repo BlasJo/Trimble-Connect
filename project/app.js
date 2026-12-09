@@ -980,7 +980,7 @@ function abFree(r) { const m = new Map(); for (const e of PROC.eventsOf(r)) if (
 const abFreeRows = () => S.rows.filter(r => !r.mit && !PROC.abgInfo(S.cfg, r));
 function renderAbg() {
   const tabB = document.querySelector('.tabs [data-tab=abg]'), on = abgOn() && !!S.plan; tabB.hidden = !on;
-  if (!on) { if (!$("tab-abg").hidden) showTab("plan"); $("abgChips").hidden = true; return; }
+  if (!on) { if (!$("tab-abg").hidden) showTab("plan"); $("fAbg").hidden = true; return; }
   const packs = S.packs = abgPacks(), can = S.can.kopieren, today = dayDate(PROC.dayStamp(Date.now()));
   const due = packs.filter(p => !p.closed && p.ready.length && p.ts <= today).length; badge("nAbg", due);
   const fo = id => ((TC.folders || []).find(f => f.id === id) || {}).path;
@@ -1015,8 +1015,8 @@ function renderAbg() {
   /* Filter in «Alle Dokumente» */
   const openP = packs.filter(p => p.ready.length + p.miss.length), nDone = S.rows.filter(r => !r.mit && (((PROC.abgInfo(S.cfg, r) || {}).list || []).some(a => a.done) || (!PROC.abgInfo(S.cfg, r) && abFree(r).length))).length;
   if (S.abgF && S.abgF !== "done" && !openP.some(p => p.id === S.abgF)) S.abgF = "";
-  const fc = (id, label) => '<button class="abf' + ((S.abgF || "") === id ? " on" : "") + '" data-abf="' + esc(id) + '" aria-pressed="' + ((S.abgF || "") === id) + '">' + esc(label) + '</button>';
-  $("abgChips").hidden = false; $("abgChips").innerHTML = '<b>Abgabe:</b>' + fc("", "Alle") + openP.map(p => fc(p.id, p.name + " · " + fmtDate(p.ts) + " (" + (p.ready.length + p.miss.length) + ")")).join("") + (nDone ? fc("done", "abgegeben (" + nDone + ")") : "");
+  const fo2 = (id, label) => '<option value="' + esc(id) + '"' + ((S.abgF || "") === id ? " selected" : "") + '>' + esc(label) + '</option>';
+  $("fAbg").hidden = false; $("fAbg").innerHTML = fo2("", "Abgabe: alle") + openP.map(p => fo2(p.id, "Abgabe: " + p.name + " · " + fmtDate(p.ts) + " (" + (p.ready.length + p.miss.length) + ")")).join("") + (nDone ? fo2("done", "Abgabe: abgegeben (" + nDone + ")") : "");
 }
 const abgMatch = r => { if (!S.abgF || !abgOn()) return true; const ab = PROC.abgInfo(S.cfg, r.mit || r), l = (ab || {}).list || []; return S.abgF === "done" ? l.some(a => a.done) || (!ab && abFree(r.mit || r).length > 0) : l.some(a => !a.done && !a.skip && a.key + "|" + abDay(a) === S.abgF); };
 function abRefresh() { for (const r of S.rows) { if (!r.mit) r.proc = PROC.state(S.cfg, r); } PLAN.linkProc(S.rows); for (const r of S.rows) revInfo(r); renderAbg(); renderPlan(); renderMine(); }
@@ -1102,7 +1102,7 @@ $("abgBox").addEventListener("click", async e => {
       await PROC.abgSkip(r, t.dataset.abk, on); abRefresh(); toast(on ? "Aus dem Paket genommen." : "Wieder im Paket."); }
   } catch (err) { fail(err); }
 });
-$("abgChips").addEventListener("click", e => { const b = e.target.closest("button[data-abf]"); if (!b) return; S.abgF = b.dataset.abf; renderAbg(); renderPlan(); });
+$("fAbg").onchange = () => { S.abgF = $("fAbg").value; renderPlan(); };
 /* Einstellungen › Abgaben */
 function renderAbgSet() {
   const list = S.cfg.abgaben = S.cfg.abgaben || [], dis = S.can.einstellungen ? "" : " disabled", dc = S.plan ? S.plan.dateCols.map(d => d.title) : [], sts = PROC.stages(S.cfg);
@@ -1413,7 +1413,7 @@ function setMode(m) { S.mode = m; try { localStorage.setItem("fgMode", m); } cat
 /* Modelle aus einer anderen Ansicht in der Liste zeigen */
 function pickRows(label, rows) {
   S.pick = { label, ns: new Set(rows.map(r => r.n)) }; S.lief = ""; S.phase = "";
-  ["fObj", "fFach", "fStat", "fArt", "fQ"].forEach(id => $(id).value = ""); S.mode = "list"; showTab("plan"); renderPlan();
+  ["fObj", "fFach", "fStat", "fArt", "fQ", "fAbg"].forEach(id => $(id).value = ""); S.abgF = ""; S.mode = "list"; showTab("plan"); renderPlan();
 }
 $("bPick").onclick = () => { S.pick = null; renderPlan(); };
 $("modeSeg").onclick = e => { const b = e.target.closest("button[data-mode]"); if (b) setMode(b.dataset.mode); };

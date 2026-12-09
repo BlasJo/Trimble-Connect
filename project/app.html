@@ -16,12 +16,11 @@
 <div id="mList">
   <div class="kpirow"><div class="kpis" id="kpis"></div><div class="kpis right" id="phases" aria-label="Modelle je Phase – Klick filtert die Liste"></div></div>
   <div class="filters">
-    <select id="fArt" aria-label="Dokumentart" hidden></select><select id="fObj" aria-label="Objekt" hidden></select><select id="fFach" aria-label="Fachbereich" hidden></select><select id="fStat" aria-label="Status" hidden></select><select id="fDue" aria-label="Massgebender Termin" hidden></select>
+    <select id="fArt" aria-label="Dokumentart" hidden></select><select id="fObj" aria-label="Objekt" hidden></select><select id="fFach" aria-label="Fachbereich" hidden></select><select id="fStat" aria-label="Status" hidden></select><select id="fDue" aria-label="Massgebender Termin" hidden></select><select id="fAbg" aria-label="Abgabe" title="Liste nach Abgabe (Paket) filtern" hidden></select>
     <input type="search" id="fQ" placeholder="Suche (Dateiname, Kürzel …)" aria-label="Suche">
     <span id="count" hidden></span><button id="bPick" class="sm" hidden></button>
     <span class="fr"><span class="mut small" id="copyMsg"></span><button id="bRemind" class="sm" hidden title="Wähle, wer eine Erinnerung erhält. Sie wird als Kommentar in das bestehende ToDo der Person geschrieben.">Prüfende erinnern …</button><button id="bFilt" class="sm" aria-pressed="false" title="Unter jedem Spaltentitel ein Filterfeld ein- oder ausblenden">Spaltenfilter</button><button id="bCols" class="sm" title="Spalten der Tabelle ein- und ausblenden (wird für dich in diesem Browser gespeichert)">Spalten wählen …</button><button id="bCopy" class="sm" hidden>Freigegebene bereitstellen …</button></span>
   </div>
-  <div id="abgChips" class="abchips" hidden></div>
   <div class="tblwrap"><table id="tPlan"></table></div>
   <p class="mut small" style="margin:6px 0 0">Zeile anklicken öffnet die Details. Kennzahlen anklicken filtert die Liste.</p>
 </div>
@@ -107,7 +106,7 @@
 </div>
   <div class="savebar" id="saveBar" hidden><b>● Ungespeicherte Änderungen</b><span class="small" id="saveMsg"></span><span class="sp"></span><button id="bDiscard">Verwerfen</button><button id="bSave" class="pri">Speichern</button></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_BS-Extensions/Prüfung und Freigabe/Einstellungen/config.json». Der Modellplan kann an beliebiger Stelle im Projekt liegen. Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 83 · 08.12.2026 20:41</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 84 · 09.12.2026 07:28</span></p>
 </div></div>
 </section>
 </main>
