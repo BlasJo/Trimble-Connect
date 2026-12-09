@@ -332,5 +332,12 @@ table.abt{width:100%}table.abt td.act{text-align:right;white-space:nowrap}table.
 /* V81: einzelne Dokumente abgeben */
 .absel{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 14px;background:#FFF7DD;border-bottom:1px solid #E0B960;font-size:13.5px}table.abt td.c,table.abt th.c{width:28px;padding-right:0}.abopt input{flex:none}
 
-/* V85: Spalten verschieben */
-#tPlan th[draggable]{cursor:grab}#tPlan th.dropl{box-shadow:inset 3px 0 0 var(--red)}#tPlan th.dropr{box-shadow:inset -3px 0 0 var(--red)}
+/* V86: Übersicht eingepasst, Spalten abwechselnd fein getönt, Breite ziehbar */
+#tPlan{table-layout:fixed;width:100%;min-width:1000px}
+#tPlan td,#tPlan th{white-space:normal;overflow-wrap:break-word}#tPlan td.nw{white-space:normal}#tPlan td.dt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#tPlan th.cf span{min-width:0}#tPlan th.cf{overflow:hidden}#tPlan thead tr:first-child th{hyphens:auto;position:sticky}
+#tPlan .pill,#tPlan .abl,#tPlan .ab{white-space:normal}#tPlan td.act{white-space:nowrap;text-align:right}
+#tPlan tbody tr:not(.grp) td:nth-child(even){background:#F8F8FA}#tPlan thead th:nth-child(even){background:#ECECF1}
+#tPlan td.act,#tPlan thead tr:first-child th:last-child{right:auto;box-shadow:none}#tPlan td.act{position:static}#tPlan tbody tr:not(.grp) td.act:nth-child(odd){background:#fff}
+tr.clk:hover td{background:#F3F3F7}#tPlan tbody tr.clk:hover td:nth-child(even){background:#EFEFF3}
+#tPlan th .rz{position:absolute;top:0;right:-4px;width:9px;height:100%;cursor:col-resize;z-index:3}#tPlan th .rz:hover,body.colrz #tPlan th .rz:hover{background:linear-gradient(90deg,transparent 3px,var(--red) 3px,var(--red) 6px,transparent 6px)}
+body.colrz{cursor:col-resize;user-select:none}#tPlan th.cf input{min-width:0;width:100%}

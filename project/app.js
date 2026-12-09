@@ -114,15 +114,18 @@ const strip = h => String(h).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").rep
 const FOPS = [["c", "enthält", "≈"], ["nc", "enthält nicht", "≉"], ["eq", "ist gleich", "="], ["ne", "ist nicht gleich", "≠"], ["sw", "beginnt mit", "a…"], ["ew", "endet mit", "…a"], ["lt", "vor (Datum)", "<"], ["gt", "nach (Datum)", ">"], ["e", "ist leer", "∅"], ["n", "ist nicht leer", "≠∅"]];
 S.cf = {}; S.hide = new Set();
 const colKey = () => "fgCols." + ((TC.project || {}).id || "") + "." + (PROC.realId || myId() || "");
-function loadCols() { try { S.hide = new Set(JSON.parse(localStorage.getItem(colKey()) || "[]")); } catch (e) { S.hide = new Set(); } try { S.order = JSON.parse(localStorage.getItem(colKey() + ".ord") || "[]"); } catch (e) { S.order = []; } }
-/* Reihenfolge der Spalten: je Person in diesem Browser gespeichert; neue Spalten stehen an ihrem üblichen Platz */
-function saveOrder() { try { S.order.length ? localStorage.setItem(colKey() + ".ord", JSON.stringify(S.order)) : localStorage.removeItem(colKey() + ".ord"); } catch (e) { /* gilt dann nur für diese Sitzung */ } }
-function orderCols(cols) { const o = S.order || []; if (!o.length) return cols; const pos = c => { const i = o.indexOf(c.id); return i < 0 ? 1e6 + cols.indexOf(c) : i; }; return cols.slice().sort((a, b) => pos(a) - pos(b)); }
-function moveCol(id, toId, after) { const ids = orderCols(planCols()).map(c => c.id), i = ids.indexOf(id); if (i < 0 || id === toId) return; ids.splice(i, 1); let j = ids.indexOf(toId); if (j < 0) return; ids.splice(j + (after ? 1 : 0), 0, id); S.order = ids; saveOrder(); renderHead(); renderBody(); }
+function loadCols() { try { S.hide = new Set(JSON.parse(localStorage.getItem(colKey()) || "[]")); } catch (e) { S.hide = new Set(); } try { S.colW = JSON.parse(localStorage.getItem(colKey() + ".w") || "{}") || {}; } catch (e) { S.colW = {}; } try { localStorage.removeItem(colKey() + ".ord"); } catch (e) { /* egal */ } }
+/* Spaltenbreiten: die Tabelle ist immer so breit wie das Fenster; jede Spalte hat ein Gewicht (Standard oder von Hand gezogen, je Person im Browser gespeichert) */
+S.colW = {};
+const COLW = { datei: 20, fach: 6, modell: 11, bauteil: 6, z: 6, ing: 5, lief: 12, frei: 11, rel: 13 }, ACTW = 92;
+const colWt = c => S.colW[c.id] || COLW[c.id] || (c.id.startsWith("due:") ? 8 : 9);
+function saveW() { try { Object.keys(S.colW).length ? localStorage.setItem(colKey() + ".w", JSON.stringify(S.colW)) : localStorage.removeItem(colKey() + ".w"); } catch (e) { /* gilt dann nur für diese Sitzung */ } $("bFit").hidden = !Object.keys(S.colW).length; }
+function colGroup(cols) { const sum = cols.reduce((n, c) => n + colWt(c), 0); return '<colgroup>' + cols.map(c => '<col data-col="' + esc(c.id) + '" style="width:' + (colWt(c) / sum * 92).toFixed(3) + '%">').join("") + '<col style="width:' + ACTW + 'px"></colgroup>'; }
+const wbr = t => esc(t).replace(/([_\/])/g, "$1<wbr>");
 function planCols() {
   const dc = dueCols(), multi = dc.length > 1, ziele = [], G = "Freigegebener Stand";
   const cols = [
-    { id: "datei", title: "Dokument", tip: "Dateiname gemäss Modellplan", fix: true, text: r => (r.dateiText || r.datei) + " " + (r.art !== "Modell" ? r.art : ""), html: r => (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="' + (r.art === "Modell" ? "Im 3D-Viewer öffnen" : r.file && PLAN.ext(r.file.name) === "pdf" ? "Planvergleich und Prüfung öffnen (eigenes Fenster)" : "Datei öffnen (neues Fenster)") + '">' + esc(r.dateiText || r.datei) + '</a>' : esc(r.dateiText || r.datei)) + (r.art !== "Modell" ? ' <span class="pill p-none">' + esc(r.art) + '</span>' : '') },
+    { id: "datei", title: "Dokument", tip: "Dateiname gemäss Modellplan", fix: true, text: r => (r.dateiText || r.datei) + " " + (r.art !== "Modell" ? r.art : ""), html: r => (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="' + (r.art === "Modell" ? "Im 3D-Viewer öffnen" : r.file && PLAN.ext(r.file.name) === "pdf" ? "Planvergleich und Prüfung öffnen (eigenes Fenster)" : "Datei öffnen (neues Fenster)") + '">' + wbr(r.dateiText || r.datei) + '</a>' : wbr(r.dateiText || r.datei)) + (r.art !== "Modell" ? ' <span class="pill p-none">' + esc(r.art) + '</span>' : '') },
     { id: "fach", title: "Fachbereich", html: r => esc(r.fach) }, { id: "modell", title: "Fachmodell", html: r => esc(r.modell) }, { id: "bauteil", title: "Bauteil", html: r => esc(r.bauteil) }, { id: "z", title: S.cfg.colZ || (S.cfg.colTitles || {}).z || "Z", html: r => esc(r.z) }, { id: "ing", title: S.cfg.colIng || (S.cfg.colTitles || {}).ing || "ING", html: r => esc(r.ing) }
   ].concat(dc.map(c => ({ id: "due:" + c, title: (c || "Termin") + (c === S.cfg.dueCol && multi ? " ●" : ""), tip: c === S.cfg.dueCol && multi ? "massgebend für «überfällig» und «bald fällig»" : "", nw: true, date: r => c === S.cfg.dueCol ? r.due : (r.dates || {})[c], html: r => c === S.cfg.dueCol ? fmtDate(r.due) : '<span class="mut">' + fmtDate((r.dates || {})[c]) + '</span>' })), [
     { id: "lief", title: "Lieferung", nw: true, html: r => { const s = STATUS[r.status]; return '<span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.file ? ' <span class="pill p-n" title="' + (typeof r.file.revision === "number" ? "Version " + r.rev + " in Trimble Connect" : "Trimble Connect liefert für diese Datei keine Versionsnummer. Die Extension zählt selbst (Versionen, die in die Prüfung gingen); die Zahl kann vom Explorer abweichen.") + ' Hochgeladen am ' + fmtDate(r.file.modifiedOn) + '.">Version ' + r.rev + (typeof r.file.revision === "number" ? "" : " ⓘ") + ' · ' + fmtDate(r.file.modifiedOn).slice(0, 6) + '</span>' : '') + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Version vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : ''); } },
@@ -131,7 +134,7 @@ function planCols() {
   ], ziele.map(z => ({ id: "ziel:" + z.key, title: "Bereitgestellt: " + (z.name || "Empfänger"), tip: "Bereitstellung für «" + (z.name || "") + "»: liegt die freigegebene Version im Zielordner?", nw: true, html: r => zielCell(r, z) })));
   return cols;
 }
-const visCols = () => orderCols(planCols()).filter(c => c.fix || !S.hide.has(c.id));
+const visCols = () => planCols().filter(c => c.fix || !S.hide.has(c.id));
 function cfMatch(col, r, f) {
   if (!f) return true; const op = f.op || "c", v = String(f.v || "").trim().toLowerCase();
   const t = (col.text ? col.text(r) : strip(col.html(r))).toLowerCase();
@@ -145,12 +148,12 @@ function renderHead() {
   for (const c of cols) {
     const th = '<th' + (c.tip ? ' title="' + esc(c.tip) + '"' : '');
     if (c.grp) { if (c.grp !== last) r1 += '<th class="gh" colspan="' + cols.filter(x => x.grp === c.grp).length + '">' + esc(c.grp) + '</th>'; r2 += th + '>' + esc(c.title) + '</th>'; }
-    else r1 += th + (two ? ' rowspan="2"' : '') + ' draggable="true" data-col="' + esc(c.id) + '">' + esc(c.title) + '</th>';
+    else r1 += th + (two ? ' rowspan="2"' : '') + ' data-col="' + esc(c.id) + '">' + esc(c.title) + (c === cols[cols.length - 1] ? '' : '<i class="rz" data-rz="' + esc(c.id) + '" title="Ziehen: Spalte breiter oder schmaler" aria-hidden="true"></i>') + '</th>';
     last = c.grp || null;
   }
   const fr = cols.map(c => { const f = S.cf[c.id] || {}, op = FOPS.find(o => o[0] === (f.op || "c")), noVal = op[0] === "e" || op[0] === "n";
     return '<th class="cf"><span><input type="text" data-cf="' + esc(c.id) + '" value="' + esc(f.v || "") + '"' + (noVal ? ' disabled placeholder="' + op[1] + '"' : ' placeholder="Filter"') + ' aria-label="Filter ' + esc(c.title) + '"><button type="button" data-cfop="' + esc(c.id) + '"' + (op[0] !== "c" ? ' class="on"' : '') + ' title="Filterart: ' + op[1] + ' (Klick ändert)" aria-label="Filterart ' + esc(c.title) + ': ' + op[1] + '">' + op[2] + '</button></span></th>'; }).join("");
-  $("tPlan").innerHTML = '<thead><tr>' + r1 + '<th' + (two ? ' rowspan="2"' : '') + '></th></tr>' + (two ? '<tr>' + r2 + '</tr>' : '') + '<tr class="cfr"' + (S.showCf || cfActive() ? "" : " hidden") + '>' + fr + '<th class="cf"><button type="button" class="sm" id="cfReset" title="Alle Spaltenfilter löschen"' + (cfActive() ? "" : " hidden") + '>✕</button></th></tr></thead><tbody></tbody>';
+  $("tPlan").innerHTML = colGroup(cols) + '<thead><tr>' + r1 + '<th' + (two ? ' rowspan="2"' : '') + '></th></tr>' + (two ? '<tr>' + r2 + '</tr>' : '') + '<tr class="cfr"' + (S.showCf || cfActive() ? "" : " hidden") + '>' + fr + '<th class="cf"><button type="button" class="sm" id="cfReset" title="Alle Spaltenfilter löschen"' + (cfActive() ? "" : " hidden") + '>✕</button></th></tr></thead><tbody></tbody>';
 }
 function renderBody() {
   const cols = visCols(), act = cols.filter(c => { const f = S.cf[c.id]; return f && (f.v || f.op === "e" || f.op === "n"); });
@@ -160,7 +163,7 @@ function renderBody() {
   for (const r of rows) {
     if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="' + (cols.length + 1) + '">' + esc(r.objekt) + '</td></tr>'; }
     const has = (r.mit ? r.mit.file : r.file), dn = (r.mit || r).n;
-    html += '<tr' + (has ? ' class="clk" data-row="' + dn + '" title="Details öffnen"' : '') + '>' + cols.map(c => '<td' + (c.nw ? ' class="nw"' : '') + '>' + c.html(r) + '</td>').join("") + '<td class="nw act">' + (has ? '<button class="sm det' + (waitsForMe(r) ? " pri" : "") + '" data-n="' + dn + '">' + (waitsForMe(r) ? "Prüfen ›" : "Öffnen ›") + '</button>' : "") + '</td></tr>';
+    html += '<tr' + (has ? ' class="clk" data-row="' + dn + '" title="Details öffnen"' : '') + '>' + cols.map(c => '<td' + (c.id.startsWith("due:") ? ' class="nw dt"' : c.nw ? ' class="nw"' : '') + '>' + c.html(r) + '</td>').join("") + '<td class="nw act">' + (has ? '<button class="sm det' + (waitsForMe(r) ? " pri" : "") + '" data-n="' + dn + '">' + (waitsForMe(r) ? "Prüfen ›" : "Öffnen ›") + '</button>' : "") + '</td></tr>';
   }
   if (!rows.length) html += '<tr><td colspan="' + (cols.length + 1) + '" class="mut">Keine Einträge für diese Auswahl.</td></tr>';
   $("tPlan").tBodies[0].innerHTML = html;
@@ -918,14 +921,17 @@ $("bRemind").onclick = async e => {
   tot.ohne = [...new Set(tot.ohne)]; $("copyMsg").textContent = ""; b.disabled = false; toast(PROC.remindText(tot)); if (tot.errors.length) console.warn(tot.errors);
 };
 $("bFilt").onclick = e => { S.showCf = !S.showCf; if (!S.showCf) S.cf = {}; e.currentTarget.setAttribute("aria-pressed", S.showCf); e.currentTarget.classList.toggle("on", S.showCf); renderHead(); renderBody(); };
-/* Spalten mit der Maus verschieben: Spaltentitel ziehen und auf einem anderen Titel loslassen */
-{ const tp = $("tPlan"); let drag = null; const clr = () => tp.querySelectorAll("th.dropl,th.dropr").forEach(x => x.classList.remove("dropl", "dropr"));
-  tp.addEventListener("dragstart", e => { const th = e.target.closest && e.target.closest("th[data-col]"); if (!th) return; drag = th.dataset.col; e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", drag); } catch (x) { /* egal */ } });
-  tp.addEventListener("dragover", e => { const th = e.target.closest && e.target.closest("th[data-col]"); if (!drag || !th || th.dataset.col === drag) return; e.preventDefault(); clr(); const r = th.getBoundingClientRect(); th.classList.add(e.clientX > r.left + r.width / 2 ? "dropr" : "dropl"); });
-  tp.addEventListener("dragleave", e => { if (!tp.contains(e.relatedTarget)) clr(); });
-  tp.addEventListener("drop", e => { const th = e.target.closest && e.target.closest("th[data-col]"); if (!drag || !th) return; e.preventDefault(); const r = th.getBoundingClientRect(), d = drag; drag = null; clr(); moveCol(d, th.dataset.col, e.clientX > r.left + r.width / 2); $("bColReset").hidden = !S.order.length; });
-  tp.addEventListener("dragend", () => { drag = null; clr(); });
-  $("bColReset").onclick = () => { S.order = []; saveOrder(); renderHead(); renderBody(); $("bColReset").hidden = true; toast("Spalten stehen wieder in der üblichen Reihenfolge."); }; }
+/* Spaltenbreite ziehen: der Rand zwischen zwei Spalten verschiebt sich, die Tabelle bleibt so breit wie das Fenster */
+{ const tp = $("tPlan"); let d = null;
+  tp.addEventListener("mousedown", e => { const h = e.target.closest && e.target.closest("i.rz"); if (!h) return; e.preventDefault();
+    const cols = visCols(), i = cols.findIndex(c => c.id === h.dataset.rz), ce = [...tp.querySelectorAll("colgroup col")], w = ce.map(c => c.getBoundingClientRect().width || 0), ths = [...tp.tHead.rows[0].cells].map(x => x.getBoundingClientRect().width);
+    d = { i, x: e.clientX, ce, w: ths.slice(0, cols.length), cols }; document.body.classList.add("colrz"); });
+  window.addEventListener("mousemove", e => { if (!d) return; const MIN = 44, a = d.w[d.i], b = d.w[d.i + 1]; let dx = e.clientX - d.x; dx = Math.max(MIN - a, Math.min(b - MIN, dx)); d.na = a + dx; d.nb = b - dx; d.ce[d.i].style.width = d.na + "px"; d.ce[d.i + 1].style.width = d.nb + "px"; });
+  window.addEventListener("mouseup", () => { if (!d) return; document.body.classList.remove("colrz"); const x = d; d = null; if (x.na === undefined) return;
+    const w = x.w.slice(); w[x.i] = x.na; w[x.i + 1] = x.nb; const tot = w.reduce((n, v) => n + v, 0), sum = x.cols.reduce((n, c) => n + colWt(c), 0);
+    x.cols.forEach((c, k) => { S.colW[c.id] = +(w[k] / tot * sum).toFixed(3); }); saveW(); renderHead(); renderBody(); });
+  tp.addEventListener("click", e => { if (e.target.closest && e.target.closest("i.rz")) e.stopPropagation(); }, true);
+  $("bFit").onclick = () => { S.colW = {}; saveW(); renderHead(); renderBody(); toast("Spalten sind wieder automatisch eingepasst."); }; }
 $("bCols").onclick = async () => {
   const cols = planCols().filter(c => !c.fix);
   const sel = await pickItems("Spalten wählen", cols.map(c => ({ id: c.id, label: (c.grp ? c.grp + " › " : "") + c.title.replace(" ●", "") })), cols.filter(c => !S.hide.has(c.id)).map(c => c.id));
@@ -1153,7 +1159,7 @@ function abDetail(row) {
 
 function show() {
   $("err").hidden = true;
-  applyTabs(); loadCols(); $("bColReset").hidden = !S.order.length;
+  applyTabs(); loadCols(); $("bFit").hidden = !Object.keys(S.colW).length;
   if (!S.plan) { $("sub").textContent = "Noch kein Modellplan gewählt"; $("tPlan").innerHTML = '<tr><td class="mut">' + (S.can.einstellungen ? "Bitte unter «Einstellungen» den Modellplan wählen und speichern." : "Es ist noch kein Modellplan eingerichtet. Bitte wende dich an die Projektadministration.") + '</td></tr>'; $("kpis").innerHTML = ""; renderLists(); if (S.can.einstellungen) showTab("set"); return; }
   match(); for (const r of S.rows) { revInfo(r); }
   renderAbg(); renderFilters(); renderPlan(); renderLists(); applyTabs(); renderTestBar(); loadRevs();
