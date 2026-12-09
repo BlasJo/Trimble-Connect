@@ -117,10 +117,12 @@ const colKey = () => "fgCols." + ((TC.project || {}).id || "") + "." + (PROC.rea
 function loadCols() { try { S.hide = new Set(JSON.parse(localStorage.getItem(colKey()) || "[]")); } catch (e) { S.hide = new Set(); } try { S.colW = JSON.parse(localStorage.getItem(colKey() + ".w") || "{}") || {}; } catch (e) { S.colW = {}; } try { localStorage.removeItem(colKey() + ".ord"); } catch (e) { /* egal */ } }
 /* Spaltenbreiten: die Tabelle ist immer so breit wie das Fenster; jede Spalte hat ein Gewicht (Standard oder von Hand gezogen, je Person im Browser gespeichert) */
 S.colW = {};
-const COLW = { datei: 20, fach: 6, modell: 11, bauteil: 6, z: 6, ing: 5, lief: 12, frei: 11, rel: 13 }, ACTW = 92;
+const COLW = { datei: 20, fach: 6, modell: 11, bauteil: 6, z: 6, ing: 5, lief: 12, frei: 11, rel: 13 }, ACTW = 84;
 const colWt = c => S.colW[c.id] || COLW[c.id] || (c.id.startsWith("due:") ? 8 : 9);
 function saveW() { try { Object.keys(S.colW).length ? localStorage.setItem(colKey() + ".w", JSON.stringify(S.colW)) : localStorage.removeItem(colKey() + ".w"); } catch (e) { /* gilt dann nur für diese Sitzung */ } $("bFit").hidden = !Object.keys(S.colW).length; }
-function colGroup(cols) { const sum = cols.reduce((n, c) => n + colWt(c), 0); return '<colgroup>' + cols.map(c => '<col data-col="' + esc(c.id) + '" style="width:' + (colWt(c) / sum * 92).toFixed(3) + '%">').join("") + '<col style="width:' + ACTW + 'px"></colgroup>'; }
+function actPct() { const w = Math.max(1000, ($("tPlan").parentNode || {}).clientWidth || 1250); return (w - ACTW) / w * 100; }
+function fitCols() { const cols = visCols(), sum = cols.reduce((n, c) => n + colWt(c), 0), k = actPct(); cols.forEach(c => { const e = [...$("tPlan").querySelectorAll("col[data-col]")].find(x => x.dataset.col === c.id); if (e) e.style.width = (colWt(c) / sum * k).toFixed(3) + "%"; }); }
+function colGroup(cols) { const sum = cols.reduce((n, c) => n + colWt(c), 0); return '<colgroup>' + cols.map(c => '<col data-col="' + esc(c.id) + '" style="width:' + (colWt(c) / sum * actPct()).toFixed(3) + '%">').join("") + '<col style="width:' + ACTW + 'px"></colgroup>'; }
 const wbr = t => esc(t).replace(/([_\/])/g, "$1<wbr>");
 function planCols() {
   const dc = dueCols(), multi = dc.length > 1, ziele = [], G = "Freigegebener Stand";
@@ -163,7 +165,7 @@ function renderBody() {
   for (const r of rows) {
     if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="' + (cols.length + 1) + '">' + esc(r.objekt) + '</td></tr>'; }
     const has = (r.mit ? r.mit.file : r.file), dn = (r.mit || r).n;
-    html += '<tr' + (has ? ' class="clk" data-row="' + dn + '" title="Details öffnen"' : '') + '>' + cols.map(c => '<td' + (c.id.startsWith("due:") ? ' class="nw dt"' : c.nw ? ' class="nw"' : '') + '>' + c.html(r) + '</td>').join("") + '<td class="nw act">' + (has ? '<button class="sm det' + (waitsForMe(r) ? " pri" : "") + '" data-n="' + dn + '">' + (waitsForMe(r) ? "Prüfen ›" : "Öffnen ›") + '</button>' : "") + '</td></tr>';
+    html += '<tr' + (has ? ' class="clk" data-row="' + dn + '" title="Details öffnen"' : '') + '>' + cols.map(c => '<td' + (c.id.startsWith("due:") ? ' class="nw dt"' : c.nw ? ' class="nw"' : '') + '>' + c.html(r) + '</td>').join("") + '<td class="nw act">' + (has ? '<button class="sm det' + (waitsForMe(r) ? " pri" : "") + '" data-n="' + dn + '">' + (waitsForMe(r) ? "Prüfen" : "Öffnen") + '</button>' : "") + '</td></tr>';
   }
   if (!rows.length) html += '<tr><td colspan="' + (cols.length + 1) + '" class="mut">Keine Einträge für diese Auswahl.</td></tr>';
   $("tPlan").tBodies[0].innerHTML = html;
@@ -196,7 +198,7 @@ function dueTxt(r) {
   const days = Math.ceil((d - Date.now()) / DAY);
   return days < 0 ? '<span class="pill p-bad">überfällig seit ' + (-days) + (days === -1 ? " Tag" : " Tagen") + '</span>' : days === 0 ? '<span class="pill p-wait">heute fällig</span>' : '<span class="pill ' + (days <= 3 ? "p-wait" : "p-n") + '">in ' + days + (days === 1 ? " Tag" : " Tagen") + '</span>';
 }
-const goLabel = r => r.art === "Modell" ? "Im 3D-Viewer prüfen ›" : isPdf(r) ? "Plan prüfen ›" : "Prüfen ›";
+const goLabel = r => r.art === "Modell" ? "Im 3D-Viewer prüfen ›" : isPdf(r) ? "Plan prüfen ›" : "Prüfen";
 function renderMine() {
   const mine = S.rows.filter(waitsForMe).sort((a, b) => (PROC.stageDue(a) || 9e15) - (PROC.stageDue(b) || 9e15));
   badge("nMine", mine.length); S.mineN = mine.length;
@@ -204,7 +206,7 @@ function renderMine() {
   $("tMine").hidden = !mine.length; $("tMine").parentNode.hidden = !mine.length;
   $("tMine").innerHTML = '<tr><th>Dokument</th><th>Deine Aufgabe</th><th>Fällig</th><th>Bereits geprüft von</th><th></th></tr>' + mine.map(r => { const p = r.proc, st = p.stages[p.index], done = Object.keys(st.votes).map(u => shortName(u) + " · " + PROC.VOTES[st.votes[u].value]);
     return '<tr class="clk" data-row="' + r.n + '"><td><b>' + esc(r.datei) + '</b><div class="small mut">' + esc([r.art, "Version " + r.rev, r.modell].filter(Boolean).join(" · ")) + (r.begleit && r.begleit.length ? " · mit Begleitdatei " + esc([...new Set(r.begleit.map(f => "." + PLAN.ext(f.name)))].join(", ")) : "") + '</div></td><td>' + esc(st.name) + ' <span class="small mut">(Stufe ' + (p.index + 1) + ' von ' + p.stages.length + ')</span></td><td class="nw">' + dueTxt(r) +
-      '</td><td class="small">' + (esc(done.join(", ")) || "–") + '</td><td class="nw act" style="text-align:right">' + (r.art === "Modell" || isPdf(r) ? '<button class="pri go" data-n="' + r.n + '">' + goLabel(r) + '</button> <button class="sm det" data-n="' + r.n + '">Details</button>' : '<button class="pri det" data-n="' + r.n + '">Prüfen ›</button>') + '</td></tr>'; }).join("");
+      '</td><td class="small">' + (esc(done.join(", ")) || "–") + '</td><td class="nw act" style="text-align:right">' + (r.art === "Modell" || isPdf(r) ? '<button class="pri go" data-n="' + r.n + '">' + goLabel(r) + '</button> <button class="sm det" data-n="' + r.n + '">Details</button>' : '<button class="pri det" data-n="' + r.n + '">Prüfen</button>') + '</td></tr>'; }).join("");
 }
 function renderLists() {
   renderMine();
@@ -931,6 +933,7 @@ $("bFilt").onclick = e => { S.showCf = !S.showCf; if (!S.showCf) S.cf = {}; e.cu
     const w = x.w.slice(); w[x.i] = x.na; w[x.i + 1] = x.nb; const tot = w.reduce((n, v) => n + v, 0), sum = x.cols.reduce((n, c) => n + colWt(c), 0);
     x.cols.forEach((c, k) => { S.colW[c.id] = +(w[k] / tot * sum).toFixed(3); }); saveW(); renderHead(); renderBody(); });
   tp.addEventListener("click", e => { if (e.target.closest && e.target.closest("i.rz")) e.stopPropagation(); }, true);
+  if (window.ResizeObserver) new ResizeObserver(() => fitCols()).observe($("tPlan").parentNode);
   $("bFit").onclick = () => { S.colW = {}; saveW(); renderHead(); renderBody(); toast("Spalten sind wieder automatisch eingepasst."); }; }
 $("bCols").onclick = async () => {
   const cols = planCols().filter(c => !c.fix);
