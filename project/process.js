@@ -174,6 +174,8 @@ const PROC = {
   /* Ergebnis einer Stufe als Farbe: g = i.O., o = i.O. mit Bemerkungen, r = zurückgewiesen, c = läuft, "" = offen */
   stageKind(st, isCur) {
     const vals = Object.values(st.votes).map(v => v.value);
+    /* Ohne eine einzige Prüfung abgeschlossen (übersteuert): eigenes Zeichen, damit es nicht wie «geprüft» aussieht */
+    if (st.complete && st.closedBy && !vals.length) return "w";
     if (st.complete) return st.result === "nok" ? "r" : (vals.includes("okb") ? "o" : "g");
     return isCur ? "c" : "";
   },
@@ -201,7 +203,7 @@ const PROC = {
           (c.bcf && c.bcf.guid ? ' <button class="lk" data-bcf="' + esc(c.bcf.guid) + '" title="' + esc("BCF öffnen: " + (c.bcf.titel || "")) + '">BCF</button>' : '') +
           (ck ? ' <button class="lk" data-ids="' + ck.ts + '|' + esc(ck.user) + '" title="' + esc("IDS-Prüfung im 3D-Viewer ansehen: " + ck.pass + " bestanden, " + ck.fail + " nicht bestanden") + '">IDS</button>' : '') + '</span>';
       });
-      if (st.closedBy) who.push('<span>' + (Object.keys(st.votes).length ? "abgeschlossen" : "übersprungen") + ' von ' + esc(this.shortName(st.closedBy)) + '</span>');
+      if (st.closedBy) who.push('<span>' + (Object.keys(st.votes).length ? "abgeschlossen" : "übersteuert") + ' von ' + esc(this.shortName(st.closedBy)) + '</span>');
       if (who.length) h += '<div class="pp">' + who.join("") + '</div>';
       return h + '</div></div>';
     }).join("") + '</div>';
@@ -419,7 +421,7 @@ const PROC = {
       out.set(n, id ? { link: L.form.split("{projekt}").join(TC.project.id).split("{datei}").join(id).split("{version}").join(ver || "") } : { fehlt: "nichtAbgegeben" }); }
     return out;
   },
-  linkText(b, nach) { if (!b) return ""; const f = b.fehlend.length; return (nach ? "Nachtrag Links: " : "Links eingetragen: ") + b.gesetzt + (b.ergaenzt ? " (davon " + b.ergaenzt + " Merkmal" + (b.ergaenzt === 1 ? "" : "e") + " ergänzt)" : "") + (f ? ", " + f + (f === 1 ? " fehlt" : " fehlen") : ""); },
+  linkText(b, nach) { if (!b) return ""; const f = b.fehlend.length, n = b.gesetzt; return (nach ? "Nachtrag Links: " : "") + n + (n === 1 ? " Link" : " Links") + " eingetragen" + (b.ergaenzt ? " (" + b.ergaenzt + (b.ergaenzt === 1 ? " Merkmal" : " Merkmale") + " ergänzt)" : "") + (f ? ", " + f + (f === 1 ? " fehlt" : " fehlen") + " noch" : ""); },
   /* Modell mit eingetragenen Links in den Zielordner schreiben. Gibt null zurück, wenn im Modell keine Dokumentnamen stehen oder kein Link einzutragen ist (dann wird wie üblich kopiert). */
   async linkCopy(cfg, row, zielOrdnerId, folderId, versionId) {
     const L = this.linkCfg(cfg), t = this.ifcText(await this.bytes(row.file.id, versionId)), sc = IFCLINKS.scan(t.text, L);

@@ -354,3 +354,7 @@ dialog.ovr{max-width:640px;border-top:6px solid #E6A23C}dialog.ovr.f2{border-top
 .chk.revgeo label.tol{margin-left:14px}#revTol{font:inherit;width:74px;padding:3px 6px;border:1px solid var(--line);border-radius:5px}#revTol:disabled{opacity:.5}
 #revLegend.nogeo .g{display:none}.pill.p-geo{background:#EDE6FA;color:#5B35B0;border-color:#C9B8EE}
 #revOut table.chg.geo th{background:#EDE6FA}#revOut table.chg.geo{margin-bottom:4px}
+#dLog .tblwrap table{min-width:0;width:100%;table-layout:auto}#dLog .tblwrap td,#dLog .tblwrap th{white-space:normal;overflow-wrap:anywhere}#dLog .tblwrap td.nw{white-space:nowrap}.d.w{background:#CC8400}.ci.w{background:#CC8400;color:#fff}
+input.inv,select.inv{border-color:var(--bad)!important;box-shadow:0 0 0 2px #d5002b22}
+#tPlan td.act{position:sticky;right:0;z-index:1;box-shadow:-6px 0 6px -6px #0003}#tPlan thead tr:first-child th:last-child{position:sticky;right:0;z-index:3;box-shadow:-6px 0 6px -6px #0003}#tPlan tr.blk td{background:#1c1c1e;color:#fff;font-size:12.5px;letter-spacing:.02em}
+#tPlan .abz{white-space:normal}
