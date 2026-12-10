@@ -377,7 +377,11 @@ const PROC = {
       if (i === 0 && (p.status === "rejected" || st.complete || Object.values(st.votes).some(v => v.value === "nok"))) await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "undo" }, { datei: row.datei, grund: "Übersteuert" });
       await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "close" }, { datei: row.datei, grund: "Übersteuert: " + o.grund });
     }
-    return this.write({ fileId: row.key, versionId: row.fassung, stage: abg ? abg.key : "all", type: "ovr", value: wert }, { datei: row.datei, grund: o.grund, bemerkung: o.bemerkung, fall: o.fall, vertretung: o.vertretung ? nm(o.vertretung) : null, vertretungId: o.vertretung || null, uebersprungen, standVorher: p.status, abgabe: abg ? abg.name : null, termin: abg ? abg.termin : null, tcFileId: row.file.id, tcVersionId: row.file.versionId, revision: typeof row.file.revision === "number" ? row.file.revision : null });
+    /* Vertretung (Fall 2): die vertretene Person und die Prüfenden der ersten Stufe (in der Regel die Zeichnerin) erhalten eine Aufgabe zur Kenntnis */
+    const info = {};
+    if (o.fall === 2) { const st1 = this.stages(cfg).find(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")), an = [...new Set([o.vertretung].concat(st1 ? this.persons(cfg, row, st1) : []))].filter(u => u && u !== TC.user.id && !this.isTest(u));
+      for (const u of an) { try { const t = await this.todo("Zur Kenntnis – übersteuert: " + row.datei, "Das Dokument «" + row.datei + "» wurde übersteuert, ohne dass du daran beteiligt warst. " + text + (abg ? " · Abgabe «" + abg.name + "»" : "") + ". Diese Aufgabe dient nur der Information; du kannst sie schliessen, wenn du es gesehen hast.", u, 7); info[u] = t.id; } catch (e) { console.warn("Meldung zur Vertretung", e); } } }
+    return this.write({ fileId: row.key, versionId: row.fassung, stage: abg ? abg.key : "all", type: "ovr", value: wert }, { datei: row.datei, infoTodos: info, informiert: Object.keys(info).map(nm), grund: o.grund, bemerkung: o.bemerkung, fall: o.fall, vertretung: o.vertretung ? nm(o.vertretung) : null, vertretungId: o.vertretung || null, uebersprungen, standVorher: p.status, abgabe: abg ? abg.name : null, termin: abg ? abg.termin : null, tcFileId: row.file.id, tcVersionId: row.file.versionId, revision: typeof row.file.revision === "number" ? row.file.revision : null });
   },
   /* ---- Abgabe-Nachweis: welche Datei und Version ist beim Empfänger entstanden? ---- */
   NO_WRITE: p => "Kein Schreibrecht im Zielordner «" + p + "». Es wurde nichts kopiert. Bitte das Schreibrecht in Trimble Connect durch die Projektadministration einrichten lassen.",
@@ -423,8 +427,19 @@ const PROC = {
   },
   linkText(b, nach) { if (!b) return ""; const f = b.fehlend.length, n = b.gesetzt; return (nach ? "Nachtrag Links: " : "") + n + (n === 1 ? " Link" : " Links") + " eingetragen" + (b.ergaenzt ? " (" + b.ergaenzt + (b.ergaenzt === 1 ? " Merkmal" : " Merkmale") + " ergänzt)" : "") + (f ? ", " + f + (f === 1 ? " fehlt" : " fehlen") + " noch" : ""); },
   /* Modell mit eingetragenen Links in den Zielordner schreiben. Gibt null zurück, wenn im Modell keine Dokumentnamen stehen oder kein Link einzutragen ist (dann wird wie üblich kopiert). */
+  /* Zuletzt gelesene Modelle merken: die Vorschau vor dem Abgeben und das Abgeben selbst lesen dieselbe Datei */
+  _ifc: new Map(),
+  async ifcOf(row, versionId) { const k = row.file.id + "|" + versionId; if (this._ifc.has(k)) return this._ifc.get(k); const t = this.ifcText(await this.bytes(row.file.id, versionId)); this._ifc.set(k, t); while (this._ifc.size > 12) this._ifc.delete(this._ifc.keys().next().value); return t; },
+  /* Vor dem Abgeben: Welche Links würden in diesem Modell fehlen? «gleich» = Dateinamen, die im selben Durchgang mit abgegeben werden */
+  async linkVorschau(cfg, row, a, gleich) {
+    if (!this.linkOn(cfg) || !a.zielOrdnerId || !a.pin || !/\.ifc$/i.test(row.file.name)) return null;
+    const c = a.pin.ev ? await this.content(a.pin.ev) : {}, ver = row.fassungen.includes(a.pin.f) ? row.file.versionId : c.tcVersionId; if (!ver) return null;
+    const sc = IFCLINKS.scan((await this.ifcOf(row, ver)).text, this.linkCfg(cfg)); if (!sc.namen.length) return null;
+    const lk = await this.linkLookup(cfg, a.zielOrdnerId, sc.namen), mit = new Set((gleich || []).map(n => String(n).toLowerCase()));
+    return { gesamt: sc.namen.length, fehlend: sc.namen.filter(n => !lk.get(n).link && !mit.has(n.toLowerCase())).map(n => ({ name: n, grund: lk.get(n).fehlt })) };
+  },
   async linkCopy(cfg, row, zielOrdnerId, folderId, versionId) {
-    const L = this.linkCfg(cfg), t = this.ifcText(await this.bytes(row.file.id, versionId)), sc = IFCLINKS.scan(t.text, L);
+    const L = this.linkCfg(cfg), t = await this.ifcOf(row, versionId), sc = IFCLINKS.scan(t.text, L);
     if (!sc.namen.length) return null;
     const lk = await this.linkLookup(cfg, zielOrdnerId, sc.namen), res = IFCLINKS.apply(t.text, L, n => lk.get(n)), b = res.bericht;
     const links = { gesetzt: b.gesetzt, ersetzt: b.ersetzt, ergaenzt: b.ergaenzt, fehlend: b.fehlend.map(f => ({ name: f.name, grund: f.grund })) };

@@ -326,7 +326,7 @@ async function logHtml(row) {
     if (e.type === "askip") return [e.value === "1" ? "Aus dem Paket " + ag + " genommen" : "Wieder im Paket " + ag, "", "", null];
     if (e.type === "adone") return ["Abgegeben für " + ag, PROC.zielRev(e) ? "V" + PROC.zielRev(e) + " beim Empfänger" : "", [c.zielPfad || "ohne Kopie", c.linkText || "", (c.links && c.links.fehlend.length ? "fehlend: " + c.links.fehlend.map(f => f.name + (f.grund === "unbekannt" ? " (nicht im Modellplan)" : " (noch nicht abgegeben)")).join(", ") : "")].filter(Boolean).join(" · "), null];
     if (e.type === "alink") return ["Links nachgeliefert für " + ag, PROC.zielRev(e) ? "V" + PROC.zielRev(e) + " beim Empfänger" : "", c.linkText || "", null];
-    if (e.type === "ovr") return ["Übersteuert" + (c.fall === 2 ? " durch Person ausserhalb des Prozesses" : "") + ": " + (e.value === "stufe" ? "Stufe abgeschlossen" : e.value === "weiter" ? "abgegeben, Prüfung läuft weiter" : "freigegeben"), "übersteuert", [c.vertretung ? "in Vertretung von " + c.vertretung : "", "Grund: " + (c.grund || ""), c.bemerkung ? "«" + c.bemerkung + "»" : "", (c.uebersprungen || []).length ? "übersprungen: " + c.uebersprungen.map(u => u.stufe + (u.offen.length ? " (" + u.offen.join(", ") + ")" : "")).join("; ") : ""].filter(Boolean).join(" · "), null];
+    if (e.type === "ovr") return ["Übersteuert" + (c.fall === 2 ? " durch Person ausserhalb des Prozesses" : "") + ": " + (e.value === "stufe" ? "Stufe abgeschlossen" : e.value === "weiter" ? "abgegeben, Prüfung läuft weiter" : "freigegeben"), "übersteuert", [c.vertretung ? "in Vertretung von " + c.vertretung : "", "Grund: " + (c.grund || ""), c.bemerkung ? "«" + c.bemerkung + "»" : "", (c.informiert || []).length ? "zur Kenntnis an: " + c.informiert.join(", ") : "", (c.uebersprungen || []).length ? "übersprungen: " + c.uebersprungen.map(u => u.stufe + (u.offen.length ? " (" + u.offen.join(", ") + ")" : "")).join("; ") : ""].filter(Boolean).join(" · "), null];
     if (e.type === "copy") return ["Bereitgestellt" + (c.fuer ? " für «" + c.fuer + "»" : "") + " (in den Zielordner kopiert)", "", c.zielPfad || "", null];
     return [e.type, e.value || "", "", null];
   };
@@ -1048,11 +1048,17 @@ function canChoose(r) { if (S.can.kopieren) return true; const st = PROC.stages(
 const needsMyChoice = r => !r.mit && !!r.file && !!(r.proc && r.proc.choose) && canChoose(r);
 const linkPill = (r, done) => { const n = PROC.linkFehl(r, done); return n ? ' <span class="pill p-wait" title="Im abgegebenen Modell fehlen noch ' + n + ' Links auf Dokumente (noch nicht abgegeben oder nicht im Modellplan). Im Detailfenster lassen sie sich nachliefern.">' + n + (n === 1 ? " Link fehlt" : " Links fehlen") + '</span>' : ''; };
 const linkOpen = r => !r.mit && ((PROC.abgInfo(S.cfg, r) || {}).list || []).some(a => a.done && PROC.linkFehl(r, a.done));
+/* Liegt beim Empfänger eine neuere Version der Datei, als wir abgegeben haben? (aus der Dateiliste, ohne Nachladen; bei mehreren gleichnamigen Dateien im Zielordner keine Aussage) */
+function fremdPill(r, a) {
+  const st = PROC.zielStand(r, a.done), rec = PROC.zielRev(st), fo = (TC.folders || []).find(f => f.id === a.zielOrdnerId); if (!rec || !fo || !r.file) return '';
+  const c = (TC.lastFiles || []).filter(f => f.name.toLowerCase() === r.file.name.toLowerCase() && (f.path || "").startsWith(fo.path)); if (c.length !== 1 || !(c[0].revision > rec)) return '';
+  return ' <span class="pill p-bad" title="Beim Empfänger liegt Version ' + c[0].revision + ', abgegeben wurde zuletzt Version ' + rec + '. Die neuere Version wurde von Hand hochgeladen oder ersetzt.">Version ohne Abgabe</span>';
+}
 const ovrPill = (r, f) => { const o = PROC.eventsOf(r).filter(e => e.type === "ovr" && (e.versionId === f || (isCurF(r, f) && isCurF(r, e.versionId)))).pop(); return o ? ' <span class="pill p-wait" title="Diese Version wurde am ' + fmtDate(o.ts) + ' von ' + esc(shortName(o.user)) + ' übersteuert (ohne vollständige Prüfung). Grund und Bemerkung stehen im Verlauf.">übersteuert</span>' : ''; };
 /* kurz = in der Spalte der Abgabe auf der Zeile der Version: ohne Versionsnummer und ohne Termin (beides steht schon in der Zeile bzw. in der Termin-Spalte) */
 function abLine(r, a, kurz) {
   const tm = kurz ? '' : ' · Termin ' + fmtDate(a.termin);
-  if (a.done) return (kurz ? '' : abVer(r, a.done.versionId) + ' · ') + '<span class="abok">abgegeben ' + fmtDate(a.done.ts) + '</span>' + abZielV(r, a.done) + ovrPill(r, a.done.versionId) + linkPill(r, a.done);
+  if (a.done) return (kurz ? '' : abVer(r, a.done.versionId) + ' · ') + '<span class="abok">abgegeben ' + fmtDate(a.done.ts) + '</span>' + abZielV(r, a.done) + ovrPill(r, a.done.versionId) + linkPill(r, a.done) + fremdPill(r, a);
   if (a.skip) return '<span class="mut">ausgelassen</span>';
   if (a.pin) return (kurz ? '<span class="abok">vorgemerkt</span>' : abVer(r, a.pin.f) + ' · vorgemerkt für ' + fmtDate(a.termin)) + ovrPill(r, a.pin.f);
   if (a.ersetzt && abRunning(r, a)) return 'in Prüfung · ersetzt ' + abVer(r, a.ersetzt.f) + tm;
@@ -1167,11 +1173,18 @@ async function abPinFlow(r, key) {
 /* ns: nur diese Zeilen (einzeln oder Auswahl); ohne ns das ganze Paket bzw. der Rest */
 async function abGo(id, ns) {
   const p = (S.packs || []).find(x => x.id === id); if (!p) return;
-  const list = p.ready.filter(x => !ns || ns.includes(x.r.n)); if (!list.length) return;
+  /* Zuerst Pläne und Listen, dann die Modelle: so sind die Dokumente schon beim Empfänger, wenn die Links ins Modell eingetragen werden */
+  const isIfc = x => /\.ifc$/i.test(x.r.file ? x.r.file.name : x.r.datei);
+  const list = p.ready.filter(x => !ns || ns.includes(x.r.n)).sort((x, y) => isIfc(x) - isIfc(y)); if (!list.length) return;
+  let lkWarn = "";
+  if (PROC.linkOn(S.cfg) && p.zielOrdnerId && list.some(isIfc)) { const mit = list.flatMap(x => [x.r.datei].concat(x.r.namen || [])), w = []; let i = 0, n = list.filter(isIfc).length;
+    for (const x of list.filter(isIfc).slice(0, 15)) { $("sub").textContent = "Prüfe die Links in den Modellen… " + (++i) + " von " + Math.min(n, 15); try { const v = await PROC.linkVorschau(S.cfg, x.r, x.a, mit); if (v && v.fehlend.length) w.push('<li><b>' + esc(x.r.datei) + '</b>: ' + v.fehlend.length + ' von ' + v.gesamt + (v.fehlend.length === 1 ? ' Link fehlt' : ' Links fehlen') + ' – ' + esc(v.fehlend.slice(0, 6).map(f => f.name + (f.grund === "unbekannt" ? " (nicht im Modellplan)" : " (noch nicht abgegeben)")).join(", ")) + (v.fehlend.length > 6 ? " …" : "") + '</li>'); } catch (e) { console.warn("Vorschau der Links", e); } }
+    $("sub").textContent = "";
+    if (w.length) lkWarn = '<div class="hint abwarn"><b>Links im Modell unvollständig</b><ul class="small" style="margin:4px 0">' + w.join("") + '</ul><span class="small">Du kannst trotzdem abgeben; die fehlenden Links lassen sich später nachliefern. Besser: zuerst die fehlenden Dokumente abgeben.</span></div>'; }
   const fo = ((TC.folders || []).find(f => f.id === p.zielOrdnerId) || {}).path, part = !!ns && list.length < p.ready.length + p.miss.length, restN = p.ready.length + p.miss.length - list.length;
   if (!await confirmDlg((ns ? (list.length === 1 ? "Dokument abgeben: " : "Auswahl abgeben: ") : p.closed ? "Rest abgeben: " : "Paket abgeben: ") + p.name + " · " + fmtDate(p.ts), '<p><b>' + list.length + (list.length === 1 ? " Dokument wird" : " Dokumente werden") + ' abgegeben</b>' + (fo ? ' und in den Ordner «' + esc(fo) + '» kopiert' : ' (festgehalten, ohne Kopie in einen Ordner)') + '.</p>' +
     (ns ? (restN ? '<p class="small">Die übrigen ' + restN + ' Dokument(e) des Pakets bleiben offen.</p>' : '') : p.miss.length ? '<p class="abw">' + p.miss.length + ' Dokument(e) haben keine vorgemerkte Version. Sie bleiben offen und können später abgegeben werden.</p>' : '') +
-    '<ul class="small" style="max-height:30vh;overflow:auto">' + list.map(x => '<li>' + esc(x.r.datei) + ' · ' + abVer(x.r, x.a.pin.f) + '</li>').join("") + '</ul><p class="small mut">Die abgegebenen Versionen sind danach gesperrt und lassen sich nicht mehr tauschen.</p>', "Abgeben")) return;
+    '<ul class="small" style="max-height:30vh;overflow:auto">' + list.map(x => '<li>' + esc(x.r.datei) + ' · ' + abVer(x.r, x.a.pin.f) + '</li>').join("") + '</ul>' + lkWarn + '<p class="small mut">Die abgegebenen Versionen sind danach gesperrt und lassen sich nicht mehr tauschen.</p>', "Abgeben")) return;
   let ok = 0, dup = 0; const errs = [];
   /* Stand neu lesen: hat inzwischen jemand anderes abgegeben oder anders vorgemerkt, gilt das (nichts doppelt kopieren) */
   $("sub").textContent = "Prüfe den aktuellen Stand…"; try { await PROC.load(); } catch (e) { console.warn(e); }
@@ -1695,6 +1708,16 @@ function eventText(e) {
   if (e.type === "undo") return esc(stageName(e.stage) + " " + m + " zurückgesetzt");
   return "";
 }
+/* Auswertung: alle Übersteuerungen der letzten 30 Tage mit Grund und Bemerkung */
+async function fillRepOvr() {
+  const box = $("repOvr"); if (!box) return;
+  const seit = Date.now() - 30 * DAY, l = []; for (const r of S.rows) if (!r.mit) for (const e of PROC.eventsOf(r)) if (e.type === "ovr" && e.ts >= seit) l.push({ r, e });
+  l.sort((x, y) => y.e.ts - x.e.ts); await Promise.all(l.map(x => PROC.content(x.e)));
+  if ($("repOvr") !== box) return;
+  const f2 = l.filter(x => (x.e.content || {}).fall === 2).length;
+  box.innerHTML = !l.length ? '<p class="mut small">Keine Übersteuerungen in den letzten 30 Tagen.</p>' : '<p class="small" style="margin:0 0 6px"><b>' + l.length + '</b> ' + (l.length === 1 ? "Übersteuerung" : "Übersteuerungen") + (f2 ? ', davon <b>' + f2 + '</b> durch eine Person ausserhalb des Prozesses (Vertretung)' : '') + '.</p><table class="plain"><tr><th>Wann</th><th>Wer</th><th>Dokument</th><th>Was</th><th>Grund und Bemerkung</th></tr>' +
+    l.map(({ r, e }) => { const c = e.content || {}; return '<tr><td class="nw">' + fmtTime(e.ts) + '</td><td class="nw">' + esc(shortName(e.user)) + (c.vertretung ? '<div class="small mut">für ' + esc(c.vertretung) + '</div>' : '') + '</td><td>' + (r.file ? '<button class="lk det" data-n="' + r.n + '">' + esc(r.datei) + '</button>' : esc(r.datei)) + '</td><td>' + (e.value === "stufe" ? "Stufe abgeschlossen" : e.value === "weiter" ? "abgegeben, Prüfung läuft weiter" : "freigegeben") + (c.abgabe ? ' · ' + esc(c.abgabe) : '') + '</td><td><b>' + esc(c.grund || "") + '</b>' + (c.bemerkung ? ' · «' + esc(c.bemerkung) + '»' : '') + '</td></tr>'; }).join("") + '</table>';
+}
 function renderRep() {
   const R = S.rows, del = R.filter(r => r.file), c = k => R.filter(r => catOf(r)[0] === k);
   const late = lateList(), rel = c("rel").length, run = c("run").length + c("una").length;
@@ -1724,7 +1747,8 @@ function renderRep() {
   /* Zuletzt gelaufen */
   const ev = PROC.events.filter(e => e.ts > Date.now() - 7 * DAY && ["vote", "close", "copy", "undo"].includes(e.type) && rowOfEvent(e)).sort((a, b) => b.ts - a.ts).slice(0, 12);
   h += '<div class="card"><div class="ch"><h3>Zuletzt gelaufen (7 Tage)</h3></div><table class="plain"><tr><th>Wann</th><th>Wer</th><th>Was</th></tr>' + (ev.map(e => '<tr><td class="nw">' + fmtTime(e.ts) + '</td><td class="nw">' + esc(shortName(e.user)) + '</td><td style="white-space:normal">' + eventText(e) + '</td></tr>').join("") || '<tr><td colspan="3" class="mut">In den letzten 7 Tagen ist nichts gelaufen.</td></tr>') + '</table></div></div>';
-  $("mRep").innerHTML = h;
+  h += '<div class="card" style="margin-top:12px"><div class="ch"><h3>Übersteuert (letzte 30 Tage)</h3></div><div id="repOvr"><p class="mut small">Wird geladen …</p></div></div>';
+  $("mRep").innerHTML = h; fillRepOvr();
   const t = $("mRep").querySelector(".ch h3"); t.textContent = "Stand";
 }
 $("mRep").addEventListener("change", e => { if (e.target.id === "repGrp") { S.grp = e.target.value; renderRep(); } });
