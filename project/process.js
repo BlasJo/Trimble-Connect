@@ -273,7 +273,9 @@ const PROC = {
     const aforBy = new Map(); for (const e of evs) if (e.type === "afor" && list.some(a => a.key === e.stage)) aforBy.set(isCur(e.versionId) ? "cur" : e.versionId, e);
     const afors = [...aforBy.values()], forCur = aforBy.get("cur") || null;
     for (const a of list) {
-      a.cands = allRel.filter(r => ord(r.stage) >= ord(a.key));
+      /* Ausnahme: Ist die frühere Abgabe ausgelassen (aus dem Paket genommen, nicht abgegeben), zählt ihre Freigabe auch für diese Abgabe – sofern die Version alle Stufen dieser Abgabe durchlaufen hat */
+      const ausgel = r => { const x = list.find(y => y.key === r.stage); return !!x && x.skip && !x.done && this.state(cfg, row, isCur(r.versionId) ? null : r.versionId, { stufen: a.stufen }).status === "released"; };
+      a.cands = allRel.filter(r => ord(r.stage) >= ord(a.key) || (ord(r.stage) < ord(a.key) && ausgel(r)));
       const man = evs.filter(e => (e.type === "apin" || afors.includes(e)) && e.stage === a.key).pop(), mr = man && a.cands.filter(r => r.versionId === man.versionId || (isCur(r.versionId) && isCur(man.versionId))).pop();
       a.pin = mr ? { f: mr.versionId, ts: mr.ts, ev: mr, manual: man.type === "apin", gewaehlt: man.type === "afor" } : a.rels[0] ? { f: a.rels[0].versionId, ts: a.rels[0].ts, ev: a.rels[0] } : null;
       /* Die aktuelle Version wurde ausdrücklich für diese Abgabe gewählt und ist noch in Prüfung: die ältere Vormerkung ruht, damit kein veralteter Stand abgegeben wird */
