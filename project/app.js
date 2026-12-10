@@ -288,11 +288,12 @@ async function logHtml(row) {
   await Promise.all(evs.map(e => PROC.content(e)));
   const line = e => {
     const c = e.content || {}, st = "«" + stName(e.stage) + "»";
-    if (e.type === "vote") return [st + ": geprüft", PROC.VOTES[e.value] || e.value, [c.kommentar || "", c.ohne && c.ohne.length ? "Gemeldet ohne " + c.ohne.join(" und ") : ""].filter(Boolean).join(" · "), c.bcf];
+    if (e.type === "vote") return [st + ": geprüft", PROC.VOTES[e.value] || e.value, [c.kommentar || "", c.ohne && c.ohne.length ? "Gemeldet ohne " + c.ohne.join(" und ") : "", CLASHSTATE.meldeVermerk(c)].filter(Boolean).join(" · "), c.bcf];
     if (e.type === "close") return [st + ": " + (/bersprungen/.test(c.grund || "") ? "übersprungen (Super Admin)" : "vorzeitig abgeschlossen"), "", "", null];
     if (e.type === "undo") return [st + ": " + (e.value && e.value !== "x" ? "Prüfung von " + nameOf(e.value) + " rückgängig gemacht" : "Stufe zurückgesetzt"), "", "", null];
     if (e.type === "notify") return [e.stage === "rej" ? "Rückweisung gemeldet" : st + ": Prüfende benachrichtigt", "", Object.keys(c.todos || {}).map(nameOf).join(", "), null];
     if (e.type === "ids") { const m = /^p(\d+)f(\d+)n(\d+)$/.exec(e.value || ""); return ["IDS-Prüfung gespeichert", m ? m[1] + " bestanden · " + m[2] + " nicht bestanden" : "", [c.ids || "", c.ergebnisDatei ? "Alle Befunde: " + c.ergebnisDatei : "", c.bericht ? "Excel: " + c.bericht : ""].filter(Boolean).join(" · "), c.bcf]; }
+    if (e.type === CLASHSTATE.TYPE) { const l = CLASHSTATE.logLine(e, stName); return [l[0], l[1], l[2], null]; }
     if (e.type === "sv") { const m = /^o(\d+)b(\d+)n(\d+)$/.exec(e.value || ""); return ["Farbansichten geprüft", m ? m[1] + " vollständig · " + m[2] + " mit fehlenden Werten · " + m[3] + " ohne Bauteile" : "", c.dateien || "", null]; }
     if (e.type === "remind") return [st + ": Prüfende erinnert", "", ((c.an || []).map(nameOf).join(", ")) + " (Kommentar im ToDo)", null];
     if (e.type === "cmp") return ["Versionsvergleich angesehen", c.seitenMitUnterschied ? c.seitenMitUnterschied + " von " + c.seiten + " Seiten mit Unterschieden" : "keine Unterschiede", c.verglichenMit ? "verglichen mit " + c.verglichenMit : "", null];
@@ -402,7 +403,10 @@ function renderSettings() {
   $("sOvr").value = PROC.ovrGruende(S.cfg).join("\n"); $("sOvr").disabled = !S.can.einstellungen; $("sOvr").onchange = () => { S.cfg.ovrGruende = $("sOvr").value.split("\n").map(x => x.trim()).filter(Boolean); if (typeof updDirty === "function") updDirty(); };
   $("sTags").checked = !!S.cfg.tags; $("sTags").disabled = !S.can.einstellungen; $("sTags").onchange = () => { S.cfg.tags = $("sTags").checked; };
   renderProcSettings();
+  CLASHSET.render(); // Einstellungen › Kollisionsprüfung (project/clashset.js)
 }
+/* Einstellungen › Kollisionsprüfung: eigenes Modul, hier nur die Anbindung */
+CLASHSET.init({ S, toast: t => toast(t), confirmDlg: (a, b, c) => confirmDlg(a, b, c), changed: () => renderSetNav() });
 const personNames = ids => (ids || []).map(nameOf).join(", ") || "–";
 /* Bereitstellung: je Empfänger (z. B. Unternehmer, Bauleitung) ein Zielordner; in der Übersicht je eine Unterspalte */
 function renderZiele() {
@@ -715,7 +719,7 @@ async function saveCfg() { await TC.writeJson("config.json", cfgForSave()); S.cf
 function updDirty() { const d = !!(S.can.einstellungen && S.cfgSaved !== undefined && S.plan && cfgSnap() !== S.cfgSaved); S.dirty = d; $("saveBar").hidden = !d; if (!d) $("saveMsg").textContent = ""; }
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, sheets: S.cfg.sheets || [], dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", ovrGruende: S.cfg.ovrGruende || [], links: S.cfg.links || null, idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], zuwArt: S.cfg.zuwArt, test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, colTitles: S.cfg.colTitles || {}, colZ: S.cfg.colZ || "", colIng: S.cfg.colIng || "", abgaben: (S.cfg.abgaben || []).map(a => ({ key: a.key, name: String(a.name || "").trim() || "Abgabe", col: a.col || "", stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" })), objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, sheets: S.cfg.sheets || [], dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", ovrGruende: S.cfg.ovrGruende || [], links: S.cfg.links || null, idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], zuwArt: S.cfg.zuwArt, test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, colTitles: S.cfg.colTitles || {}, colZ: S.cfg.colZ || "", colIng: S.cfg.colIng || "", abgaben: (S.cfg.abgaben || []).map(a => ({ key: a.key, name: String(a.name || "").trim() || "Abgabe", col: a.col || "", stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" })), objekt: S.cfg.objekt, modell: S.cfg.modell, clash: CLASHSET.forSave(S.cfg), geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -762,6 +766,7 @@ const SETCH = [
   ["files", "Dateien", () => { const a = (S.cfg.svFileIds || []).length, b = (S.cfg.idsFileIds || []).length; return [!!(S.cfg.planFileId && S.cfg.sheet && S.cfg.dueCol), (S.plan ? S.plan.items.length + " Einträge im Modellplan" : "Modellplan wählen") + " · " + b + " IDS · " + a + " Farbansicht-Datei(en)"]; }],
   ["prozess", "Prüfstufen & Prüfende", () => { const l = PROC.zuwLists(S.cfg); return [!!(S.cfg.stufen && S.cfg.stufen.length && S.cfg.stufen.every(x => String(x.name).trim())), (S.cfg.stufen || []).length + " Stufen · Prüfende je Dokumentart" + (l.length ? " · " + l.length + " Zusatzliste(n)" : "")]; }],
   ["abgaben", "Abgaben", () => { const l = S.cfg.abgaben || []; return [!l.some(a => !a.col || !String(a.name || "").trim()), l.length ? l.map(a => a.name || "?").join(" · ") : "keine – alles läuft wie bisher"]; }],
+  ["kollision", "Kollisionsprüfung", () => CLASHSET.kapitel()],
   ["kuerzel", "Kürzel", () => { const k = allKuerzel(), n = k.filter(x => (S.cfg.kuerzel || {})[x]).length; return [!k.length || n === k.length, k.length ? (n === k.length ? "alle " + k.length + " zugeordnet" : (k.length - n) + " von " + k.length + " noch offen") : (kuerzelCols().length ? "keine Kürzel gefunden" : "nicht nötig – keine Spalte gewählt")]; }],
   ["rechte", "Berechtigungen", () => [true, "wer darf was"]],
   ["allg", "Allgemein", () => [true, (S.cfg.logo ? "eigenes Logo" : "Standard-Logo") + " · Status im Explorer " + (S.cfg.tags ? "an" : "aus")]],
@@ -1404,6 +1409,7 @@ async function renderDetail(msg) {
   if (msg) h += '<div class="hint">' + esc(msg) + '</div>';
   { const of = ovrFall(row); if (of && !p.choose && p.status !== "none" && (p.status !== "released" || false)) h += '<p class="small ovrp"><button class="sm" data-ovr="' + of + '" title="Bewusste Ausnahme: das Dokument ohne vollständige Prüfung freigeben oder abgeben. Wird mit Grund und Bemerkung im Verlauf festgehalten.">Direkt freigeben …</button> <span class="mut">' + (of === 1 ? "Ausnahme: ohne vollständige Prüfung freigeben oder abgeben." : "Als Vertretung: Du bist an diesem Dokument nicht beteiligt.") + '</span></p>'; }
   h += abDetail(row);
+  h += CLASHSTATE.hinweisHtml(S.cfg, row, fmtTime); // letzte Kollisionsprüfung dieser Version
   const checks = PROC.checksByUser(row.keys, row.fassungen);
   /* Meine Prüfung gleich unter dem Balken */
   if (iAm) {
@@ -1523,8 +1529,10 @@ $("dlg").addEventListener("click", async e => {
         let older = 0; try { older = (await PDFCMP.versions(row.file)).older.length; } catch (x) { older = 0; }
         if (older) { if (!await PROC.askNoCompare()) { msg.textContent = "Nicht gemeldet."; return; } ohne = ["Versionsvergleich"]; }
       }
+      /* Pflicht-Stufe der Kollisionsprüfung: Rückfrage, wenn sie fehlt oder Kollisionen offen sind */
+      const ck = await CLASHSTATE.vorMelden(S.cfg, row); if (!ck) { msg.textContent = "Nicht gemeldet."; return; } ohne = ohne.concat(ck.ohne);
       t.disabled = true; msg.textContent = "Speichere…";
-      const r = await PROC.vote(S.cfg, row, val, com, { extra: ohne.length ? { ohne } : null, askBcf: d => BCFUI.open(Object.assign(d, { people: PROC.people() })) });
+      const r = await PROC.vote(S.cfg, row, val, com, { extra: ohne.length || ck.extra ? Object.assign({}, ohne.length ? { ohne } : null, ck.extra) : null, askBcf: d => BCFUI.open(Object.assign(d, { people: PROC.people() })) });
       if (r.cancelled) { t.disabled = false; msg.textContent = r.message; return; }
       if (!r.saved) { await renderDetail(r.message); return; }
       return afterChange(r.message, r.notified);

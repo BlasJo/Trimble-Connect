@@ -53,6 +53,22 @@
   <div class="srow"><div class="l">IDS-Dateien<small>Regeln für die IDS-Prüfung (.ids)</small></div><div><div id="sIds" class="flist"></div><div class="line"><button class="sm" id="sIdsBtn">+ Aus Projekt wählen …</button><button class="sm" id="sIdsUp">Hochladen …</button><button class="sm" id="sIdsNew">Neu erstellen …</button><input type="file" id="sIdsFile" accept=".ids" multiple hidden></div></div></div>
   <div class="srow"><div class="l">Farbansichten<small>BIMcollab SmartView (.bcsv)</small></div><div><div id="sSv" class="flist"></div><div class="line"><button class="sm" id="sSvBtn">+ Aus Projekt wählen …</button><button class="sm" id="sSvUp">Hochladen …</button><button class="sm" id="sSvNew">Neu erstellen …</button><input type="file" id="sSvFile" accept=".bcsv" multiple hidden></div></div></div>
 </div>
+<div class="sc" data-c="kollision" id="clBody">
+<div class="scard" data-k="cl1"><header><span class="num">1</span><b>Pflicht-Stufe</b><span class="st" id="stClPflicht"></span></header>
+  <div class="srow"><div class="l">Kollisionsprüfung ist Pflicht in<small>gilt nur für Modelle (IFC)</small></div><div><select id="clPflicht" aria-label="Pflicht-Stufe der Kollisionsprüfung"></select><div class="h" id="clPflichtH"></div></div></div>
+</div>
+<div class="scard" data-k="cl2"><header><span class="num">2</span><b>Regeln</b><span class="st" id="stClRegeln"></span></header><div class="sbody">
+  <p class="small" style="margin-bottom:2px">Eine Regel prüft zwei Gruppen von Bauteilen gegeneinander. Der Aufbau ist derselbe wie im IfcEditor.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Jede Regel hat zwei Gruppen. Welche Bauteile zu einer Gruppe gehören, bestimmen die Bedingungen (IFC-Klasse, Name oder ein Merkmal in der Form «Pset.Merkmal»). Mit dem Fachmodell-Paar legst du fest, aus welchen Fachmodellen die Gruppen genommen werden. Zwei Toleranzen gelten je Regel: das Mindest-Kollisionsvolumen und die höchstens zulässige Überschneidung in mm. «Duplikate» meldet deckungsgleiche Bauteile, «Innerhalb» prüft auch Bauteile derselben Gruppe gegeneinander. Excel-Regeldateien aus dem IfcEditor lassen sich direkt einlesen; «Als Excel speichern» schreibt dieselbe Form.</p></details>
+  <div id="clRegeln"></div>
+  <div class="warn small" id="clPruef" hidden style="white-space:pre-line"></div>
+  <div class="hint small" id="clMsg" hidden></div>
+  <div class="btns"><button class="sm" id="clAdd">+ Regel hinzufügen</button><button class="sm" id="clXls">Excel-Regeln einlesen …</button><button class="sm" id="clXlsOut">Als Excel speichern</button><button class="sm" id="clVorlage" title="Leere Excel-Vorlage mit einer Beispielregel herunterladen">Vorlage herunterladen</button><input type="file" id="clXlsFile" accept=".xlsx,.xlsm" hidden></div>
+</div></div>
+<div class="scard" data-k="cl3"><header><span class="num">3</span><b>Kollisionsmatrix</b><span class="st" id="stClMatrix"></span></header><div class="sbody">
+  <p class="small" style="margin-bottom:6px">Übersicht: Welche Fachmodelle werden gegeneinander geprüft? Die Fachmodelle stammen aus dem Modellplan.</p>
+  <div id="clMatrix"></div>
+</div></div>
+</div>
 <div class="sc scard" data-c="allg" data-k="logo"><header><span class="num">1</span><b>Logo</b><span class="st" id="stLogo"></span></header><div class="sbody">
   <p class="small mut">Das Logo erscheint oben rechts in «Prüfung &amp; Freigabe» und im Panel «Prüfung», z. B. das gemeinsame Logo einer Ingenieurgemeinschaft.</p>
   <p><img id="sLogo" alt="Aktuelles Logo" style="height:40px;vertical-align:middle;border:1px solid var(--line);border-radius:4px;padding:3px;background:#fff"> <button class="sm" id="sLogoBtn">Logo ändern …</button> <button class="sm" id="sLogoStd">Standard-Logo</button><input type="file" id="sLogoFile" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden></p>
@@ -125,5 +141,5 @@
 <dialog id="pick"><form method="dialog"><h2 id="pickTitle" style="margin-top:0"></h2><div id="pickList" class="box" style="max-height:50vh"></div><div class="btns"><button value="ok" class="pri">Übernehmen</button><button value="cancel">Abbrechen</button></div></form></dialog>
 <script src="../vendor/trimbleconnect.workspace.api.js"></script>
 <script src="../vendor/xlsx.full.min.js"></script>
-<script>document.write('<script src="../shared/tc.js?v=' + V + '"><\/script><script src="../shared/bcf.js?v=' + V + '"><\/script><script src="../shared/bcfui.js?v=' + V + '"><\/script><script src="../shared/plan.js?v=' + V + '"><\/script><script src="process.js?v=' + V + '"><\/script><script src="abgabeliste.js?v=' + V + '"><\/script><script src="../shared/ifclinks.js?v=' + V + '"><\/script><script src="pdfcmp.js?v=' + V + '"><\/script><script src="editor.js?v=' + V + '"><\/script><script src="app.js?v=' + V + '"><\/script>');</script>
+<script>document.write('<script src="../shared/tc.js?v=' + V + '"><\/script><script src="../shared/bcf.js?v=' + V + '"><\/script><script src="../shared/bcfui.js?v=' + V + '"><\/script><script src="../shared/plan.js?v=' + V + '"><\/script><script src="process.js?v=' + V + '"><\/script><script src="../shared/clashrules.js?v=' + V + '"><\/script><script src="../shared/clashstate.js?v=' + V + '"><\/script><script src="clashset.js?v=' + V + '"><\/script><script src="abgabeliste.js?v=' + V + '"><\/script><script src="../shared/ifclinks.js?v=' + V + '"><\/script><script src="pdfcmp.js?v=' + V + '"><\/script><script src="editor.js?v=' + V + '"><\/script><script src="app.js?v=' + V + '"><\/script>');</script>
 </body></html>
