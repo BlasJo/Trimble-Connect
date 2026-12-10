@@ -262,10 +262,13 @@ const PROC = {
       a.done = evs.filter(e => e.type === "adone" && e.stage === a.key).pop() || null;
     }
     const allRel = list.flatMap(a => a.rels).sort((x, y) => x.ts - y.ts);
+    /* Von Hand vormerken lässt sich nur, was für diese oder eine spätere Abgabe freigegeben wurde – nie eine Version, die erst für eine frühere Abgabe (z. B. Vorabzug) geprüft ist */
+    const ord = k => list.findIndex(x => x.key === k);
     for (const a of list) {
-      const man = evs.filter(e => e.type === "apin" && e.stage === a.key).pop(), mr = man && allRel.filter(r => r.versionId === man.versionId || (isCur(r.versionId) && isCur(man.versionId))).pop();
+      a.cands = allRel.filter(r => ord(r.stage) >= ord(a.key));
+      const man = evs.filter(e => e.type === "apin" && e.stage === a.key).pop(), mr = man && a.cands.filter(r => r.versionId === man.versionId || (isCur(r.versionId) && isCur(man.versionId))).pop();
       a.pin = mr ? { f: mr.versionId, ts: mr.ts, ev: mr, manual: true } : a.rels[0] ? { f: a.rels[0].versionId, ts: a.rels[0].ts, ev: a.rels[0] } : null;
-      a.cands = allRel;
+
     }
     let c = null, next = null;
     if (row.file) {

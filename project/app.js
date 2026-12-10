@@ -958,7 +958,7 @@ const isCurF = (r, f) => (r.fassungen || []).includes(f);
 /* Datum der Freigabe einer vorgemerkten Version (aktuelle Version: echtes Freigabedatum) */
 const pinTs = (r, a) => isCurF(r, a.pin.f) && r.rel && r.rel.cur && !PROC.eventsOf(r).some(e => e.type === "asub" && isCurF(r, e.versionId)) ? r.rel.ts : a.pin.ts;
 /* Freigegebene Versionen eines Dokuments, je Version der letzte Eintrag – nur solche, die alle Stufen dieser Abgabe durchlaufen haben */
-function abCands(r, a) { const m = new Map(), okFor = e => e.stage === a.key || PROC.state(S.cfg, r, isCurF(r, e.versionId) ? null : e.versionId, { stufen: a.stufen }).status === "released"; for (const e of a.cands) if (okFor(e)) m.set(isCurF(r, e.versionId) ? "cur" : e.versionId, e); return [...m.values()].sort((x, y) => y.ts - x.ts); }
+function abCands(r, a) { const m = new Map(), okFor = e => a.cands.includes(e); for (const e of a.cands) if (okFor(e)) m.set(isCurF(r, e.versionId) ? "cur" : e.versionId, e); return [...m.values()].sort((x, y) => y.ts - x.ts); }
 const abName = key => (PROC.abgaben(S.cfg).find(a => a.key === key) || {}).name || "Abgabe";
 function abLine(r, a) {
   if (a.done) return abZiel(r, a.done) + ' · <span class="abok">abgegeben ' + fmtDate(a.done.ts) + '</span>';
