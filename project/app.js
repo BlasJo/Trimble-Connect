@@ -149,9 +149,10 @@ function verLines(r) {
   for (const e of evs) if (e.type === "arel" || e.type === "adone") add(e.versionId);
   for (const v of S.revList[r.file.id] || []) { if (v.keys.some(k => isCurF(r, k))) { if (v.n !== r.rev) same.push(v.n); continue; } add(v.keys.find(k => olds.has(k) || evs.some(e => e.versionId === k)) || v.keys[0], v.n, v.date); }
   const abOf = f => list.filter(a => { const x = a.done ? a.done.versionId : a.pin ? a.pin.f : null; return x && (f ? x === f : isCurF(r, x)); });
-  const out = [{ cur: true, whole: !ab, abs: abOf(null), same: same.sort((x, y) => x - y) }];
+  const run = list.filter(a => abRunning(r, a));
+  const out = [{ cur: true, whole: !ab, abs: abOf(null).concat(run), same: same.sort((x, y) => x - y) }];
   if (S.verF !== "cur") for (const o of [...olds.values()].sort((x, y) => (y.rev || 0) - (x.rev || 0))) { o.abs = abOf(o.f); o.known = evs.some(e => e.versionId === o.f); if (S.verF === "all" || o.abs.length) out.push(o); }
-  const open = list.filter(a => !a.done && !a.pin); if (open.length) out.push({ none: true, abs: open });
+  const open = list.filter(a => !a.done && !a.pin && !run.includes(a)); if (open.length) out.push({ none: true, abs: open });
   return out;
 }
 function verCell(c, r, l) {
@@ -991,10 +992,20 @@ const pinTs = (r, a) => isCurF(r, a.pin.f) && r.rel && r.rel.cur && !PROC.events
 /* Freigegebene Versionen eines Dokuments, je Version der letzte Eintrag – nur solche, die alle Stufen dieser Abgabe durchlaufen haben */
 function abCands(r, a) { const m = new Map(), okFor = e => a.cands.includes(e); for (const e of a.cands) if (okFor(e)) m.set(isCurF(r, e.versionId) ? "cur" : e.versionId, e); return [...m.values()].sort((x, y) => y.ts - x.ts); }
 const abName = key => (PROC.abgaben(S.cfg).find(a => a.key === key) || {}).name || "Abgabe";
+/* Eine Abgabe ist für ein Dokument erst «an der Reihe», wenn alle früheren Abgaben abgegeben (oder ausgelassen) sind – oder wenn schon eine Version für sie vorgemerkt, abgegeben oder in Prüfung ist. Vorher zählt das Dokument nicht zu ihrem Paket. */
+function abActive(r, a) {
+  if (a.done || a.pin) return true;
+  const ab = PROC.abgInfo(S.cfg, r); if (!ab) return true;
+  if (r.file && ab.cur && ab.cur.key === a.key) return true;
+  return ab.list.slice(0, ab.list.findIndex(x => x.key === a.key)).every(x => x.done || x.skip);
+}
+const abRunning = (r, a) => { const ab = PROC.abgInfo(S.cfg, r); return !!(r.file && ab && ab.cur && ab.cur.key === a.key && !a.done && !a.pin && !a.skip); };
 function abLine(r, a) {
   if (a.done) return abZiel(r, a.done) + ' · <span class="abok">abgegeben ' + fmtDate(a.done.ts) + '</span>';
   if (a.skip) return '<span class="mut">ausgelassen</span>';
   if (a.pin) return abVer(r, a.pin.f) + ' · vorgemerkt für ' + fmtDate(a.termin);
+  if (abRunning(r, a)) { const st = r.proc.status; return (st === "rejected" ? '<span class="abbad">zurückgewiesen</span>' : st === "released" ? 'freigegeben' : st === "unassigned" ? '<span class="abw">niemand zugewiesen</span>' : 'in Prüfung') + ' · Termin ' + fmtDate(a.termin); }
+  if (!abActive(r, a)) { const ab = PROC.abgInfo(S.cfg, r), prev = ab.list.slice(0, ab.list.findIndex(x => x.key === a.key)).filter(x => !x.done && !x.skip).pop(); return '<span class="mut" title="Das Dokument kommt erst in dieses Paket, wenn «' + esc(prev ? prev.name : "") + '» abgegeben ist">folgt nach «' + esc(prev ? prev.name : "") + '» · Termin ' + fmtDate(a.termin) + '</span>'; }
   return '<span class="mut">offen · Termin ' + fmtDate(a.termin) + '</span>';
 }
 function abCell(r) {
@@ -1006,7 +1017,7 @@ const abPre = r => abgOn() && r.proc && r.proc.abg && r.proc.status !== "none" ?
 function abgPacks() {
   const m = new Map();
   for (const r of S.rows) { if (r.mit) continue; const ab = PROC.abgInfo(S.cfg, r); if (!ab) continue;
-    for (const a of ab.list) { const d = abDay(a), k = a.key + "|" + d; if (!m.has(k)) m.set(k, { id: k, key: a.key, name: a.name, day: d, ts: dayDate(d), zielOrdnerId: a.zielOrdnerId, items: [] }); m.get(k).items.push({ r, a }); } }
+    for (const a of ab.list) { if (!abActive(r, a)) continue; const d = abDay(a), k = a.key + "|" + d; if (!m.has(k)) m.set(k, { id: k, key: a.key, name: a.name, day: d, ts: dayDate(d), zielOrdnerId: a.zielOrdnerId, items: [] }); m.get(k).items.push({ r, a }); } }
   const list = [...m.values()];
   for (const p of list) { const act = p.items.filter(x => !x.a.skip || x.a.done);
     p.total = act.length; p.done = act.filter(x => x.a.done); p.ready = act.filter(x => !x.a.done && x.a.pin); p.miss = act.filter(x => !x.a.done && !x.a.pin); p.closed = p.done.length > 0; }
@@ -1076,7 +1087,7 @@ function abRowCtl(r) {
   return { skip: a.skip && !a.done, cb: a.done ? '' : '<input type="checkbox" class="abcb" data-absel="' + esc(k) + '"' + (rdy ? (S.abSel.has(k) ? " checked" : "") : ' disabled title="' + (a.skip ? "aus dem Paket genommen" : "noch keine Version vorgemerkt") + '"') + ' aria-label="' + esc(r.datei) + ' auswählen"> ',
     btn: rdy ? '<button class="sm" data-abone="' + r.n + '" title="Nur dieses Dokument abgeben; der Rest des Pakets bleibt offen">Abgeben</button>' : '' };
 }
-const abgMatch = r => { if (!S.abgF || !abgOn()) return true; const ab = PROC.abgInfo(S.cfg, r.mit || r), l = (ab || {}).list || []; return S.abgF === "done" ? l.some(a => a.done) || (!ab && abFree(r.mit || r).length > 0) : S.abgF === "frei" ? !ab : l.some(a => a.key + "|" + abDay(a) === S.abgF); };
+const abgMatch = r => { if (!S.abgF || !abgOn()) return true; const ab = PROC.abgInfo(S.cfg, r.mit || r), l = (ab || {}).list || []; return S.abgF === "done" ? l.some(a => a.done) || (!ab && abFree(r.mit || r).length > 0) : S.abgF === "frei" ? !ab : l.some(a => a.key + "|" + abDay(a) === S.abgF && abActive(r.mit || r, a)); };
 function abRefresh() { for (const r of S.rows) { if (!r.mit) r.proc = PROC.state(S.cfg, r); } PLAN.linkProc(S.rows); for (const r of S.rows) revInfo(r); renderAbg(); renderPlan(); renderMine(); }
 /* Andere freigegebene Version für eine Abgabe vormerken (nichts wird automatisch ersetzt) */
 function pinDlg(r, a) {
@@ -1182,7 +1193,7 @@ $("bAddAbg").onclick = () => { (S.cfg.abgaben = S.cfg.abgaben || []).push({ key:
 function abDetail(row) {
   const ab = abgOn() && PROC.abgInfo(S.cfg, row); if (!ab) return "";
   const p = row.proc, can = S.can.kopieren || S.can.verwalten;
-  let h = '<h2>Abgaben</h2>' + ab.list.map(a => '<div class="vote"><span>' + abChip(a) + ' <span class="mut small">Termin ' + fmtDate(a.termin) + '</span></span><span>' + abLine(row, a) + '</span>' + (S.can.kopieren && !a.done && abCands(row, a).length > (a.pin ? 1 : 0) ? '<button class="sm" data-abpin="' + esc(a.key) + '">Andere Version vormerken …</button>' : '') + (S.can.kopieren && !a.done ? '<button class="sm" data-abskip="' + esc(a.key) + '" data-on="' + (a.skip ? 0 : 1) + '" title="' + (a.skip ? "Das Dokument zählt wieder zum Paket dieser Abgabe" : "Das Dokument wird für diese Abgabe ausgelassen; neue Versionen laufen direkt für die nächste Abgabe") + '">' + (a.skip ? "Wieder aufnehmen" : "Aus Paket nehmen") + '</button>' : '') + '</div>').join("");
+  let h = '<h2>Abgaben</h2>' + ab.list.map(a => '<div class="vote"><span>' + abChip(a) + ' <span class="mut small">Termin ' + fmtDate(a.termin) + '</span></span><span>' + abLine(row, a) + '</span>' + (S.can.kopieren && !a.done && abCands(row, a).length > (a.pin ? 1 : 0) ? '<span class="abdb"><button class="sm" data-abpin="' + esc(a.key) + '">Andere Version vormerken …</button></span>' : '') + (S.can.kopieren && !a.done && (a.skip || abActive(row, a)) ? '<span class="abdb"><button class="sm" data-abskip="' + esc(a.key) + '" data-on="' + (a.skip ? 0 : 1) + '" title="' + (a.skip ? "Das Dokument zählt wieder zum Paket dieser Abgabe" : "Das Dokument wird für diese Abgabe ausgelassen; neue Versionen laufen direkt für die nächste Abgabe") + '">' + (a.skip ? "Wieder aufnehmen" : "Aus Paket nehmen") + '</button></span>' : '') + '</div>').join("");
   if (PROC.eventsOf(row).some(e => e.type === "adone")) h += '<div id="abNach" data-row="' + row.n + '"><p class="small mut">Abgabe-Nachweis wird geladen …</p></div>';
   if (p.status === "released" && ab.next) h += '<p class="small" style="margin:6px 0 0">Version ' + row.rev + ' ist für «' + esc(ab.cur.name) + '» freigegeben. Soll dieselbe Version auch für «' + esc(ab.next.name) + '» gelten, muss sie dafür nochmals durch die Prüfung.' + (can ? ' <button class="sm" data-absub="' + esc(ab.next.key) + '">Version ' + row.rev + ' für «' + esc(ab.next.name) + '» einreichen …</button>' : '') + '</p>';
   return h;
