@@ -165,7 +165,7 @@ const TC = {
   },
   inData(path) { const p = String(path || ""); return p.startsWith(this.DATA_FOLDER + "/") || p.startsWith(this.OLD_FOLDER + "/"); },
   /* Einstellungsdateien liegen in «…/Einstellungen»; fehlt die Datei dort, wird die frühere Ablage gelesen */
-  async readJson(name) { const r = await this.readJson1(name); if (name === "config.json" && r) this.verBuchst = r.verStil === "buchstabe"; return r; },
+  async readJson(name) { const r = await this.readJson1(name); if (name === "config.json" && r) this.verBuchst = false; /* Buchstaben sind bei uns Indexe (Abgaben nach der Ausführung), keine Versionen */ return r; },
   async readJson1(name) {
     let hit = null; const f = await this.dataSub(["Einstellungen"], false);
     if (f) hit = (await this.items(f.id)).find(i => i.type !== "FOLDER" && i.name === name);
