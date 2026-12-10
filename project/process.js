@@ -358,7 +358,10 @@ const PROC = {
     /* Begleitdateien (gleicher Plan in anderem Format, z. B. DWG zum PDF) gehen mit, wenn die aktuelle Version abgegeben wird */
     const begleit = [];
     if (a.zielOrdnerId && cur) for (const f of row.begleit || []) { try { const z2 = { zielOrdnerId: a.zielOrdnerId, quellOrdnerId: "", zielMap: {} }, bt = this.copyTarget(z2, f.parentId, f.path); if (!bt || f.parentId === bt.id) continue;
-      await TC.rest("files", { method: "POST", body: { parentId: bt.id || await this.ensureFolder(z2, bt.path), parentType: "FOLDER", fromFileVersionId: f.versionId, mergeExisting: true } }); begleit.push(f.name); } catch (e) { console.warn("Begleitdatei nicht kopiert", f.name, e); } }
+      const bf = bt.id || await this.ensureFolder(z2, bt.path), br = await TC.rest("files", { method: "POST", body: { parentId: bf, parentType: "FOLDER", fromFileVersionId: f.versionId, mergeExisting: true } }); begleit.push(f.name);
+      /* Die Begleitdatei trägt beim Empfänger dieselbe Kennung wie das Hauptdokument */
+      if (cfg.tags) { try { const bz = await this.zielDatei(bf, f.name, br); if (bz.id) { await this.tagSet(a.name, bz.id); await this.tagUnset(this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a.name).concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), bz.id); } } catch (e) { console.warn("Kennung der Begleitdatei nicht gesetzt", e); } }
+      } catch (e) { console.warn("Begleitdatei nicht kopiert", f.name, e); } }
     /* Kennungen sofort setzen: Abgabe an der Kopie beim Empfänger, «abgegeben: …» an unserer Datei. Frühere Kennungen räumt der nächste Abgleich auf. */
     if (cfg.tags) { try { const andere = this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a.name);
       if (ziel && ziel.id) { await this.tagSet(a.name, ziel.id); await this.tagUnset(andere.concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), ziel.id); }
@@ -744,7 +747,8 @@ const PROC = {
       const add = new Map(), del = new Map(); let n = 0;
       for (const row of rows) {
         if (!row.file) continue;
-        const text = this.tagText(cfg, row), dones = this.eventsOf(row).filter(e => e.type === "adone" && abName(e.stage)), last = dones[dones.length - 1];
+        /* Begleitdateien (z. B. ABS oder DWG zum PDF) übernehmen die Abgaben ihres Hauptdokuments */
+        const text = this.tagText(cfg, row), dones = this.eventsOf(row.mit || row).filter(e => e.type === "adone" && abName(e.stage)), last = dones[dones.length - 1];
         for (const id of row.keys.slice(1)) {
           /* Gewünschte Kennungen dieser Datei */
           const want = [];

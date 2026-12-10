@@ -165,6 +165,10 @@ function verLines(r) {
   for (const f of r.oldRevs || []) add(f);
   for (const e of evs) if (e.type === "arel" || e.type === "adone") add(e.versionId);
   for (const v of S.revList[r.file.id] || []) { if (v.keys.some(k => isCurF(r, k))) { if (v.n !== r.rev) same.push(v.n); continue; } add(v.keys.find(k => olds.has(k) || evs.some(e => e.versionId === k)) || v.keys[0], v.n, v.date); }
+  /* Dieselbe frühere Version kann zweimal auftauchen: einmal mit Nummer aus der Versionsliste von Trimble Connect (ohne Ereignisse), einmal aus dem Protokoll (ohne Nummer),
+     wenn die Kennungen nicht übereinstimmen. Solche Paare werden zusammengelegt: älteste ohne Nummer zur niedrigsten Nummer ohne Ereignisse. */
+  { const hat = f => evs.some(e => e.versionId === f), first = f => Math.min(...evs.filter(e => e.versionId === f).map(e => e.ts)), un = [...olds.values()].filter(o => !o.rev && hat(o.f)).sort((x, y) => first(x.f) - first(y.f)), num = [...olds.values()].filter(o => o.rev && !hat(o.f)).sort((x, y) => x.rev - y.rev);
+    for (let i = 0; i < Math.min(un.length, num.length); i++) { olds.delete(un[i].f); olds.delete(num[i].f); olds.set(un[i].f, { f: un[i].f, rev: num[i].rev, date: num[i].date || un[i].date }); } }
   const abOf = f => list.filter(a => { const x = a.done ? a.done.versionId : a.pin ? a.pin.f : null; return x && (f ? x === f : isCurF(r, x)); });
   const run = list.filter(a => abRunning(r, a));
   const out = [{ cur: true, whole: !ab, abs: abOf(null).concat(run), same: same.sort((x, y) => x - y) }];
@@ -174,13 +178,18 @@ function verLines(r) {
   return out;
 }
 /* Zelle in der Spalte einer Abgabe: der Stand steht auf der Zeile der Version, zu der er gehört; was zu keiner gezeigten Version gehört, auf der ersten Zeile */
+/* Knopf «Abgeben» direkt in der Spalte der Abgabe: nur bei der vorgemerkten Version und nur für Berechtigte */
+function abBtn(r, a) { return S.can.kopieren && !r.mit && a.pin && !a.done && !a.skip ? ' <button class="sm abgo" data-abone="' + r.n + '" data-abp="' + esc(a.key + "|" + abDay(a)) + '" title="Diese vorgemerkte Version für «' + esc(a.name) + '» abgeben">Abgeben</button>' : ''; }
 function abgCell(c, r, l) {
   const key = c.id.slice(4), q = r.mit || r;
   if (l.whole || r.mit) { if (r.mit) return l.cur ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : ''; const w = ((PROC.abgInfo(S.cfg, r) || {}).list || []).find(x => x.key === key); return w ? abLine(r, w, true) : c.html(r) || '<span class="mut">–</span>'; }
   const a = ((PROC.abgInfo(S.cfg, q) || {}).list || []).find(x => x.key === key);
-  if (!a) return l.cur ? '<span class="mut" title="Im Modellplan steht für diese Abgabe kein Termin">–</span>' : '';
-  if (l.abs && l.abs.includes(a)) return abLine(q, a, true);
-  if (l.cur && !(l.all || []).some(x => x.abs && x.abs.includes(a))) return abLine(q, a, !(a.done || a.pin));
+  if (!a) { /* ohne Termin im Modellplan: freigegebene Dokumente lassen sich in der ersten Abgabe-Spalte einzeln abgeben */
+    const ohne = !PROC.abgInfo(S.cfg, q), erste = (PROC.abgaben(S.cfg)[0] || {}).key === key;
+    if (l.cur && ohne && erste && S.can.kopieren && q.file && q.proc.status === "released") return '<span class="mut">ohne Termin</span> <button class="sm abgo" data-abfree="' + q.n + '" title="Abgabe wählen und abgeben">Abgeben …</button>';
+    return l.cur ? '<span class="mut" title="Im Modellplan steht für diese Abgabe kein Termin">–</span>' : ''; }
+  if (l.abs && l.abs.includes(a)) return abLine(q, a, true) + abBtn(q, a);
+  if (l.cur && !(l.all || []).some(x => x.abs && x.abs.includes(a))) return abLine(q, a, !(a.done || a.pin)) + abBtn(q, a);
   if (l.f && !l.abs.length && a.rels.some(e => e.versionId === l.f) && (a.ersetzt || (a.pin && a.pin.f !== l.f) || (a.done && a.done.versionId !== l.f))) return '<span class="mut small" title="Für «' + esc(a.name) + '» gilt inzwischen eine neuere Version">ersetzt</span>';
   return '';
 }
@@ -1144,7 +1153,7 @@ function renderAbg() {
 function renderAbBar() {
   const bar = $("abBar"), p = abPack(), can = S.can.kopieren;
   if (S.abgF === "links") { bar.hidden = false; bar.innerHTML = '<b>Links unvollständig</b><span>In diesen abgegebenen Modellen fehlen noch Links auf Dokumente. Sobald die Dokumente abgegeben sind: Detailfenster öffnen und «Links nachliefern …».</span>'; return; }
-  if (S.abgF === "frei") { bar.hidden = false; bar.innerHTML = '<b>Ohne Termin</b><span>Bei diesen Dokumenten steht im Modellplan für keine Abgabe ein Termin. Sie werden einzeln abgegeben' + (can ? ': Knopf «Abgeben» in der Zeile.' : '.') + '</span>'; return; }
+  if (S.abgF === "frei") { bar.hidden = false; bar.innerHTML = '<b>Ohne Termin</b><span>Bei diesen Dokumenten steht im Modellplan für keine Abgabe ein Termin. Sie werden einzeln abgegeben' + (can ? ': Knopf «Abgeben …» in der Spalte der Abgabe.' : '.') + '</span>'; return; }
   if (!p) { bar.hidden = true; bar.innerHTML = ""; return; }
   const today = abToday(), days = Math.round((p.ts - today) / DAY), rest = p.ready.length + p.miss.length, fin = p.closed && !rest, fo = ((TC.folders || []).find(f => f.id === p.zielOrdnerId) || {}).path;
   const when = fin ? "" : days < 0 ? 'Stichtag vor ' + (-days) + (days === -1 ? " Tag" : " Tagen") : days === 0 ? 'heute' : 'in ' + days + (days === 1 ? " Tag" : " Tagen");
@@ -1160,11 +1169,11 @@ function renderAbBar() {
 /* Zeile in «Alle Dokumente», solange nach einem Paket gefiltert ist: Ankreuzfeld und Knopf «Abgeben» */
 function abRowCtl(r) {
   if (r.mit || !S.can.kopieren) return null;
-  if (S.abgF === "frei") return r.file && r.proc.status === "released" && !PROC.abgInfo(S.cfg, r) ? { btn: '<button class="sm" data-abfree="' + r.n + '" title="Abgabe wählen und abgeben">Abgeben</button>' } : null;
+  if (S.abgF === "frei") return null;
   const p = abPack(), x = p && p.items.find(y => y.r === r); if (!x) return null;
   const a = x.a, rdy = !a.done && !a.skip && a.pin, k = p.id + "#" + r.n;
   return { skip: a.skip && !a.done, cb: a.done ? '' : '<input type="checkbox" class="abcb" data-absel="' + esc(k) + '"' + (rdy ? (S.abSel.has(k) ? " checked" : "") : ' disabled title="' + (a.skip ? "aus dem Paket genommen" : "noch keine Version vorgemerkt") + '"') + ' aria-label="' + esc(r.datei) + ' auswählen"> ',
-    btn: rdy ? '<button class="sm" data-abone="' + r.n + '" title="Nur dieses Dokument abgeben; der Rest des Pakets bleibt offen">Abgeben</button>' : '' };
+    btn: '' };
 }
 const abgMatch = r => { if (!S.abgF || !abgOn()) return true; const ab = PROC.abgInfo(S.cfg, r.mit || r), l = (ab || {}).list || []; return S.abgF === "done" ? l.some(a => a.done) || (!ab && abFree(r.mit || r).length > 0) : S.abgF === "links" ? linkOpen(r.mit || r) : S.abgF === "frei" ? !ab : l.some(a => a.key + "|" + abDay(a) === S.abgF && abActive(r.mit || r, a)); };
 function abRefresh() { for (const r of S.rows) { if (!r.mit) r.proc = PROC.state(S.cfg, r); } PLAN.linkProc(S.rows); for (const r of S.rows) revInfo(r); renderAbg(); renderPlan(); renderMine(); }
@@ -1271,7 +1280,7 @@ async function abFreeFlow(r) {
 /* Abgeben aus «Alle Dokumente»: Ankreuzfelder und Knöpfe in den Zeilen, Sammelknöpfe in der Leiste */
 $("tPlan").addEventListener("change", e => { const t = e.target; if (!t.dataset.absel) return; t.checked ? S.abSel.add(t.dataset.absel) : S.abSel.delete(t.dataset.absel); renderAbBar(); });
 $("tPlan").addEventListener("click", async e => { const t = e.target.closest("button[data-abone], button[data-abfree]"); if (!t) return;
-  try { if (t.dataset.abone) await abGo(S.abgF, [+t.dataset.abone]); else await abFreeFlow(S.rows.find(x => x.n === +t.dataset.abfree)); } catch (err) { fail(err); } });
+  try { if (t.dataset.abone) await abGo(t.dataset.abp || S.abgF, [+t.dataset.abone]); else await abFreeFlow(S.rows.find(x => x.n === +t.dataset.abfree)); } catch (err) { fail(err); } });
 $("abBar").addEventListener("change", e => { if (e.target.id === "abOnly") { S.abOnly = e.target.checked; renderPlan(); return; } if (e.target.id !== "abAll") return; const p = abPack(); if (!p) return; for (const x of p.ready) e.target.checked ? S.abSel.add(p.id + "#" + x.r.n) : S.abSel.delete(p.id + "#" + x.r.n); renderAbBar(); renderBody(); });
 $("abBar").addEventListener("click", async e => { const t = e.target.closest("button"), p = abPack(); if (!t || !p) return;
   try { if (t.id === "abGoAll") await abGo(p.id); else if (t.id === "abGoSel") await abGo(p.id, [...S.abSel].filter(k => k.startsWith(p.id + "#")).map(k => +k.slice(p.id.length + 1))); } catch (err) { fail(err); } });
