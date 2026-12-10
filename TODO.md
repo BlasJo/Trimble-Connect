@@ -21,18 +21,20 @@ Seit Version 70 läuft der Vergleich in einem eigenen Fenster (project/pdf.html,
 
 - Ersatzbegriff für «SmartView»: entschieden und gebaut (Version 45), «Farbansicht».
 
-## Stand 10.12.2026 (Version 100)
+## Stand 10.12.2026 (Version 102)
 
-Alle neun Pakete der Roadmap sind gebaut (Versionen 88 bis 100): Abgabe-Nachweis, Abgeben in «Alle Dokumente»,
+Alle neun Pakete der Roadmap sind gebaut (Versionen 88 bis 102): Abgabe-Nachweis, Abgeben in «Alle Dokumente»,
 Kennungen, Abgabeliste (PDF), Übersteuern, Links im Modell, Revisionsvergleich mit Geometrie, Kollisionsprüfung.
-Dazu: eine Zeile je Version, eine Spalte je Abgabe, Rückfrage «Für welche Abgabe ist diese Version?».
+Dazu: eine Zeile je Version, eine Spalte je Abgabe, Rückfrage «Für welche Abgabe ist diese Version?»,
+Reiter «Dokumente» im 3D-Viewer, Auswertung der Übersteuerungen, Zustand «veraltet» und Spalte «Kollisionen».
 Geprüft ist alles nur gegen Test-Attrappen.
 
 Offen:
-- Test im echten Projekt nach der Testliste (83 Schritte). Unsicher: Form der Dokument-Links, Anzeige der
-  Kollisionen im Viewer (Partnermodell einblenden, Kamera, Markierung), Versionsnummer der Kopie beim Empfänger,
-  Recht am Zielordner, Rechenzeit bei echten Modellen.
-- Kontrolle der Dokumentnamen in der Prüfung (L10): Bedienung noch zu entwerfen.
-- Kollisionsprüfung: Mindestabstand, Übersicht aller Kollisionen in «Alle Dokumente», eigene Rechte für Regeln.
+- Test im echten Projekt nach der Testliste (96 Schritte). Unsicher: Form der Dokument-Links, Hochladen des
+  angepassten Modells als neue Version, Anzeige der Kollisionen im Viewer (Partnermodell einblenden, Kamera,
+  Markierung), Versionsnummer der Kopie beim Empfänger, Recht am Zielordner, Rechenzeit bei echten Modellen.
+- Kollisionsprüfung: Mindestabstand (bewusst erst nach dem Test).
+- Vorschläge bei neuer GUID nur für Kollisionen; für IDS nicht nötig, für BCF nicht sicher machbar.
 - Bedienung: nicht gelieferte Zeilen per Tastatur erreichbar machen; «ToDo» und «Aufgabe» vereinheitlichen.
-- Früher gemeldet: Beim ersten Laden erschienen einmal die Einstellungen statt «Meine Aufgaben».
+- Früher gemeldet: gleichzeitiges Abgeben derselben Abgabe durch zwei Personen kopiert doppelt;
+  beim ersten Laden erschienen einmal die Einstellungen statt «Meine Aufgaben».
