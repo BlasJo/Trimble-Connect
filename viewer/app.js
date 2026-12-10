@@ -531,7 +531,7 @@ async function revVersions() {
   /* geöffnete Version: die im Viewer geladene, sonst die neueste; zur Auswahl stehen nur ältere, die neueste davon zuerst (Standard) */
   let cur = list.findIndex(v => v.versionId === V.versionId); if (cur < 0) cur = 0;
   V.revCur = list[cur] || null; V.revList = list.slice(cur + 1);
-  const label = v => (v.revision ? "Version " + v.revision + " · " : "") + (v.modifiedOn ? fmtTime(v.modifiedOn) : "Version " + String(v.versionId).slice(0, 8)) + (v.modifiedBy ? " · " + ((v.modifiedBy.firstName || "") + " " + (v.modifiedBy.lastName || "")).trim() : "");
+  const label = v => (v.revision ? "Version " + VNR(v.revision) + " · " : "") + (v.modifiedOn ? fmtTime(v.modifiedOn) : "Version " + String(v.versionId).slice(0, 8)) + (v.modifiedBy ? " · " + ((v.modifiedBy.firstName || "") + " " + (v.modifiedBy.lastName || "")).trim() : "");
   sel0.innerHTML = V.revList.length ? V.revList.map((v, i) => '<option value="' + esc(v.versionId) + '">' + esc(label(v)) + (i === 0 ? " (vorherige Version)" : "") + '</option>').join("") : '<option value="">Keine ältere Version vorhanden</option>';
   $("revRun").disabled = !V.revList.length;
   if (!$("revMsg").textContent) $("revMsg").textContent = V.revList.length ? "Geöffnet: " + (V.revCur ? label(V.revCur) : "aktuelle Version") + ". " + V.revList.length + " ältere Version(en) zur Auswahl." : "Von dieser Datei gibt es nur eine Version – es gibt nichts zu vergleichen.";
@@ -595,7 +595,7 @@ async function revLog() {
 }
 function revRender() {
   const r = V.rev, box = $("revOut"); if (!r) { box.hidden = true; return; }
-  const revName = (v, alt) => (v && v.revision ? "Version " + v.revision : alt), ra = revName(r.old, "alt") + " (alt)", rb = revName(V.revCur, "neu") + " (neu)";
+  const revName = (v, alt) => (v && v.revision ? "Version " + VNR(v.revision) : alt), ra = revName(r.old, "alt") + " (alt)", rb = revName(V.revCur, "neu") + " (neu)";
   const cell = (v, cls, none) => '<td class="' + cls + (v === undefined ? " e" : "") + '">' + (v === undefined ? none : esc(v)) + '</td>';
   const rows = (l, o, n) => l.slice(0, 200).map(c => '<tr><td>' + esc(c.k) + '</td>' + cell(c.a, "o", o) + cell(c.b, "n", n) + '</tr>').join("");
   /* Tabelle alt/neu: zuerst die Geometrie (Lage, Ausdehnung, Volumen), dann die Attribute; bei neuer GUID zuoberst die beiden GUIDs */

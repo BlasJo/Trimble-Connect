@@ -101,7 +101,7 @@ const CLASHSTATE = {
   veraltetText(z) {
     if (!z || z.art !== "veraltet") return "";
     if (z.eigen) return "Das Modell liegt in einer neuen Version vor, geprüft wurde eine frühere Version";
-    return z.gruende.map(g => (g.fach || g.datei || "Ein Partnermodell") + " liegt in " + (g.jetzt ? "Version " + g.jetzt : "einer neuen Version") + " vor, geprüft wurde gegen " + (g.geprueft ? "Version " + g.geprueft : "eine frühere Version")).join("; ");
+    return z.gruende.map(g => (g.fach || g.datei || "Ein Partnermodell") + " liegt in " + (g.jetzt ? "Version " + VNR(g.jetzt) : "einer neuen Version") + " vor, geprüft wurde gegen " + (g.geprueft ? "Version " + VNR(g.geprueft) : "eine frühere Version")).join("; ");
   },
   /* Gelten für das Fachmodell dieser Zeile aktive Regeln? */
   hatRegeln(cfg, row) { try { return this.regelnFuer(this.cfg(cfg).regeln, this.fachOf(row)).length > 0; } catch (e) { return this.cfg(cfg).regeln.some(r => r.active !== false); } },
@@ -242,7 +242,7 @@ const CLASHSTATE = {
   /* ---- Klartext für den Verlauf (Projekt-Extension): [Was, Ergebnis, Bemerkung] ---- */
   logLine(e, stName) {
     const c = e.content || {}, z = this.parseValue(e.value), art = c.art === "entscheid" ? "Entscheid" : "Einschätzung", b = c.beurteilungen || [];
-    const vs = (c.versionen || []).filter(v => !v.eigen).map(v => (v.fach || v.datei) + (v.revision ? " V" + v.revision : "") + (v.stand === "freigegeben" ? " (freigegeben)" : ""));
+    const vs = (c.versionen || []).filter(v => !v.eigen).map(v => (v.fach || v.datei) + (v.revision ? " V" + VNR(v.revision) : "") + (v.stand === "freigegeben" ? " (freigegeben)" : ""));
     const nGes = b.filter(x => x.gesammelt).length, nUeb = b.filter(x => x.uebernommen && !x.gesammelt).length;
     const mehr = [vs.length ? "geprüft gegen " + vs.join(", ") : "nur innerhalb des Modells",
       b.length ? b.length + (b.length === 1 ? " Beurteilung" : " Beurteilungen") + " als " + art + (nGes ? " · " + nGes + " gesammelt übernommen" : "") + (nUeb ? " · " + nUeb + (nUeb === 1 ? " Vorschlag übernommen" : " Vorschläge übernommen") : "") : "",

@@ -165,7 +165,8 @@ const TC = {
   },
   inData(path) { const p = String(path || ""); return p.startsWith(this.DATA_FOLDER + "/") || p.startsWith(this.OLD_FOLDER + "/"); },
   /* Einstellungsdateien liegen in «…/Einstellungen»; fehlt die Datei dort, wird die frühere Ablage gelesen */
-  async readJson(name) {
+  async readJson(name) { const r = await this.readJson1(name); if (name === "config.json" && r) this.verBuchst = r.verStil === "buchstabe"; return r; },
+  async readJson1(name) {
     let hit = null; const f = await this.dataSub(["Einstellungen"], false);
     if (f) hit = (await this.items(f.id)).find(i => i.type !== "FOLDER" && i.name === name);
     if (!hit) { const o = await this.oldFolder(); if (o) hit = (await this.items(o.id)).find(i => i.type !== "FOLDER" && i.name === name); }
@@ -244,6 +245,8 @@ const TC = {
 };
 
 /* Mehrzahl in Meldungen: «1 Aufgabe(n)» → «1 Aufgabe», «3 Aufgabe(n)» → «3 Aufgaben»; «1 freigegebene(s) Dokument(e)» → «1 freigegebenes Dokument» */
+/* Versionen in der Anzeige: als Zahl oder – wenn in den Einstellungen gewählt – als Buchstabe (1 = A, 26 = Z, 27 = AA). Was keine ganze Zahl ist, bleibt unverändert. */
+function VNR(n) { const z = parseInt(n, 10); if (!(z > 0) || String(n).trim() !== String(z) || !TC.verBuchst) return n; let s = ""; for (let k = z; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(65 + (k - 1) % 26) + s; return s; }
 function PLUR(t) {
   return String(t).replace(/(^|[^\d.])(\d+) ((?:[A-Za-zÄÖÜäöü]+(?:\((?:s|r|m)\))? )?)([A-Za-zÄÖÜäöü-]+)\((n|e|s|en|er)\)/g, (m, vor, n, adj, w, suf) => {
     const eins = n === "1"; if (adj) { const a = /^(.*)\((s|r|m)\) $/.exec(adj); if (a) adj = a[1] + (eins ? a[2] : "") + " "; }

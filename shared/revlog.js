@@ -22,7 +22,7 @@ const REVLOG = {
     for (const e of this.eintraege(o.keys || [o.key], o.fassungen || [o.fassung]).filter(e => e.user === TC.user.id && e.value === value)) {
       const c = await PROC.content(e); if ((c.versionId || "") === (alt.versionId || "") && (c.toleranzMm ?? null) === tol) return null;
     }
-    return PROC.write({ fileId: o.key, versionId: o.fassung, stage: "rev", type: this.TYPE, value }, { datei: o.datei, verglichenMit: alt.revision ? "Version " + alt.revision : "frühere Version", versionId: alt.versionId || "",
+    return PROC.write({ fileId: o.key, versionId: o.fassung, stage: "rev", type: this.TYPE, value }, { datei: o.datei, verglichenMit: alt.revision ? "Version " + VNR(alt.revision) : "frühere Version", versionId: alt.versionId || "",
       revisionAlt: alt.revision || null, revisionNeu: o.revisionNeu || null, mitGeometrie: !!rev.withGeo, toleranzMm: tol, zahlen: z });
   },
   /* Klartext für den Verlauf (Projekt-Extension): [Was, Ergebnis, Bemerkung] */
