@@ -358,3 +358,35 @@ dialog.ovr{max-width:640px;border-top:6px solid #E6A23C}dialog.ovr.f2{border-top
 input.inv,select.inv{border-color:var(--bad)!important;box-shadow:0 0 0 2px #d5002b22}
 #tPlan td.act{position:sticky;right:0;z-index:1;box-shadow:-6px 0 6px -6px #0003}#tPlan thead tr:first-child th:last-child{position:sticky;right:0;z-index:3;box-shadow:-6px 0 6px -6px #0003}#tPlan tr.blk td{background:#1c1c1e;color:#fff;font-size:12.5px;letter-spacing:.02em}
 #tPlan .abz{white-space:normal}
+
+/* Kollisionsprüfung: Einstellungen (Regeln, Matrix, Regel-Editor) */
+table.clr{font-size:13px;border-collapse:collapse}table.clr th{text-align:left;font-size:12px;padding:5px 8px;border-bottom:1px solid var(--line);white-space:nowrap}table.clr td{padding:6px 8px;border-bottom:1px solid #ececef;vertical-align:middle}
+table.clr tr.off td{color:var(--mut)}table.clr tr.off button.lk{color:var(--mut)}table.clr td.nw{white-space:nowrap}table.clr tr:last-child td{border-bottom:0}
+.clmxw{overflow:auto;max-width:100%}table.clmx{border-collapse:collapse;font-size:13px}table.clmx th{padding:5px 9px;font-weight:600;text-align:center;white-space:nowrap;border:1px solid var(--line);background:var(--pan)}
+table.clmx tr>th:first-child{text-align:left}table.clmx th .mut{font-weight:400;font-size:12px;margin-left:4px}table.clmx td{border:1px solid var(--line);padding:0;text-align:center;min-width:76px}table.clmx td.lo{background:#F7F7FA}
+table.clmx button.mx{display:block;width:100%;border:0;border-radius:0;background:#fff;padding:7px 8px;font-size:12.5px;color:var(--mut);cursor:pointer}table.clmx button.mx.on{background:#E3F1E9;color:var(--ok);font-weight:600}table.clmx button.mx.aus{background:#FAEFD6;color:var(--wait)}
+table.clmx button.mx:hover{box-shadow:inset 0 0 0 2px var(--red)}
+dialog.cled{width:min(900px,96vw);max-height:92vh;overflow:auto}dialog.cled h3{display:flex;align-items:center;gap:8px;font-size:14px;margin:14px 0 2px;padding-top:10px;border-top:1px solid var(--line)}
+dialog.cled h3 i{width:12px;height:12px;border-radius:3px;display:inline-block}dialog.cled h3.g1 i{background:#2F6FD6}dialog.cled h3.g2 i{background:#D63C32}
+dialog.cled .line2{display:flex;gap:6px}dialog.cled .line2 select{width:auto;flex:none}.clopts{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin:2px 0 6px}.clopts label{display:inline-flex;gap:6px;align-items:center}
+.clfach{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--ink)}.clfach label{display:inline-flex;gap:5px;align-items:center}
+table.clbed td:nth-child(1){width:92px}table.clbed td:nth-child(3){width:170px}table.clbed td:nth-child(5){width:130px}table.clbed td:last-child{width:34px}
+p.clhint{margin:8px 0;font-size:13px}
+table.clr button.lk{text-align:left}
+
+/* Kollisionsprüfung: Reiter «Kollisionen» im Panel */
+#clPartner{border:1px solid var(--line);border-radius:6px;margin:4px 0 6px;font-size:12.5px}
+.clp{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;padding:6px 8px;border-bottom:1px solid var(--line)}.clp:last-child{border-bottom:0}.clp.own{background:var(--pan)}.clp.off .n{color:var(--mut)}
+.clp .n{overflow-wrap:anywhere}.clp label.n{display:flex;gap:6px;align-items:flex-start;cursor:pointer}.clp label.n input{margin-top:2px}.clp .c{color:var(--mut);padding-left:22px}.clp.own .c{padding-left:0}.clp select{margin-left:22px;font-size:12.5px;padding:3px 6px;max-width:calc(100% - 22px)}
+#clKpi button.kpi{font:inherit;font-size:12.5px;cursor:pointer;border:1px solid transparent;text-align:left}#clKpi button.kpi b{display:block}#clKpi button.kpi.on{border-color:var(--red);background:var(--sel)}
+.clsam{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between;background:#FAEFD6;border:1px solid #E0B960;border-radius:6px;padding:8px 10px;margin:8px 0;font-size:12.5px}
+.clg{display:flex;justify-content:space-between;gap:8px;font-weight:600;font-size:13px;margin:10px 0 -4px}.clg .c{color:var(--mut);font-weight:400}
+.cli{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;align-items:start;padding:7px 8px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:#fff;width:100%;text-align:left;color:var(--ink);font-size:13px;cursor:pointer}
+.cli:last-child{border-bottom:0}button.cli:hover{background:var(--pan)}.cli.on{background:var(--sel)}.cli.ro{cursor:default}.cli .n{overflow-wrap:anywhere}.cli .s{grid-column:1;color:var(--mut);font-size:12.5px}.cli .p{grid-column:2;grid-row:1/3;text-align:right;display:flex;flex-direction:column;gap:3px;align-items:flex-end}
+.cli i.a,.cld i.a,.cli i.b,.cld i.b{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;flex:none}i.a{background:#2F6FD6}i.b{background:#D63C32}
+.cld{border-bottom:1px solid var(--line);background:#fff;padding:8px 10px 10px;font-size:12.5px;display:grid;gap:6px;box-shadow:inset 3px 0 0 var(--red)}.cld .sd{display:flex;gap:2px;align-items:baseline}.cld .sd>div{min-width:0;overflow-wrap:anywhere}.cld .btns{margin:0}.cld .warn{margin:0}
+.cld button.cur{border-color:var(--red);background:var(--sel);font-weight:600}
+.clv{display:flex;gap:8px;align-items:flex-start;background:var(--pan);border-radius:6px;padding:7px 9px}.clv .av{flex:none;width:26px;height:26px;border-radius:50%;background:#1c1c1e;color:#fff;font-size:10.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}.clv>div{min-width:0;overflow-wrap:anywhere}
+.cle{color:var(--mut)}#clLast{display:block;margin:0 0 6px}#tab-clash .legend{margin-top:10px}#tab-clash details.fold>summary{font-weight:600}
+#tab-clash .filters{gap:6px}#tab-clash .filters select{flex:1 1 120px;min-width:0;width:auto}#tab-clash .filters label.chk{flex:none}.cli .p .pill{font-size:11.5px}
+.clv .pill.p-n{background:#fff}
