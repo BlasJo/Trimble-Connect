@@ -136,8 +136,12 @@ function planCols() {
     { id: "frei", title: abgOn() ? "Laufende Prüfung" : "Stand der Prüfung", nw: true, html: r => r.mit ? (r.file ? abPre(r) + procPill(r.proc, r) + ' ' : '') + '<span class="mut small" title="Gleicher Plan in anderem Format. Geprüft wird «' + esc(r.mit.datei) + '»; diese Datei übernimmt den Stand und wird mitkopiert.">Begleitdatei zu ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : abPre(r) + procPill(r.proc, r) + (r.begleit && r.begleit.length ? ' <span class="mut small" title="' + esc("Begleitdateien: " + r.begleit.map(f => f.name).join(", ")) + '">+ ' + esc([...new Set(r.begleit.map(f => PLAN.ext(f.name).toUpperCase()))].join(", ")) + '</span>' : '') },
   ], abgOn() ? PROC.abgaben(S.cfg).map(a => ({ id: "abg:" + a.key, title: a.name || "Abgabe", tip: "Abgabe «" + (a.name || "") + "»: welche Version ist vorgemerkt oder abgegeben?", html: r => { const x = ((PROC.abgInfo(S.cfg, r.mit || r) || {}).list || []).find(y => y.key === a.key), f = !x && abFree(r.mit || r).find(e => e.stage === a.key); return x ? abLine(r.mit || r, x) : f ? abZiel(r.mit || r, f) + " · abgegeben " + fmtDate(f.ts) : ""; } })) : [{ id: "rel", title: G, tip: "Welche Version ist freigegeben und seit wann?", nw: true, html: r => r.mit ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : relCell(r) }
   ], ziele.map(z => ({ id: "ziel:" + z.key, title: "Bereitgestellt: " + (z.name || "Empfänger"), tip: "Bereitstellung für «" + (z.name || "") + "»: liegt die freigegebene Version im Zielordner?", nw: true, html: r => zielCell(r, z) })));
+  /* Kollisionen: Stand der letzten abgeschlossenen Kollisionsprüfung der aktuellen Version (shared/clashstate.js) */
+  cols.push(CLASHSTATE.spalteDef(S.cfg, () => S.rows));
   return cols;
 }
+/* Spalten mit «aus» sind ausgeblendet, bis sie über «Spalten wählen …» zugeschaltet werden (Merker «+id») */
+const colHidden = c => S.hide.has(c.id) || (!!c.aus && !S.hide.has("+" + c.id));
 /* ---- Eine Zeile je Version in den Spalten Lieferung / Prüfung / Vorgemerkt ---- */
 const VCOLS = ["lief", "frei", "rel"];
 S.verF = (() => { try { return localStorage.getItem("pf.verF") || "all"; } catch (e) { return "all"; } })();
@@ -180,7 +184,7 @@ function verCell(c, r, l) {
   if (!l.abs.length) { const rp = ((PROC.abgInfo(S.cfg, r) || {}).list || []).find(a => a.rels.some(e => e.versionId === l.f) && (a.ersetzt || (a.pin && a.pin.f !== l.f) || (a.done && a.done.versionId !== l.f))); if (rp) return '<span class="mut small" title="Für «' + esc(rp.name) + '» gilt inzwischen eine neuere Version">für «' + esc(rp.name) + '» ersetzt</span>'; }
   return abs();
 }
-const visCols = () => planCols().filter(c => c.fix || !S.hide.has(c.id));
+const visCols = () => planCols().filter(c => c.fix || !colHidden(c));
 function cfMatch(col, r, f) {
   if (!f) return true; const op = f.op || "c", v = String(f.v || "").trim().toLowerCase();
   const t = (col.text ? col.text(r) : strip(col.html(r))).toLowerCase();
@@ -277,7 +281,7 @@ function renderLists() {
 function applyTabs() {
   /* «Ablage-Hinweise» fasst «Nicht im Modellplan» und «Doppelablagen» zusammen; der Reiter erscheint nur, wenn es Hinweise gibt */
   const nH = (S.can.extra ? S.extra.length : 0) + (S.can.dup ? S.dups.length + S.sameContent.length : 0);
-  const ok = { extra: (S.can.extra || S.can.dup) && nH > 0, set: S.can.einstellungen };
+  const ok = { extra: (S.can.extra || S.can.dup) && nH > 0, set: S.can.einstellungen || S.can.kollision };
   $("secExtra").hidden = !S.can.extra; $("secDup").hidden = !S.can.dup;
   for (const b of document.querySelectorAll(".tabs button")) if (b.dataset.tab in ok) { b.hidden = !ok[b.dataset.tab]; if (b.hidden && b.classList.contains("on")) showTab("plan"); }
   $("viewRow").hidden = !S.can.ansichten; if (!S.can.ansichten && S.mode !== "list") { S.mode = "list"; renderModes(); }
@@ -312,6 +316,7 @@ async function logHtml(row) {
     if (e.type === "notify" && e.stage !== "wahl") return [e.stage === "rej" ? "Rückweisung gemeldet" : st + ": Prüfende benachrichtigt", "", Object.keys(c.todos || {}).map(nameOf).join(", "), null];
     if (e.type === "ids") { const m = /^p(\d+)f(\d+)n(\d+)$/.exec(e.value || ""); return ["IDS-Prüfung gespeichert", m ? m[1] + " bestanden · " + m[2] + " nicht bestanden" : "", [c.ids || "", c.ergebnisDatei ? "Alle Befunde: " + c.ergebnisDatei : "", c.bericht ? "Excel: " + c.bericht : ""].filter(Boolean).join(" · "), c.bcf]; }
     if (e.type === CLASHSTATE.TYPE) { const l = CLASHSTATE.logLine(e, stName); return [l[0], l[1], l[2], null]; }
+    if (e.type === REVLOG.TYPE) return REVLOG.logLine(e).concat([null]);
     if (e.type === "sv") { const m = /^o(\d+)b(\d+)n(\d+)$/.exec(e.value || ""); return ["Farbansichten geprüft", m ? m[1] + " vollständig · " + m[2] + " mit fehlenden Werten · " + m[3] + " ohne Bauteile" : "", c.dateien || "", null]; }
     if (e.type === "remind") return [st + ": Prüfende erinnert", "", ((c.an || []).map(nameOf).join(", ")) + " (Kommentar im ToDo)", null];
     if (e.type === "cmp") return ["Versionsvergleich angesehen", c.seitenMitUnterschied ? c.seitenMitUnterschied + " von " + c.seiten + " Seiten mit Unterschieden" : "keine Unterschiede", c.verglichenMit ? "verglichen mit " + c.verglichenMit : "", null];
@@ -470,7 +475,7 @@ function renderRights() {
     const r = PROC.rightOf(S.cfg, key), names = r.gruppen.map(g => "Gruppe " + ((PROC.groups.find(x => x.id === g) || {}).name || "?")).concat(r.personen.map(nameOf));
     return '<tr><td>' + esc(def[0]) + '</td><td><select data-right="' + key + '"' + dis + '>' + [["alle", "Alle Projektmitglieder"], ["admin", "Nur Projekt-Administratoren"], ["auswahl", key === "superadmin" ? "Nur gewählte Gruppen / Personen" : "Administratoren + gewählte Gruppen / Personen"]].map(o => '<option value="' + o[0] + '"' + (r.modus === o[0] ? " selected" : "") + '>' + o[1] + '</option>').join("") +
       '</select></td><td>' + (r.modus === "auswahl" ? '<span class="chips">' + (names.map(n => '<span class="chip">' + esc(n) + '</span>').join("") || '<span class="miss">noch niemand gewählt</span>') + '</span> <button class="sm" data-rpick="' + key + '"' + dis + '>Gruppen und Personen wählen …</button>' : '<span class="mut">–</span>') + '</td></tr>'; };
-  const G = [["Benutzen", ["nutzen"]], ["Prüfung verwalten", ["verwalten", "kopieren", "superadmin"]], ["Ansichten und Ablage-Hinweise", ["ansichten", "extra", "dup", "loeschen"]], ["Einstellungen", ["einstellungen"]]], known = new Set(G.flatMap(g => g[1]));
+  const G = [["Benutzen", ["nutzen"]], ["Prüfung verwalten", ["verwalten", "kopieren", "superadmin"]], ["Ansichten und Ablage-Hinweise", ["ansichten", "extra", "dup", "loeschen"]], ["Einstellungen", ["einstellungen", "kollision"]]], known = new Set(G.flatMap(g => g[1]));
   const rest = Object.keys(PROC.RIGHTS).filter(k => !known.has(k)); if (rest.length) G.push(["Weitere", rest]);
   const short = { alle: "alle", admin: "nur Administratoren", auswahl: "Auswahl" };
   $("tRights").innerHTML = G.map(([t, keys], i) => { const leer = keys.filter(k => { const r = PROC.rightOf(S.cfg, k); return r.modus === "auswahl" && !r.gruppen.length && !r.personen.length && k !== "superadmin"; }), m = [...new Set(keys.map(k => short[PROC.rightOf(S.cfg, k).modus]))];
@@ -794,7 +799,7 @@ const SETCH = [
   ["test", "Testmodus", () => [true, "Testmodus " + ((S.cfg.test || {}).an ? "an" : "aus")]]
 ];
 /* Der Testmodus steht nur Super Admins zur Verfügung */
-const setChapters = () => SETCH.filter(c => c[0] !== "test" || (S.can && S.can.superadmin));
+const setChapters = () => SETCH.filter(c => (c[0] !== "test" || (S.can && S.can.superadmin)) && (!S.can || S.can.einstellungen || c[0] === "kollision")); // nur mit dem Recht «Kollisionsregeln bearbeiten»: nur dieses Kapitel
 /* ---- Karten der Einstellungen: auf- und zuklappbar; beim ersten Zeigen sind nur Karten mit offenen Punkten offen ---- */
 S.cardOpen = {};
 function setCards() { return [...document.querySelectorAll("#setBody .scard[data-k]")].filter(c => window.SET_ALL || (c.closest(".sc") || c).dataset.c === S.setCh); }
@@ -839,7 +844,7 @@ async function fillTodos(manual) {
 $("bTodos").onclick = () => fillTodos(true).catch(e => toast("Fehler: " + e.message));
 function renderSetNav() {
   try { cardStatus(); } catch (e) { console.warn(e); }
-  if (!setChapters().some(c => c[0] === S.setCh)) S.setCh = "files";
+  if (!setChapters().some(c => c[0] === S.setCh)) S.setCh = setChapters()[0][0];
   const i = setChapters().findIndex(c => c[0] === S.setCh);
   $("setNav").innerHTML = setChapters().map((c, n) => { let st = [false, ""]; try { st = c[2](); } catch (e) { /* Kapitel noch nicht bereit */ }
     return '<button class="card' + (n === i ? " on" : "") + '" data-ch="' + c[0] + '" aria-current="' + (n === i) + '"><span class="num' + (n === i ? " cur" : st[0] ? " ok" : "") + '">' + (st[0] && n !== i ? "✓" : n + 1) + '</span><span><b>' + esc(c[1]) + '</b><br><span class="mut small">' + esc(st[1]) + '</span></span><span class="mut">›</span></button>'; }).join("");
@@ -1011,9 +1016,9 @@ $("bFilt").onclick = e => { S.showCf = !S.showCf; if (!S.showCf) S.cf = {}; e.cu
   $("bFit").onclick = () => { S.colW = {}; saveW(); renderHead(); renderBody(); toast("Spalten sind wieder automatisch eingepasst."); }; }
 $("bCols").onclick = async () => {
   const cols = planCols().filter(c => !c.fix);
-  const sel = await pickItems("Spalten wählen", cols.map(c => ({ id: c.id, label: (c.grp ? c.grp + " › " : "") + c.title.replace(" ●", "") })), cols.filter(c => !S.hide.has(c.id)).map(c => c.id));
+  const sel = await pickItems("Spalten wählen", cols.map(c => ({ id: c.id, label: (c.grp ? c.grp + " › " : "") + c.title.replace(" ●", "") })), cols.filter(c => !colHidden(c)).map(c => c.id));
   if (!sel) return;
-  S.hide = new Set(cols.filter(c => !sel.includes(c.id)).map(c => c.id));
+  S.hide = new Set(cols.filter(c => !sel.includes(c.id)).map(c => c.id).concat(cols.filter(c => c.aus && sel.includes(c.id)).map(c => "+" + c.id)));
   try { localStorage.setItem(colKey(), JSON.stringify([...S.hide])); } catch (e) { /* ohne Speicher gilt die Wahl nur für diese Sitzung */ }
   renderHead(); renderBody();
 };
@@ -1372,6 +1377,7 @@ function show() {
   if (!S.plan) { $("sub").textContent = "Noch kein Modellplan gewählt"; $("tPlan").innerHTML = '<tr><td class="mut">' + (S.can.einstellungen ? "Bitte unter «Einstellungen» den Modellplan wählen und speichern." : "Es ist noch kein Modellplan eingerichtet. Bitte wende dich an die Projektadministration.") + '</td></tr>'; $("kpis").innerHTML = ""; renderLists(); if (S.can.einstellungen) showTab("set"); return; }
   match(); for (const r of S.rows) { revInfo(r); }
   renderAbg(); renderFilters(); renderPlan(); renderLists(); applyTabs(); renderTestBar(); loadRevs();
+  CLASHSTATE.laden(S.rows).then(n => { if (n) renderPlan(); }).catch(e => console.warn(e)); // geprüfte Versionen der letzten Kollisionsprüfungen (für «veraltet»)
   if (abgOn() && !TC.isPopout) PROC.syncReleases(S.cfg, S.rows).then(n => { if (n) { renderAbg(); renderPlan(); } }).catch(e => console.warn(e));
   if (!S.started) { S.started = true; if (S.mineN) showTab("mine"); }
   $("bCopy").hidden = true; // Bereitstellung abgelöst: kopiert wird nur noch beim Abgeben (Reiter «Abgaben»)
@@ -1453,7 +1459,7 @@ async function renderDetail(msg) {
   if (msg) h += '<div class="hint">' + esc(msg) + '</div>';
   { const of = ovrFall(row); if (of && !p.choose && p.status !== "none" && (p.status !== "released" || false)) h += '<p class="small ovrp"><button class="sm" data-ovr="' + of + '" title="Bewusste Ausnahme: das Dokument ohne vollständige Prüfung freigeben oder abgeben. Wird mit Grund und Bemerkung im Verlauf festgehalten.">Übersteuern …</button> <span class="mut">' + (of === 1 ? "Ausnahme: ohne vollständige Prüfung freigeben oder abgeben." : "Als Vertretung: Du bist an diesem Dokument nicht beteiligt.") + '</span></p>'; }
   h += abDetail(row);
-  h += CLASHSTATE.hinweisHtml(S.cfg, row, fmtTime); // letzte Kollisionsprüfung dieser Version
+  h += CLASHSTATE.hinweisHtml(S.cfg, row, fmtTime, S.rows); // letzte Kollisionsprüfung dieser Version
   const checks = PROC.checksByUser(row.keys, row.fassungen);
   /* Meine Prüfung gleich unter dem Balken */
   if (iAm) {
@@ -1470,7 +1476,7 @@ async function renderDetail(msg) {
     if (fut) b += '<div class="pl">' + (esc(st.persons.map(shortName).join(", ")) || "niemand zugewiesen") + '</div>';
     else b += st.persons.map(u => { const v = st.votes[u], c = v && v.content ? v.content : {}, ck = checks.find(x => x.user === u);
       return '<div class="pl"><span><b>' + esc(nameOf(u)) + '</b></span>' + votePill(v) + (v ? '<span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + (c.bcf && c.bcf.guid ? '<button class="lk" data-bcf="' + esc(c.bcf.guid) + '" title="' + esc("BCF-Thema öffnen: " + (c.bcf.titel || "")) + '">BCF-Thema öffnen</button>' : '') + (ck ? '<button class="lk" data-ids="' + ck.ts + '|' + esc(ck.user) + '" title="' + esc("IDS-Ergebnis im 3D-Viewer ansehen: " + ck.pass + " erfüllt, " + ck.fail + " nicht erfüllt") + '">IDS-Ergebnis</button>' : '') +
-        (c.kommentar ? '<span class="c">«' + esc(c.kommentar) + '»</span>' : '') + (c.ohne && c.ohne.length ? '<span class="c">Gemeldet ohne ' + esc(c.ohne.join(" und ")) + '</span>' : '') + '</div>'; }).join("") || '<div class="pl mut">Niemand zugewiesen.</div>';
+        (c.kommentar ? '<span class="c">«' + esc(c.kommentar) + '»</span>' : '') + (c.ohne && c.ohne.length ? '<span class="c">Gemeldet ohne ' + esc(c.ohne.join(" und ")) + '</span>' : '') + (CLASHSTATE.meldeVermerk(c) ? '<span class="c">' + esc(CLASHSTATE.meldeVermerk(c)) + '</span>' : '') + '</div>'; }).join("") || '<div class="pl mut">Niemand zugewiesen.</div>';
     return b + '</div></div>';
   }).join("") + '</div>';
   if (isPdf(row)) {
@@ -1575,7 +1581,7 @@ $("dlg").addEventListener("click", async e => {
         if (older) { if (!await PROC.askNoCompare()) { msg.textContent = "Nicht gemeldet."; return; } ohne = ["Versionsvergleich"]; }
       }
       /* Pflicht-Stufe der Kollisionsprüfung: Rückfrage, wenn sie fehlt oder Kollisionen offen sind */
-      const ck = await CLASHSTATE.vorMelden(S.cfg, row); if (!ck) { msg.textContent = "Nicht gemeldet."; return; } ohne = ohne.concat(ck.ohne);
+      const ck = await CLASHSTATE.vorMelden(S.cfg, row, S.rows); if (!ck) { msg.textContent = "Nicht gemeldet."; return; } ohne = ohne.concat(ck.ohne);
       t.disabled = true; msg.textContent = "Speichere…";
       const r = await PROC.vote(S.cfg, row, val, com, { extra: ohne.length || ck.extra ? Object.assign({}, ohne.length ? { ohne } : null, ck.extra) : null, askBcf: d => BCFUI.open(Object.assign(d, { people: PROC.people() })) });
       if (r.cancelled) { t.disabled = false; msg.textContent = r.message; return; }

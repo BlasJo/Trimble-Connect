@@ -23,7 +23,29 @@ const CLASHSET = {
     return CLASHRULES.normalisiere(regeln).map(r => ({ name: r.name, active: r.active, volumeRaw: r.volumeRaw, volumeUnit: r.volumeUnit, depthRaw: r.depthRaw, duplicates: r.duplicates, within: r.within,
       groups: { 1: r.groups[1], 2: r.groups[2] }, modelle: { 1: r.modelle[1], 2: r.modelle[2] } }));
   },
-  kann() { return !!this.H.S.can.einstellungen; },
+  /* Bearbeiten darf, wer das Recht «Kollisionsregeln bearbeiten» hat (Voreinstellung: Projekt-Administratoren) */
+  kann() { return !!this.H.S.can.kollision; },
+  /* Nur dieses Recht, nicht aber «Einstellungen ändern»: eigene Speicherleiste. Gespeichert wird die gemeinsame config.json –
+     frisch gelesen und nur im Teil «clash» ersetzt. Andere Einstellungen lassen sich so nicht ändern. */
+  eigen() { const c = this.H.S.can; return !!c.kollision && !c.einstellungen; },
+  stand0() { try { return JSON.stringify(JSON.parse(this.H.S.cfgSaved || "{}").clash || { pflichtStufe: "", regeln: [] }); } catch (e) { return ""; } },
+  leiste() {
+    let b = this.$("clSaveBar");
+    if (!this.eigen()) { if (b) b.remove(); return; }
+    if (!b) { this.$("clBody").insertAdjacentHTML("beforeend", '<div class="savebar" id="clSaveBar" hidden><b>● Ungespeicherte Änderungen</b><span class="small" id="clSaveMsg">Gespeichert werden nur die Einstellungen der Kollisionsprüfung.</span><span class="sp"></span><button id="clDiscard">Verwerfen</button><button id="clSave" class="pri">Speichern</button></div>'); b = this.$("clSaveBar"); }
+    b.hidden = JSON.stringify(this.forSave(this.H.S.cfg)) === this.stand0();
+  },
+  async sichern() {
+    const S = this.H.S, m = this.$("clSaveMsg"), neu = this.forSave(S.cfg);
+    if (!this.eigen()) return;
+    m.textContent = "Speichere…";
+    const alt = await TC.readJson("config.json");
+    if (!alt || typeof alt !== "object" || !alt.planFileId) { m.textContent = ""; throw new Error("Die gespeicherten Einstellungen konnten nicht gelesen werden. Es wurde nichts gespeichert."); }
+    await TC.writeJson("config.json", Object.assign(alt, { clash: neu, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() }));
+    try { const c = JSON.parse(S.cfgSaved); c.clash = neu; S.cfgSaved = JSON.stringify(c); } catch (e) { /* Vergleichsstand bleibt */ }
+    m.textContent = "Gespeichert werden nur die Einstellungen der Kollisionsprüfung."; this.render(); this.H.changed(); this.H.toast("Einstellungen der Kollisionsprüfung gespeichert.");
+  },
+  verwerfen() { try { this.H.S.cfg.clash = JSON.parse(this.stand0()); } catch (e) { /* bleibt */ } this.msg(""); this.render(); this.H.changed(); this.H.toast("Änderungen verworfen."); },
   geaendert() { this.render(); this.H.changed(); },
   msg(t, bad) { const m = this.$("clMsg"); if (!m) return; m.hidden = !t; m.className = (bad ? "warn" : "hint") + " small"; m.style.whiteSpace = "pre-line"; m.textContent = t || ""; },
   fach() { const l = CLASHSTATE.fachmodelle((this.H.S.plan && this.H.S.plan.items) || []), k = new Set(l.map(x => x.k)); for (const r of CLASHRULES.normalisiere(this.cfg.regeln)) for (const g of [1, 2]) for (const m of r.modelle[g]) if (!k.has(m)) { k.add(m); l.push({ k: m, name: "", n: 0 }); } return l; },
@@ -36,6 +58,7 @@ const CLASHSET = {
 
   render() {
     if (!this.H || !this.$("clBody")) return;
+    this.leiste();
     const esc = this.esc, c = this.cfg, dis = this.kann() ? "" : " disabled", stages = PROC.stages(this.H.S.cfg), N = CLASHRULES.normalisiere(c.regeln);
     /* Pflicht-Stufe */
     const sel = this.$("clPflicht");
@@ -85,6 +108,8 @@ const CLASHSET = {
   },
   async onClick(e) {
     const t = e.target.closest("button"); if (!t) return; const c = this.cfg;
+    if (t.id === "clSave") return this.sichern();
+    if (t.id === "clDiscard") return this.verwerfen();
     if (t.id === "clAdd") { let n = "Neue Regel", k = 1; while (c.regeln.some(r => r.name === n)) n = "Neue Regel " + (++k); return this.editor(-1, CLASHRULES.neu(n)); }
     if (t.id === "clXls") return this.$("clXlsFile").click();
     if (t.id === "clXlsOut") return this.speichern();

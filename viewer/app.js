@@ -238,6 +238,7 @@ $("job").addEventListener("click", async e => {
   /* Kollisionsprüfung: offenen Lauf abschliessen; in der Pflicht-Stufe Rückfrage, wenn sie fehlt oder Kollisionen offen sind */
   let ck = null; try { ck = await CLASHUI.vorMelden(); } catch (x) { msg.textContent = "Die Kollisionsprüfung konnte nicht gespeichert werden: " + x.message; return; }
   if (!ck) { msg.textContent = "Nicht gemeldet."; return; } ohne.push(...ck.ohne);
+  await revLog(); // ausgeführten Revisionsvergleich im Verlauf festhalten
   t.disabled = true; msg.textContent = "Speichere…";
   try {
     const s = idsSummary(), extra = Object.assign({}, s ? { ids: s } : null, ohne.length ? { ohne } : null, ck.extra);
@@ -578,6 +579,16 @@ $("revRun").onclick = async () => {
   } catch (e) { bar(null); fail(e); }
   b.disabled = !(V.revList && V.revList.length);
 };
+/* Ausgeführten Revisionsvergleich im Verlauf festhalten (shared/revlog.js): beim Melden der Prüfung und beim Abschliessen der IDS- oder Kollisionsprüfung.
+   Ein Fehler dabei hält die Meldung nicht auf. */
+async function revLog() {
+  const r = V.rev; if (!r || !V.key || !V.ctx || !V.ctx.files.length) return null;
+  try {
+    const e = await REVLOG.schreibe(r, { key: V.key, fassung: V.fassung, keys: V.row ? V.row.keys : [V.key], fassungen: V.row ? V.row.fassungen.concat(V.fassung) : [V.fassung], datei: V.model.name, revisionNeu: (V.revCur && V.revCur.revision) || null });
+    if (!r.logged) { r.logged = true; revRender(); }
+    return e;
+  } catch (x) { console.warn("Revisionsvergleich nicht festgehalten", x); return null; }
+}
 function revRender() {
   const r = V.rev, box = $("revOut"); if (!r) { box.hidden = true; return; }
   const revName = (v, alt) => (v && v.revision ? "Version " + v.revision : alt), ra = revName(r.old, "alt") + " (alt)", rb = revName(V.revCur, "neu") + " (neu)";
@@ -598,7 +609,8 @@ function revRender() {
     (nGuid ? '<div class="hint small" id="revGuidHint">' + (nGuid === 1 ? "1 Bauteil hat eine neue GUID, ist aber sonst gleich." : nGuid + " Bauteile haben eine neue GUID, sind aber sonst gleich.") + ' Vermutlich hat das CAD die GUIDs beim Export neu vergeben.' + (nGuidChg ? ' ' + (nGuidChg === 1 ? "1 weiteres Bauteil mit neuer GUID hat geänderte Attribute und steht" : nGuidChg + " weitere Bauteile mit neuer GUID haben geänderte Attribute und stehen") + ' unter «geändert (Attribute)».' : '') + '</div>'
       : nGuidChg ? '<div class="hint small" id="revGuidHint">' + (nGuidChg === 1 ? "1 Bauteil hat eine neue GUID und geänderte Attribute. Es steht" : nGuidChg + " Bauteile haben eine neue GUID und geänderte Attribute. Sie stehen") + ' unter «geändert (Attribute)».</div>' : '') +
     '<div class="lst">' + row("neu", "neu", ["#3AA35A", 1], r.neu) + row("chg", "geändert (Attribute)", ["#E6A23C", 1], r.chg) + (r.withGeo ? row("geo", "geändert (Geometrie)", ["#7B4FD6", 1], r.geo) : '') + row("kept", "bestehend (unverändert)", ["#C8C8C8", .55], r.kept) + (r.withGeo ? row("guid", "unverändert, nur GUID neu", ["#C8C8C8", .55], r.guid) : '') + row("del", "gelöscht", ["#D63C32", 1], r.del, delHint) + '</div>' +
-    '<p class="small mut">Klick auf eine Zeile wählt die Bauteile im Viewer aus; der Pfeil listet sie einzeln auf. Bei «geändert» zeigt ein Klick auf ein Bauteil die Tabelle mit den Werten der alten und der neuen Revision' + (r.withGeo ? '; bei «geändert (Geometrie)» stehen dort Lage, Ausdehnung und Volumen (Toleranz ' + r.tol + ' mm). «Unverändert, nur GUID neu» zählt nicht als Abweichung' : '') + '.</p>';
+    '<p class="small mut">Klick auf eine Zeile wählt die Bauteile im Viewer aus; der Pfeil listet sie einzeln auf. Bei «geändert» zeigt ein Klick auf ein Bauteil die Tabelle mit den Werten der alten und der neuen Revision' + (r.withGeo ? '; bei «geändert (Geometrie)» stehen dort Lage, Ausdehnung und Volumen (Toleranz ' + r.tol + ' mm). «Unverändert, nur GUID neu» zählt nicht als Abweichung' : '') + '.</p>' +
+    (V.key && V.ctx && V.ctx.files.length ? '<p class="small mut" id="revLogNote">' + (r.logged ? "Der Vergleich ist im Verlauf des Modells festgehalten." : "Der Vergleich wird im Verlauf des Modells festgehalten, sobald du deine Prüfung meldest oder eine Prüfung abschliesst.") + '</p>' : '');
 }
 async function revSelect(k, els) {
   const r = V.rev;
@@ -955,6 +967,7 @@ async function idsFinalize(ask) {
     await PROC.saveCheck(V.key, V.fassung, { pass: s.pass, fail: s.fail, na: s.na + s.acc }, { datei: V.model.name, ids: V.idsName, bauteile: R.elements, bauteileMitFehlern: s.failedElements, zugelassen: s.acc, nurSichtbare: detail.optionen.nurSichtbare, ohneStrukturelemente: detail.optionen.ohneStrukturelemente, datentypGenau: detail.optionen.datentypGenau,
       abgeschlossen: true, ergebnisId: (up && (up.fileId || (up.file && up.file.id) || up.id)) || "", ergebnisDatei: TC.DATA_PATH + "/Ergebnisse/" + dName, bericht: xName ? TC.DATA_PATH + "/Berichte/" + xName : "",
       nichtBestanden: s.valid.map(r => ({ anforderung: r.spec.name, passend: r.applicable, fehlerhaft: r.failEls.length })) });
+    await revLog(); // ausgeführten Revisionsvergleich im Verlauf festhalten
     const done = "IDS-Ergebnis gespeichert (" + n + " Einzelbefunde)";
     status(done + (xName ? " · Excel-Bericht wird noch hochgeladen – Panel bitte kurz offen lassen…" : "")); idsDraft("drop"); updateButtons(); if (ask) renderJob();
     const tail = pXls.then(xOk => status(done + (xOk ? " · Excel-Bericht in «Berichte»" : " · Excel-Bericht konnte nicht abgelegt werden") + "."));
@@ -1035,6 +1048,6 @@ async function start() {
   } catch (e) { status("Keine Verbindung."); fail(e); }
 }
 /* Reiter «Kollisionen» (viewer/clashui.js): bekommt, was er vom Panel braucht */
-CLASHUI.init({ V, status, bar, fail, clearErr, askBcf, askOk, resetColors, renderJob: () => renderJob(), toUuid, subFolder, fmtTime, fmtDate, modellierer, painted: () => { markView(null); V.isolated = null; V.painted = true; $("svLegend").innerHTML = ""; V.svRes = null; } });
+CLASHUI.init({ V, status, bar, fail, clearErr, askBcf, askOk, resetColors, revLog, renderJob: () => renderJob(), toUuid, subFolder, fmtTime, fmtDate, modellierer, painted: () => { markView(null); V.isolated = null; V.painted = true; $("svLegend").innerHTML = ""; V.svRes = null; } });
 start();
 }

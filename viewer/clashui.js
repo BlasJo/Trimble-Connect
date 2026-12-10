@@ -28,13 +28,14 @@ const CLASHUI = {
   async sync() {
     const V = this.P.V, C = this.C, sig = [V.model && V.model.id, V.key, V.fassung, !!V.ctx, TC.user && TC.user.id].join("|");
     if (sig === C.sig) return false;
-    C.sig = sig; C.res = null; C.mine = new Map(); C.bcf = new Map(); C.sel = null; C.dirty = false; C.note = ""; C.prev = undefined; C.partner = []; C.stand = new Map(); C.filter = { status: "", regel: "", neu: false };
+    C.sig = sig; C.entwurf = null; C.res = null; C.mine = new Map(); C.bcf = new Map(); C.sel = null; C.dirty = false; C.note = ""; C.prev = undefined; C.partner = []; C.stand = new Map(); C.filter = { status: "", regel: "", neu: false };
     if (V.model && V.ctx && V.key) {
       C.role = CLASHSTATE.rolle(this.cfg, V.row, TC.user.id);
       if (V.row) C.partner = CLASHSTATE.partner(V.ctx.rows, V.row).map(r => { const f = CLASHSTATE.fachOf(r), rn = CLASHSTATE.regelnPaar(this.regelnAlle, this.fach(), f); return { row: r, fach: f, regeln: rn, on: rn.length > 0, stand: "neuste", rel: undefined }; });
       this.render();
       try { C.stand = await CLASHSTATE.stand(this.keys().concat(...C.partner.map(p => p.row.keys))); } catch (e) { console.warn("Kollisionen: Stand nicht lesbar", e); }
       for (const p of C.partner) this.freigegeben(p).then(() => { if (C.sig === sig) this.renderSetup(); });
+      this.entwurfPruefen();
     }
     this.render(); return true;
   },
@@ -56,7 +57,7 @@ const CLASHUI = {
     const V = this.P.V, C = this.C, esc = this.esc, role = this.$("clRole"), box = this.$("clPartner"), run = this.$("clRun");
     if (!role) return;
     const R = V.ctx ? this.regeln() : [], aktivAlle = this.regelnAlle.filter(r => r.active !== false).length;
-    run.disabled = true; this.$("clLast").hidden = true;
+    run.disabled = true; this.$("clLast").hidden = true; this.$("clAlt").hidden = true; this.$("clDraft").hidden = true;
     if (!V.model) { role.className = "small mut"; role.textContent = "Kein IFC-Modell eingeblendet."; box.innerHTML = ""; return; }
     if (!V.ctx) { role.className = "small mut"; role.textContent = "Lade Freigabestand…"; box.innerHTML = ""; return; }
     const ro = C.role || { entscheid: true }, P = ro.pflicht;
@@ -84,6 +85,45 @@ const CLASHUI = {
     /* Gespeichertes Ergebnis derselben Versionen übernehmen (statt neu zu rechnen) */
     const last = !C.res && !C.running && CLASHSTATE.lastCheck(this.keys(), this.fassungen());
     if (last) { const b = this.$("clLast"); b.hidden = false; b.dataset.ts = last.ts; b.textContent = "Gespeichertes Ergebnis laden (" + PROC.shortName(last.user) + ", " + this.P.fmtTime(last.ts) + ")"; }
+    /* Veraltet: seit dem gespeicherten Ergebnis liegt ein Partnermodell (oder das Modell selbst) in neuer Version vor */
+    const z = this.zustand();
+    if (z && z.art === "veraltet" && !C.running && (!C.res || C.res.geladen)) { const a = this.$("clAlt"); a.hidden = false; a.textContent = "Das gespeicherte Ergebnis ist veraltet: " + CLASHSTATE.veraltetText(z) + " – bitte erneut prüfen."; }
+    /* Zwischenstand aus dem Browser (noch nicht abgeschlossen) */
+    const e = C.entwurf;
+    if (e && !C.res && !C.running) { const d = this.$("clDraft"), n = (e.mine || []).length; d.hidden = false;
+      d.innerHTML = '<b>Zwischenstand der Kollisionsprüfung vom ' + this.P.fmtTime(e.t) + '</b> (' + [e.res ? e.res.kollisionen.length + (e.res.kollisionen.length === 1 ? " Kollision" : " Kollisionen") : "ohne Lauf", n + (n === 1 ? " Beurteilung" : " Beurteilungen") + " noch nicht abgeschlossen"].join(", ") + '). <button class="lk" id="clDraftGo">Wiederherstellen</button> · <button class="lk" id="clDraftNo">Verwerfen</button>'; }
+  },
+  /* Zustand der gespeicherten Kollisionsprüfung (nur wenn die geöffnete Version die aktuelle des Modellplans ist) */
+  zustand() { const V = this.P.V; return V.row && V.ctx && V.row.fassungen.includes(V.fassung) ? CLASHSTATE.zustand(this.cfg, V.row, V.ctx.rows) : null; },
+
+  /* ---- Zwischenstand im Browser dieses Computers: je Projekt, Modell, Version und Person (wie der Entwurf unter «Meine Prüfung») ----
+     Gesichert werden die noch nicht abgeschlossenen Beurteilungen und BCF-Vermerke; der letzte Lauf nur, wenn er klein genug ist. */
+  ENTWURF_MAX: 1500000,
+  entwurfKey() { const V = this.P.V; return "bs-pf-clash-entwurf|" + TC.project.id + "|" + V.key + "|" + V.fassung + "|" + TC.user.id; },
+  entwurfLesen() { try { const d = JSON.parse(localStorage.getItem(this.entwurfKey()) || "null"); return d && d.t && (Array.isArray(d.mine) || d.res) ? d : null; } catch (e) { return null; } },
+  entwurfWeg() { this.C.entwurf = null; try { localStorage.removeItem(this.entwurfKey()); } catch (e) { /* ohne Speicher */ } },
+  entwurfSichern() {
+    const C = this.C, V = this.P.V; if (!V.key || !C.res && !C.mine.size) return false;
+    const d = { t: Date.now(), mine: [...C.mine.values()], bcf: [...C.bcf.entries()], res: null };
+    try {
+      if (C.res && !C.res.geladen) { const r = JSON.stringify(C.res); if (r.length <= this.ENTWURF_MAX) d.res = JSON.parse(r); }
+      if (!d.res && !d.mine.length && !d.bcf.length) return false;
+      localStorage.setItem(this.entwurfKey(), JSON.stringify(d)); return true;
+    } catch (e) { try { d.res = null; if (d.mine.length || d.bcf.length) { localStorage.setItem(this.entwurfKey(), JSON.stringify(d)); return true; } } catch (x) { /* Speicher voll oder gesperrt */ } return false; }
+  },
+  /* Beim Öffnen: Zwischenstand anbieten – ausser er ist älter als die letzte eigene abgeschlossene Kollisionsprüfung */
+  entwurfPruefen() {
+    const C = this.C, d = this.entwurfLesen(); C.entwurf = null; if (!d) return;
+    const mine = CLASHSTATE.checksOf(this.keys(), this.fassungen()).filter(c => c.user === TC.user.id).pop();
+    if (mine && mine.ts >= d.t) return this.entwurfWeg();
+    C.entwurf = d;
+  },
+  entwurfLaden() {
+    const C = this.C, d = C.entwurf; if (!d) return;
+    C.mine = new Map((d.mine || []).filter(b => b && b.id).map(b => [b.id, b])); C.bcf = new Map(d.bcf || []); C.entwurf = null;
+    if (d.res) { C.res = Object.assign(d.res, { entwurf: d.t }); C.dirty = true; C.sel = null; this.$("clSetup").open = false; }
+    this.render(); this.P.renderJob();
+    this.P.status("Zwischenstand vom " + this.P.fmtTime(d.t) + " wiederhergestellt" + (d.res ? "" : " (ohne Lauf: Bitte die Kollisionsprüfung erneut starten; deine " + C.mine.size + " Beurteilungen bleiben erhalten)") + ". Verbindlich wird er mit «Kollisionsprüfung abschliessen».");
   },
   /* Wirksamer Stand einer Kollision */
   info(k) {
@@ -141,7 +181,7 @@ const CLASHUI = {
     const R = C.res, z = this.zahlen(), ents = C.role && C.role.entscheid, S = CLASHSTATE.STATUS;
     let h = "";
     for (const t of R.hinweise || []) h += '<div class="warn small">' + esc(t) + '</div>';
-    h += '<div class="small mut">' + esc(R.geladen ? "Gespeichertes Ergebnis vom " + this.P.fmtTime(R.zeit) : "Lauf vom " + this.P.fmtTime(R.zeit)) + ' · ' + esc(R.versionen.map(v => (v.fach || v.datei) + (v.revision ? " V" + v.revision : "") + (v.stand === "freigegeben" ? " (freigegeben)" : "")).join(" × ")) + '</div>';
+    h += '<div class="small mut">' + esc(R.geladen ? "Gespeichertes Ergebnis vom " + this.P.fmtTime(R.zeit) : "Lauf vom " + this.P.fmtTime(R.zeit) + (R.entwurf ? " (wiederhergestellter Zwischenstand)" : "")) + ' · ' + esc(R.versionen.map(v => (v.fach || v.datei) + (v.revision ? " V" + v.revision : "") + (v.stand === "freigegeben" ? " (freigegeben)" : "")).join(" × ")) + '</div>';
     const kpi = (f, n, t) => '<button class="kpi' + (C.filter.status === f ? " on" : "") + '" data-kf="' + f + '"><b>' + n + '</b>' + t + '</button>';
     h += '<div class="kpis s" id="clKpi">' + kpi("", z.gesamt, "Kollisionen") + kpi("zu", z.unbeurteilt, "zu beurteilen") + kpi("offen", z.offen, "offen") + kpi("akzeptiert", z.akzeptiert, "akzeptiert") + kpi("fehlalarm", z.fehlalarm, "Fehlalarm") + '</div>';
     const seit = [z.neu ? z.neu + " neu" : "", z.wiederDa ? z.wiederDa + " wieder da" : "", z.behoben ? z.behoben + " behoben" : ""].filter(Boolean).join(", ");
@@ -222,6 +262,8 @@ const CLASHUI = {
     if (t.id === "clRun") return this.run();
     if (t.id === "clStop") { if (C.abort) C.abort.abort(); return; }
     if (t.id === "clLast") return this.ladeLetztes(+d.ts);
+    if (t.id === "clDraftGo") return this.entwurfLaden();
+    if (t.id === "clDraftNo") { this.entwurfWeg(); this.renderSetup(); return this.P.status("Zwischenstand verworfen."); }
     if (t.id === "clDone") return this.finalize(true);
     if (t.id === "clReset") { this.$("clMenu").open = false; return this.zurueck(); }
     if (t.id === "clXls") { this.$("clMenu").open = false; const w = this.workbook(); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([w.bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = w.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); return this.P.status("Excel-Bericht «" + w.name + "» heruntergeladen."); }
@@ -240,7 +282,7 @@ const CLASHUI = {
     const C = this.C;
     C.mine.set(k.id, Object.assign({ id: k.id, status, bemerkung: bemerkung || "", art: C.role.entscheid ? "entscheid" : "einschaetzung", zeit: new Date().toISOString(), regel: k.regel,
       a: { modell: k.a.modell, guid: k.a.guid, name: k.a.name, klasse: k.a.klasse }, b: { modell: k.b.modell, guid: k.b.guid, name: k.b.name, klasse: k.b.klasse }, tiefeMax: k.tiefeMax, volumenMax: k.volumenMax }, mehr || {}));
-    C.dirty = true; C.anders = null;
+    C.dirty = true; C.anders = null; this.entwurfSichern();
   },
   /* Bemerkung erfragen (Pflicht bei «akzeptiert» und «Fehlalarm») */
   frage(titel, text, vor, pflicht) {
@@ -336,7 +378,7 @@ const CLASHUI = {
       if (wahl.length && !erg.statistik.regeln.some(r => r.kandidaten > 0) && !koll.length) hinweise.push("Kein einziges Bauteilpaar liegt nahe beieinander. Bitte prüfen, ob die Modelle am gleichen Ort liegen.");
       for (const id of [...C.mine.keys()]) if (!koll.some(k => k.id === id)) C.mine.delete(id);
       C.res = { kollisionen: koll, statistik: erg.statistik, versionen, regeln: this.regelnAlle.filter(r => namen.has(r.name)), behoben: ab.behoben, ruhend: ab.ruhend, hinweise, zeit: new Date().toISOString(), mitVorlauf: !!prev };
-      C.dirty = true; C.sel = null; this.$("clSetup").open = false;
+      C.dirty = true; C.sel = null; C.entwurf = null; this.$("clSetup").open = false; this.entwurfSichern();
       const z = this.zahlen();
       P.status("Kollisionsprüfung: " + koll.length + (koll.length === 1 ? " Kollision" : " Kollisionen") + " in " + ((performance.now() - t0) / 1000).toFixed(1) + " s · " + erg.statistik.geprueft + " Bauteilpaare geprüft" + (z.behoben ? " · " + z.behoben + " behoben" : "") + ".");
     } catch (e) {
@@ -352,7 +394,7 @@ const CLASHUI = {
     const alt = (d.versionen || []).filter(v => !v.eigen).filter(v => { const p = C.partner.find(x => x.row.key === v.key); return p && p.row.file.versionId !== v.versionId; });
     C.prev = d;
     C.res = { kollisionen: d.kollisionen || [], statistik: d.statistik || {}, versionen: d.versionen || [], regeln: d.regeln || [], behoben: (d.behoben || []).map(k => Object.assign({}, k, { frisch: false })), ruhend: d.ruhend || [], zeit: d.zeit, geladen: true, mitVorlauf: false,
-      hinweise: alt.length ? ["Veraltet: Seit diesem Lauf gibt es eine neuere Version von " + alt.map(v => v.fach || v.datei).join(", ") + ". Bitte erneut prüfen."] : [] };
+      hinweise: alt.length ? ["Veraltet: " + alt.map(v => { const p = C.partner.find(x => x.row.key === v.key), n = CLASHSTATE.revNr(p.row); return (v.fach || v.datei) + " liegt in " + (n ? "Version " + n : "einer neuen Version") + " vor, geprüft wurde gegen " + (v.revision ? "Version " + v.revision : "eine frühere Version"); }).join("; ") + " – bitte erneut prüfen."] : [] };
     C.sel = null; C.dirty = false; this.$("clSetup").open = false; this.render(); this.P.renderJob();
     this.P.status("Gespeichertes Ergebnis geladen: " + C.res.kollisionen.length + " Kollisionen. Du kannst sie beurteilen, ohne neu zu rechnen.");
   },
@@ -458,7 +500,8 @@ const CLASHUI = {
       versionen: R.versionen, regeln: (R.regeln || []).map(r => r.name), zahlen: z, beurteilungen: b, bcfThemen: themen, lauf: R.zeit,
       ergebnisId: (up && (up.fileId || (up.file && up.file.id) || up.id)) || "", ergebnisDatei: TC.DATA_PATH + "/Ergebnisse/" + dName, bericht: xName ? TC.DATA_PATH + "/Berichte/" + xName : "" });
     C.stand = await CLASHSTATE.stand(this.keys().concat(...C.partner.map(p => p.row.keys)));
-    C.mine = new Map(); C.dirty = false; C.prev = detail;
+    C.mine = new Map(); C.dirty = false; C.prev = detail; this.entwurfWeg();
+    if (P.revLog) await P.revLog(); // ausgeführten Revisionsvergleich im Verlauf festhalten
     this.render(); P.renderJob();
     P.status("Kollisionsprüfung gespeichert: " + CLASHSTATE.zahlenText(z) + (xName ? " · Excel-Bericht in «Berichte»" : " · Excel-Bericht konnte nicht abgelegt werden") + ".");
     return true;
@@ -475,7 +518,7 @@ const CLASHUI = {
     const guids = [k.a.guid].concat(g.map(x => x.b.guid));
     const t = await P.askBcf({ title: "Kollision: " + (k.a.name || k.a.klasse) + " × " + (g.length === 1 ? (g[0].b.name || g[0].b.klasse) : g.length + " Bauteile") + " – " + this.fachVon(k.a.modell) + (k.a.modell !== g[0].b.modell ? " × " + this.fachVon(g[0].b.modell) : ""), description: text, assignedTo: P.modellierer(), intro: "Ein Thema für alle noch nicht erledigten Kollisionen von Bauteil A (" + g.length + "). Angehängt werden die aktuelle Ansicht und die beteiligten Bauteile. Vorgewählt ist, wer das geöffnete Modell bearbeitet; muss das andere Fachmodell ausweichen, unter «Zugewiesen an» die zuständige Person wählen." }, guids);
     if (!t) { if (!still) P.status("Abgebrochen – kein Thema erstellt."); return null; }
-    for (const x of g) C.bcf.set(x.id, { guid: t.guid, titel: t.title }); C.dirty = true;
+    for (const x of g) C.bcf.set(x.id, { guid: t.guid, titel: t.title }); C.dirty = true; this.entwurfSichern();
     this.render(); P.status("BCF-Thema erstellt" + (t.hinweis ? " (" + t.hinweis + ")" : "") + ". Es wird mit «Kollisionsprüfung abschliessen» bei den Kollisionen vermerkt.");
     return t;
   },
@@ -495,13 +538,13 @@ const CLASHUI = {
     const C = this.C, mine = CLASHSTATE.checksOf(this.keys(), this.fassungen()).filter(c => c.user === TC.user.id).pop(), P = CLASHSTATE.pflicht(this.cfg, V.row);
     if (!mine && !C.res && !this.regelnAlle.some(r => r.active !== false)) return "";
     const offen = z => z.offen + z.unbeurteilt, txt = z => (offen(z) ? '<b style="color:var(--bad)">' + this.esc(CLASHSTATE.zahlenText(z)) + '</b>' : this.esc(CLASHSTATE.zahlenText(z)));
-    const live = C.res && C.dirty ? this.zahlen() : null;
-    return '<li class="' + (mine || live ? "y" : "n") + '">Kollisionen: ' + (live ? txt(live) + ' <span class="mut">(noch nicht abgeschlossen)</span>' : mine ? txt(mine) + ' <span class="mut">(gespeichert ' + this.P.fmtTime(mine.ts) + ')</span>' : 'noch nicht geprüft' + (P ? ' <span class="mut">(Pflicht in «' + this.esc(P.name) + '»)</span>' : '')) + ' <button class="lk" data-go="clash">ansehen</button></li>';
+    const live = C.res && C.dirty ? this.zahlen() : null, zu = this.zustand(), alt = zu && zu.art === "veraltet" && zu.last ? zu : null;
+    return '<li class="' + (mine || live ? "y" : "n") + '">Kollisionen: ' + (live ? txt(live) + ' <span class="mut">(noch nicht abgeschlossen)</span>' : mine ? txt(mine) + ' <span class="mut">(gespeichert ' + this.P.fmtTime(mine.ts) + ')</span>' + (alt ? ' <span class="pill p-wait" title="' + this.esc(CLASHSTATE.veraltetText(alt)) + '">veraltet</span>' : '') : 'noch nicht geprüft' + (P ? ' <span class="mut">(Pflicht in «' + this.esc(P.name) + '»)</span>' : '')) + ' <button class="lk" data-go="clash">ansehen</button></li>';
   },
   /* Vor «Prüfung melden»: offenen Lauf abschliessen, dann die Rückfrage der Pflicht-Stufe. null = nicht melden */
   async vorMelden() {
     const V = this.P.V;
     if (this.C.res && this.C.dirty) await this.finalize(false);
-    return CLASHSTATE.vorMelden(this.cfg, V.row);
+    return CLASHSTATE.vorMelden(this.cfg, V.row, V.ctx && V.ctx.rows);
   }
 };
