@@ -20,7 +20,8 @@ const rtOf = els => els.map(e => V.runtime[typeof e === "number" ? e : e.i]).fil
 document.querySelector(".tabs").addEventListener("click", e => {
   const b = e.target.closest("button[data-tab]"); if (!b) return;
   for (const x of document.querySelectorAll(".tabs button")) x.classList.toggle("on", x === b);
-  for (const t of ["job", "sv", "ids", "rev", "clash"]) $("tab-" + t).hidden = t !== b.dataset.tab;
+  for (const t of ["job", "sv", "ids", "rev", "docs", "clash"]) $("tab-" + t).hidden = t !== b.dataset.tab;
+  if (b.dataset.tab === "docs") DOCSUI.show().catch(fail); // Dokumente: viewer/docsui.js
   if (b.dataset.tab === "rev") revVersions().catch(fail);
   if (b.dataset.tab === "clash") CLASHUI.show(); // Kollisionen: viewer/clashui.js
   layoutSv();
@@ -238,6 +239,8 @@ $("job").addEventListener("click", async e => {
   /* Kollisionsprüfung: offenen Lauf abschliessen; in der Pflicht-Stufe Rückfrage, wenn sie fehlt oder Kollisionen offen sind */
   let ck = null; try { ck = await CLASHUI.vorMelden(); } catch (x) { msg.textContent = "Die Kollisionsprüfung konnte nicht gespeichert werden: " + x.message; return; }
   if (!ck) { msg.textContent = "Nicht gemeldet."; return; } ohne.push(...ck.ohne);
+  /* Dokumentnamen im Modell: Rückfrage, wenn welche nicht im Modellplan stehen */
+  const dk = await DOCSUI.vorMelden(); if (!dk) { msg.textContent = "Nicht gemeldet."; return; } ohne.push(...dk.ohne);
   await revLog(); // ausgeführten Revisionsvergleich im Verlauf festhalten
   t.disabled = true; msg.textContent = "Speichere…";
   try {
@@ -1048,6 +1051,7 @@ async function start() {
   } catch (e) { status("Keine Verbindung."); fail(e); }
 }
 /* Reiter «Kollisionen» (viewer/clashui.js): bekommt, was er vom Panel braucht */
+DOCSUI.init({ V, status, fail, askBcf, askOk, select, modellierer, ensureModel });
 CLASHUI.init({ V, status, bar, fail, clearErr, askBcf, askOk, resetColors, revLog, renderJob: () => renderJob(), toUuid, subFolder, fmtTime, fmtDate, modellierer, painted: () => { markView(null); V.isolated = null; V.painted = true; $("svLegend").innerHTML = ""; V.svRes = null; } });
 start();
 }

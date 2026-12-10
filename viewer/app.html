@@ -13,6 +13,7 @@
   <button role="tab" data-tab="sv" title="Farbansichten: Merkmale farbig im Modell zeigen">Farben</button>
   <button role="tab" data-tab="ids" title="IDS-Prüfung: Regeln automatisch prüfen">IDS</button>
   <button role="tab" data-tab="rev" title="Mit einer älteren Version vergleichen">Vergleich</button>
+  <button role="tab" data-tab="docs" title="Dokumente: Welche Pläne und Listen nennt das Modell, und stehen sie im Modellplan?">Dokumente</button>
   <button role="tab" data-tab="clash" title="Kollisionsprüfung: Modell gegen die anderen Fachmodelle prüfen">Kollisionen</button>
 </div>
 
@@ -73,6 +74,10 @@
   </div>
   <div id="revOut" hidden></div>
 </section>
+<section id="tab-docs" hidden>
+  <p class="small mut" style="margin:0 0 8px">Das Modell nennt bei den Bauteilen die zugehörigen Dokumente. Hier siehst du, ob jeder Name im Modellplan steht.</p>
+  <div id="dcOut"></div>
+</section>
 <section id="tab-clash" hidden>
   <div id="clRole" class="small mut">Lade Freigabestand…</div>
   <details class="fold" id="clSetup" open><summary>Geprüft wird gegen <span class="mut small" id="clSetupSum"></span></summary>
@@ -88,11 +93,11 @@
   <div id="clOut" hidden></div>
   <div class="legend small"><span><i style="background:#2F6FD6"></i>Bauteil A (Gruppe 1)</span><span><i style="background:#D63C32"></i>Bauteil B (Gruppe 2)</span><span><i style="background:#C8C8C8;opacity:.55"></i>übrige Bauteile</span></div>
 </section>
-<p class="small mut" style="margin-top:18px">Die Merkmale eines Bauteils zeigt Trimble Connect selbst an (Bauteil anklicken → Eigenschaften). <a href="test.html" id="lnkTest">Verbindungstest</a> · <span id="ver">Version 101 · 10.12.2026 13:39</span></p>
+<p class="small mut" style="margin-top:18px">Die Merkmale eines Bauteils zeigt Trimble Connect selbst an (Bauteil anklicken → Eigenschaften). <a href="test.html" id="lnkTest">Verbindungstest</a> · <span id="ver">Version 102 · 10.12.2026 14:30</span></p>
 </main>
 <div class="ctx" id="ctx" hidden><button data-c="iso">Isolieren</button><button data-c="undo">Isolierung aufheben</button><button data-c="sel">Auswählen</button></div>
 <script src="../vendor/trimbleconnect.workspace.api.js"></script>
 <script src="../vendor/web-ifc-api-iife.js"></script>
 <script src="../vendor/xlsx.full.min.js"></script>
-<script>document.write(["shared/tc.js", "shared/bcf.js", "shared/bcfui.js", "shared/model.js", "shared/geocmp.js", "shared/smartviews.js", "shared/ids.js", "project/process.js", "shared/plan.js", "shared/clash.worker.js", "shared/clashrules.js", "shared/clash.js", "shared/clashstate.js", "shared/revlog.js", "viewer/clashui.js", "viewer/app.js"].map(function (f) { return '<script src="../' + f + '?v=' + V + '"><\/script>'; }).join(""));</script>
+<script>document.write(["shared/tc.js", "shared/bcf.js", "shared/bcfui.js", "shared/model.js", "shared/geocmp.js", "shared/smartviews.js", "shared/ids.js", "project/process.js", "shared/plan.js", "shared/clash.worker.js", "shared/clashrules.js", "shared/clash.js", "shared/clashstate.js", "shared/revlog.js", "viewer/clashui.js", "viewer/docsui.js", "viewer/app.js"].map(function (f) { return '<script src="../' + f + '?v=' + V + '"><\/script>'; }).join(""));</script>
 </body></html>
