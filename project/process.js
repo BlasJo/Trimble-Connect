@@ -459,7 +459,7 @@ const PROC = {
     /* Stand des fehlenden Dokuments in Worten, damit klar ist, was noch zu tun ist */
     const by = new Map(); for (const r of this.planRows || []) for (const n of [r.datei].concat(r.namen || [])) if (n && !by.has(n.toLowerCase())) by.set(n.toLowerCase(), r.mit || r);
     const stand = n => { const r = by.get(n.toLowerCase()); if (!r) return "nicht im Modellplan"; if (!r.file) return "noch nicht geliefert"; const st = (r.proc || this.state(cfg, r)).status; return st === "released" ? "freigegeben, aber noch nicht abgegeben" : st === "rejected" ? "zurückgewiesen" : st === "running" || st === "unassigned" ? "noch in Prüfung" : "noch nicht geprüft"; };
-    return { gesamt: sc.namen.length, fehlend: sc.namen.filter(n => !lk.get(n).link && !mit.has(n.toLowerCase())).map(n => ({ name: n, grund: lk.get(n).fehlt, stand: stand(n) })) };
+    return { gesamt: sc.namen.length, fehlend: sc.namen.filter(n => !lk.get(n).link && !mit.has(n.toLowerCase())).map(n => ({ name: n, grund: lk.get(n).fehlt, stand: stand(n), row: by.get(n.toLowerCase()) || null })) };
   },
   async linkCopy(cfg, row, zielOrdnerId, folderId, versionId) {
     const L = this.linkCfg(cfg), t = await this.ifcOf(row, versionId), sc = IFCLINKS.scan(t.text, L);

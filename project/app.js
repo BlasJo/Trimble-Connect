@@ -1206,12 +1206,21 @@ async function abPinFlow(r, key) {
 }
 /* Vor dem Abgeben eines Modells: Welche Dokumente, die das Modell nennt, liegen noch nicht beim Empfänger? Gibt den Warnblock zurück (leer, wenn alles da ist). */
 async function abDocWarn(items, mit) {
-  if (typeof IFCLINKS === "undefined") return ""; const w = []; let i = 0; const l = items.slice(0, 15);
+  const out = { html: "", add: [] }; if (typeof IFCLINKS === "undefined") return out; const w = []; let i = 0; const l = items.slice(0, 15), seen = new Set();
   for (const x of l) { $("sub").textContent = "Prüfe die Dokumente der Modelle… " + (++i) + " von " + l.length;
-    try { const v = await PROC.linkVorschau(S.cfg, x.r, x.a, mit); if (v && v.fehlend.length) w.push('<li><b>' + esc(x.r.datei) + '</b>: ' + v.fehlend.length + ' von ' + v.gesamt + (v.fehlend.length === 1 ? ' Dokument fehlt' : ' Dokumenten fehlen') + ' beim Empfänger<ul>' + v.fehlend.slice(0, 8).map(f => '<li>' + esc(f.name) + ' – ' + esc(f.stand) + '</li>').join("") + (v.fehlend.length > 8 ? '<li>…</li>' : '') + '</ul></li>'); } catch (e) { console.warn("Vorschau der Dokumente", e); } }
+    try { const v = await PROC.linkVorschau(S.cfg, x.r, x.a, mit); if (!v || !v.fehlend.length) continue;
+      /* Fehlende Dokumente, die schon freigegeben und für denselben Empfänger vorgemerkt sind, werden gleich mit abgegeben */
+      const zeile = f => { const ab = f.row && PROC.abgInfo(S.cfg, f.row), ok = y => y.pin && !y.done && !y.skip && y.zielOrdnerId === x.a.zielOrdnerId, b = ab && (ab.list.find(y => y.key === x.a.key && ok(y)) || ab.list.find(ok));
+        if (b) { if (!seen.has(f.row.n)) { seen.add(f.row.n); out.add.push({ r: f.row, a: b, zumModell: x.r.datei }); } return '<li>' + esc(f.name) + ' – <b class="abok">wird mit abgegeben</b> (' + esc(b.name) + ')</li>'; }
+        return '<li>' + esc(f.name) + ' – ' + esc(f.stand) + '</li>'; };
+      const li = v.fehlend.slice(0, 12).map(zeile); v.fehlend.slice(12).forEach(zeile);
+      w.push('<li><b>' + esc(x.r.datei) + '</b>: ' + v.fehlend.length + ' von ' + v.gesamt + (v.fehlend.length === 1 ? ' Dokument liegt' : ' Dokumenten liegen') + ' noch nicht beim Empfänger<ul>' + li.join("") + (v.fehlend.length > 12 ? '<li>…</li>' : '') + '</ul></li>'); } catch (e) { console.warn("Vorschau der Dokumente", e); } }
   $("sub").textContent = "";
-  return w.length ? '<div class="hint abwarn"><b>Dokumente zum Modell noch nicht abgegeben</b><ul class="small" style="margin:4px 0">' + w.join("") + '</ul><span class="small">Das Modell nennt diese Dokumente, sie liegen aber noch nicht beim Empfänger' + (PROC.linkOn(S.cfg) ? '; die Links dazu fehlen dann im Modell und lassen sich später nachliefern' : '') + '. Du kannst trotzdem abgeben. Besser: zuerst die Dokumente prüfen und abgeben.</span></div>' : "";
+  if (w.length) out.html = '<div class="hint abwarn"><b>Dokumente zum Modell</b><ul class="small" style="margin:4px 0">' + w.join("") + '</ul><span class="small">' + (out.add.length ? '<b>' + out.add.length + (out.add.length === 1 ? ' Dokument wird' : ' Dokumente werden') + ' zuerst mit abgegeben</b>, damit die Links im Modell stimmen. ' : '') + 'Was noch nicht freigegeben ist, kann nicht mit abgegeben werden; der Link dazu fehlt dann im Modell und lässt sich später nachliefern.</span></div>';
+  return out;
 }
+/* Dokumente, die zu einem Modell gehören, vor dem Modell abgeben (für «Übersteuern» und «ohne Termin») */
+async function abMit(add) { let n = 0; for (const x of add) { try { const a = ((PROC.abgInfo(S.cfg, x.r) || {}).list || []).find(y => y.key === x.a.key); if (a && a.pin && !a.done && !a.skip) { await PROC.abgeben(S.cfg, x.r, a); n++; } } catch (e) { console.warn("Dokument zum Modell nicht abgegeben", x.r.datei, e); } } return n; }
 /* ns: nur diese Zeilen (einzeln oder Auswahl); ohne ns das ganze Paket bzw. der Rest */
 async function abGo(id, ns) {
   const p = (S.packs || []).find(x => x.id === id); if (!p) return;
@@ -1219,14 +1228,15 @@ async function abGo(id, ns) {
   const isIfc = x => /\.ifc$/i.test(x.r.file ? x.r.file.name : x.r.datei);
   const list = p.ready.filter(x => !ns || ns.includes(x.r.n)).sort((x, y) => isIfc(x) - isIfc(y)); if (!list.length) return;
   let lkWarn = "";
-  if (p.zielOrdnerId && list.some(isIfc)) lkWarn = await abDocWarn(list.filter(isIfc), list.flatMap(x => [x.r.datei].concat(x.r.namen || [])));
+  if (p.zielOrdnerId && list.some(isIfc)) { const dw = await abDocWarn(list.filter(isIfc), list.flatMap(x => [x.r.datei].concat(x.r.namen || []))); lkWarn = dw.html;
+    for (const x of dw.add) if (!list.some(y => y.r === x.r)) list.unshift(x); list.sort((x, y) => isIfc(x) - isIfc(y)); }
   /* Kollisionsprüfung der Modelle: offen, veraltet oder fehlend wird vor dem Abgeben gezeigt (blockiert nicht) */
   if (typeof CLASHSTATE !== "undefined" && CLASHSTATE.abgabeHinweis) { const w = []; for (const x of list.filter(isIfc)) { try { const t = CLASHSTATE.abgabeHinweis(S.cfg, x.r, { rows: S.rows, fassung: x.a.pin.f }); if (t) w.push('<li><b>' + esc(x.r.datei) + '</b>: ' + esc(t) + '</li>'); } catch (e) { console.warn("Hinweis Kollisionsprüfung", e); } }
     if (w.length) lkWarn += '<div class="hint abwarn"><b>Kollisionsprüfung</b><ul class="small" style="margin:4px 0">' + w.join("") + '</ul><span class="small">Du kannst trotzdem abgeben.</span></div>'; }
   const fo = ((TC.folders || []).find(f => f.id === p.zielOrdnerId) || {}).path, part = !!ns && list.length < p.ready.length + p.miss.length, restN = p.ready.length + p.miss.length - list.length;
   if (!await confirmDlg((ns ? (list.length === 1 ? "Dokument abgeben: " : "Auswahl abgeben: ") : p.closed ? "Rest abgeben: " : "Paket abgeben: ") + p.name + " · " + fmtDate(p.ts), '<p><b>' + list.length + (list.length === 1 ? " Dokument wird" : " Dokumente werden") + ' abgegeben</b>' + (fo ? ' und in den Ordner «' + esc(fo) + '» kopiert' : ' (festgehalten, ohne Kopie in einen Ordner)') + '.</p>' +
     (ns ? (restN ? '<p class="small">Die übrigen ' + restN + ' Dokument(e) des Pakets bleiben offen.</p>' : '') : p.miss.length ? '<p class="abw">' + p.miss.length + ' Dokument(e) haben keine vorgemerkte Version. Sie bleiben offen und können später abgegeben werden.</p>' : '') +
-    '<ul class="small" style="max-height:30vh;overflow:auto">' + list.map(x => '<li>' + esc(x.r.datei) + ' · ' + abVer(x.r, x.a.pin.f) + '</li>').join("") + '</ul>' + lkWarn + '<p class="small mut">Die abgegebenen Versionen sind danach gesperrt und lassen sich nicht mehr tauschen.</p>', "Abgeben")) return;
+    '<ul class="small" style="max-height:30vh;overflow:auto">' + list.map(x => '<li>' + esc(x.r.datei) + ' · ' + abVer(x.r, x.a.pin.f) + (x.zumModell ? ' <span class="mut">(Dokument zum Modell, ' + esc(x.a.name) + ')</span>' : '') + '</li>').join("") + '</ul>' + lkWarn + '<p class="small mut">Die abgegebenen Versionen sind danach gesperrt und lassen sich nicht mehr tauschen.</p>', "Abgeben")) return;
   let ok = 0, dup = 0; const errs = [];
   /* Stand neu lesen: hat inzwischen jemand anderes abgegeben oder anders vorgemerkt, gilt das (nichts doppelt kopieren) */
   $("sub").textContent = "Prüfe den aktuellen Stand…"; let gesperrt = [];
@@ -1278,7 +1288,7 @@ async function abFreeFlow(r) {
   try { await PROC.load(); } catch (e) { console.warn(e); }
   if (abFree(r).some(e => e.stage === key && isCurF(r, e.versionId))) { abRefresh(); return toast("Diese Version wurde inzwischen schon abgegeben."); }
   const fa = { key: a.key, name: a.name || "Abgabe", termin: Date.now(), zielOrdnerId: a.zielOrdnerId || "", frei: true, pin: { f: r.fassung, ev: null } };
-  if (fa.zielOrdnerId && /\.ifc$/i.test(r.file.name)) { const wn = await abDocWarn([{ r, a: fa }], []); if (wn && !await confirmDlg("Trotzdem abgeben?", wn, "Abgeben")) return; }
+  if (fa.zielOrdnerId && /\.ifc$/i.test(r.file.name)) { const dw = await abDocWarn([{ r, a: fa }], []); if (dw.html && !await confirmDlg(dw.add.length ? "Mit den Dokumenten abgeben?" : "Trotzdem abgeben?", dw.html, "Abgeben")) return; await abMit(dw.add); }
   await PROC.abgeben(S.cfg, r, fa);
   const lt = await abListe([a.zielOrdnerId]);
   abRefresh(); toast("«" + r.datei + "» für «" + (a.name || "Abgabe") + "» abgegeben." + lt);
@@ -1592,7 +1602,7 @@ $("dlg").addEventListener("click", async e => {
       await PROC.override(S.cfg, row, o); row.proc = PROC.state(S.cfg, row);
       let txt = o.umfang === "stufe" ? "Übersteuert: Die Stufe ist abgeschlossen." : o.pruefung === "weiter" ? "Übersteuert: Die Prüfung läuft weiter." : "Übersteuert: Das Dokument ist freigegeben.";
       if (o.umfang !== "stufe" && abgOn()) { try { await PROC.markRel(S.cfg, row); const a = ((PROC.abgInfo(S.cfg, row) || {}).list || []).find(x => x.key === o.abgKey);
-        if (o.abgeben && a && a.pin && !a.done && !a.skip && /\.ifc$/i.test(row.file.name)) { const wn = await abDocWarn([{ r: row, a }], []); if (wn && !await confirmDlg("Trotzdem abgeben?", wn, "Abgeben")) { o.abgeben = false; txt += " Nicht abgegeben."; } }
+        if (o.abgeben && a && a.pin && !a.done && !a.skip && /\.ifc$/i.test(row.file.name)) { const dw = await abDocWarn([{ r: row, a }], []); if (dw.html && !await confirmDlg(dw.add.length ? "Mit den Dokumenten abgeben?" : "Trotzdem abgeben?", dw.html, "Abgeben")) { o.abgeben = false; txt += " Nicht abgegeben."; } else if (dw.add.length) { const n = await abMit(dw.add); txt += " " + n + (n === 1 ? " Dokument" : " Dokumente") + " zum Modell mit abgegeben."; } }
         if (o.abgeben && a && a.pin && !a.done && !a.skip) { await PROC.abgeben(S.cfg, row, a); txt += " Abgegeben für «" + a.name + "»." + await abListe([a.zielOrdnerId]); } } catch (err) { txt += " Abgeben nicht möglich: " + err.message; } }
       PROC.syncTags(S.cfg, [row]).then(x => { if (x) fail(new Error(x.trim())); });
       await afterChange(txt); renderAbg(); return; }
@@ -1624,7 +1634,7 @@ $("dlg").addEventListener("click", async e => {
     }
     if (t.id === "dCmp") { e.preventDefault(); return openCmp(row); }
     if (t.id === "d3d") { e.preventDefault(); $("dlg").close(); return open3d(row.file); }
-    if (t.id === "d2d") { e.preventDefault(); const v = encodeURIComponent(row.file.versionId || ""); window.open("https://web.connect.trimble.com/projects/" + encodeURIComponent(TC.project.id) + "/viewer/2D?id=" + encodeURIComponent(row.file.id) + (v ? "&version=" + v + "&type=revisions&etag=" + v : ""), "_blank", "noopener"); return; }
+    if (t.id === "d2d") { e.preventDefault(); window.open("https://web.connect.trimble.com/projects/" + encodeURIComponent(TC.project.id) + "/viewer/2D?id=" + encodeURIComponent(row.file.id), "_blank", "noopener"); return; }
     if (t.id === "dVote") {
       const val = ($("dlg").querySelector("input[name=vote]:checked") || {}).value, com = $("dComment").value.trim(), msg = $("dMsg");
       if (!val) { msg.textContent = "Bitte ein Ergebnis wählen."; return; }
