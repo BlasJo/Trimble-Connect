@@ -1453,7 +1453,7 @@ async function refresh() {
   try {
     $("sub").textContent = "Lese Dateien im Projekt…";
     S.files = await TC.listAllFiles((folders, files) => { $("sub").textContent = "Lese Dateien im Projekt… " + folders + " Ordner, " + files + " Dateien"; });
-    const cfg = await TC.readJson("config.json"); if (cfg) S.cfg = cfg; TC.applyLogo(S.cfg);
+    const cfg = await TC.readJson("config.json"); if (cfg) S.cfg = cfg; if (S.cfg.tags === undefined) S.cfg.tags = true; /* Vorgabe: Prüfstand als Kennung setzen */ TC.applyLogo(S.cfg);
     await PROC.loadMembers(); S.members = PROC.members; S.isAdmin = PROC.isAdmin; await PROC.loadGroups(); await PROC.loadRights(S.cfg);
     if (!S.can.nutzen) { S.noAccess = true; document.querySelector("main").innerHTML = '<h1>Prüfung &amp; Freigabe</h1><div class="warn">Du hast keine Berechtigung für diese Extension. Bitte wende dich an die Projektadministration.</div>'; return; }
     await PROC.load();
