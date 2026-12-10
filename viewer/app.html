@@ -82,6 +82,8 @@
   <div class="btns"><button id="clRun" class="pri" disabled>Kollisionsprüfung starten</button><button id="clStop" class="sm" hidden>Abbrechen</button><button id="clDone" class="sm" hidden title="Speichert den Lauf und deine Beurteilungen zum Modell (Protokoll, Ergebnisdatei, Excel-Bericht).">Kollisionsprüfung abschliessen</button><details class="menu" id="clMenu" hidden><summary class="btnlike">Ergebnis ▾</summary><div>
       <button id="clReset">Farben zurücksetzen</button><button id="clBcfAll">BCF-Themen je Bauteil …</button><button id="clXls">Excel herunterladen</button><button id="clXlsUp">Excel im Projekt ablegen</button></div></details></div>
   <button class="lk small" id="clLast" hidden></button>
+  <div id="clAlt" class="warn small" hidden></div>
+  <div id="clDraft" class="hint small" hidden></div>
   <div id="clMsg" class="hint small" hidden></div>
   <div id="clOut" hidden></div>
   <div class="legend small"><span><i style="background:#2F6FD6"></i>Bauteil A (Gruppe 1)</span><span><i style="background:#D63C32"></i>Bauteil B (Gruppe 2)</span><span><i style="background:#C8C8C8;opacity:.55"></i>übrige Bauteile</span></div>
@@ -92,5 +94,5 @@
 <script src="../vendor/trimbleconnect.workspace.api.js"></script>
 <script src="../vendor/web-ifc-api-iife.js"></script>
 <script src="../vendor/xlsx.full.min.js"></script>
-<script>document.write(["shared/tc.js", "shared/bcf.js", "shared/bcfui.js", "shared/model.js", "shared/geocmp.js", "shared/smartviews.js", "shared/ids.js", "project/process.js", "shared/plan.js", "shared/clash.worker.js", "shared/clashrules.js", "shared/clash.js", "shared/clashstate.js", "viewer/clashui.js", "viewer/app.js"].map(function (f) { return '<script src="../' + f + '?v=' + V + '"><\/script>'; }).join(""));</script>
+<script>document.write(["shared/tc.js", "shared/bcf.js", "shared/bcfui.js", "shared/model.js", "shared/geocmp.js", "shared/smartviews.js", "shared/ids.js", "project/process.js", "shared/plan.js", "shared/clash.worker.js", "shared/clashrules.js", "shared/clash.js", "shared/clashstate.js", "shared/revlog.js", "viewer/clashui.js", "viewer/app.js"].map(function (f) { return '<script src="../' + f + '?v=' + V + '"><\/script>'; }).join(""));</script>
 </body></html>

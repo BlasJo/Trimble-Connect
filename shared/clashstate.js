@@ -48,10 +48,100 @@ const CLASHSTATE = {
     return [z.unbeurteilt ? z.unbeurteilt + " nicht beurteilt" : "", z.offen + " offen", z.akzeptiert + " akzeptiert", z.fehlalarm + " Fehlalarm"].filter(Boolean).join(" · ");
   },
   /* Abgeschlossene Kollisionsprüfungen einer Fassung, älteste zuerst: [{ ts, user, stage, offen, akzeptiert, fehlalarm, unbeurteilt, event }] */
-  checksOf(keys, fassungen) {
-    return PROC.events.filter(e => e.type === this.TYPE && keys.includes(e.fileId) && (!fassungen || fassungen.includes(e.versionId))).map(e => { const z = this.parseValue(e.value); return z ? Object.assign({ ts: e.ts, user: e.user, stage: e.stage, event: e }, z) : null; }).filter(Boolean);
+  checksOf(keys, fassungen, events) {
+    return (events || PROC.events).filter(e => e.type === this.TYPE && keys.includes(e.fileId) && (!fassungen || fassungen.includes(e.versionId))).map(e => { const z = this.parseValue(e.value); return z ? Object.assign({ ts: e.ts, user: e.user, stage: e.stage, event: e }, z) : null; }).filter(Boolean);
   },
   lastCheck(keys, fassungen) { return this.checksOf(keys, fassungen).pop() || null; },
+
+  /* ---- Zustand der Kollisionsprüfung eines Modells: aktuell, veraltet oder fehlt (Liste, Detailfenster, Rückfrage, Abgabe, Panel) ----
+     «Veraltet» heisst: Seit dem abgeschlossenen Lauf liegt ein geprüftes Partnermodell in neuer Version vor – oder das Modell selbst
+     (dann gibt es für die aktuelle Version keinen Lauf, wohl aber für eine frühere). Grundlage sind die geprüften Versionen im Ereignis
+     (content.versionen). Ist der Inhalt noch nicht geladen (siehe laden), zählt ersatzweise das Lieferdatum der Partnermodelle. */
+  revNr(r) { return r && r.file ? (r.rev || (typeof r.file.revision === "number" ? r.file.revision : 0) || null) : null; },
+  /* Inhalt der letzten Kollisionsprüfung je Modell nachladen (für die genaue Erkennung von «veraltet»). Liefert die Anzahl geladener Ereignisse. */
+  async laden(rows) {
+    const evs = [];
+    for (const r of rows || []) { if (!r.file || (r.art || "Modell") !== "Modell") continue; const l = this.lastCheck(r.keys, r.fassungen); if (l && !l.event.content) evs.push(l.event); }
+    await Promise.all(evs.map(e => PROC.content(e))); return evs.length;
+  },
+  /* Partnermodelle, die seit der Prüfung «last» in neuer Version vorliegen: [{ fach, datei, jetzt, geprueft }] (Versionsnummern, soweit bekannt) */
+  veraltetDurch(cfg, row, rows, last) {
+    if (!last || !row || !rows) return [];
+    const c = last.event && last.event.content, out = [], zeit = r => Date.parse((r.file && r.file.modifiedOn) || "") || 0;
+    if (c && Array.isArray(c.versionen)) {
+      for (const v of c.versionen) {
+        if (v.eigen) continue;
+        const r = rows.find(x => x !== row && x.file && ((x.keys || [x.key]).includes(v.key) || x.file.id === v.fileId));
+        if (!r || r.file.versionId === v.versionId || (v.fassung && (r.fassungen || [r.fassung]).includes(v.fassung))) continue; // gleiche Version oder gleicher Inhalt
+        if (v.stand === "freigegeben" && zeit(r) <= last.ts) continue; // bewusst gegen die letzte freigegebene Version geprüft; seither nichts Neues
+        out.push({ fach: v.fach || this.fachOf(r), datei: r.datei || v.datei, jetzt: this.revNr(r), geprueft: v.revision || null });
+      }
+      return out;
+    }
+    let regeln = []; try { regeln = this.cfg(cfg).regeln; } catch (e) { regeln = []; }
+    for (const r of this.partner(rows, row)) {
+      if (zeit(r) <= last.ts) continue;
+      let paar = true; try { paar = this.regelnPaar(regeln, this.fachOf(row), this.fachOf(r)).length > 0; } catch (e) { paar = true; }
+      if (paar) out.push({ fach: this.fachOf(r), datei: r.datei, jetzt: this.revNr(r), geprueft: null });
+    }
+    return out;
+  },
+  /* Ergebnis: { art: "" (kein Modell) | "fehlt" | "veraltet" | "offen" | "ok", last, alt (Lauf einer früheren Version), eigen, gruende, offen }
+     opt.fassungen: statt der aktuellen Version eine bestimmte Version beurteilen (dann ohne «veraltet») · opt.events: Ereignisse statt PROC.events */
+  zustand(cfg, row, rows, opt) {
+    const leer = { art: "", last: null, alt: null, eigen: false, gruende: [], offen: 0 }, o = opt || {};
+    if (!row || (row.art || "Modell") !== "Modell" || !row.file) return leer;
+    const alle = this.checksOf(row.keys, null, o.events), fs = o.fassungen || row.fassungen || [], hier = alle.filter(c => fs.includes(c.event.versionId));
+    const last = hier.pop() || null, alt = last || o.fassungen ? null : alle.pop() || null;
+    if (!last) return Object.assign(leer, { art: alt ? "veraltet" : "fehlt", alt, eigen: !!alt });
+    const gruende = o.fassungen ? [] : this.veraltetDurch(cfg, row, rows, last), offen = last.offen + last.unbeurteilt;
+    return { art: gruende.length ? "veraltet" : offen ? "offen" : "ok", last, alt: null, eigen: false, gruende, offen };
+  },
+  /* Klartext zu «veraltet»: «WLB liegt in Version 4 vor, geprüft wurde gegen Version 3» */
+  veraltetText(z) {
+    if (!z || z.art !== "veraltet") return "";
+    if (z.eigen) return "Das Modell liegt in einer neuen Version vor, geprüft wurde eine frühere Version";
+    return z.gruende.map(g => (g.fach || g.datei || "Ein Partnermodell") + " liegt in " + (g.jetzt ? "Version " + g.jetzt : "einer neuen Version") + " vor, geprüft wurde gegen " + (g.geprueft ? "Version " + g.geprueft : "eine frühere Version")).join("; ");
+  },
+  /* Gelten für das Fachmodell dieser Zeile aktive Regeln? */
+  hatRegeln(cfg, row) { try { return this.regelnFuer(this.cfg(cfg).regeln, this.fachOf(row)).length > 0; } catch (e) { return this.cfg(cfg).regeln.some(r => r.active !== false); } },
+  /* Steht das Modell in oder vor der Pflicht-Stufe (und ist weder freigegeben noch zurückgewiesen)? */
+  vorPflicht(cfg, row) {
+    const P = this.pflicht(cfg, row); if (!P) return false;
+    const p = row.proc && row.proc.stages && row.proc.stages.length ? row.proc : PROC.state(cfg, row);
+    if (p.status === "released" || p.status === "rejected") return false;
+    const i = p.stages.findIndex(s => s.key === P.key); return i >= 0 && i >= Math.max(p.index, 0) && !p.stages[i].complete;
+  },
+
+  /* ---- Spalte «Kollisionen» in «Alle Dokumente» (Projekt-Extension): kurze Pille je Modell ----
+     { text, cls, tip } oder null. «fehlt» nur, wenn Regeln für das Fachmodell bestehen und das Modell in oder vor der Pflicht-Stufe steht. */
+  spalte(cfg, row, rows) {
+    const z = this.zustand(cfg, row, rows); if (!z.art) return null;
+    if (z.art === "ok") return { text: "geprüft · 0 offen", cls: "p-ok", tip: this.zahlenText(z.last) };
+    if (z.art === "offen") return { text: z.offen + " offen", cls: "p-bad", tip: this.zahlenText(z.last) };
+    if (z.art === "veraltet") return { text: "veraltet", cls: "p-wait", tip: this.veraltetText(z) + ". Bitte erneut prüfen." + (z.last ? " Letzter Stand: " + this.zahlenText(z.last) + "." : "") };
+    return this.hatRegeln(cfg, row) && this.vorPflicht(cfg, row) ? { text: "fehlt", cls: "p-n", tip: "Für diese Version gibt es noch keine abgeschlossene Kollisionsprüfung. Pflicht in «" + this.pflicht(cfg, row).name + "»." } : null;
+  },
+  /* Spaltendefinition für planCols() in project/app.js. rows(): alle Zeilen des Modellplans. Ohne Regeln ist die Spalte anfangs ausgeblendet (aus: true). */
+  spalteDef(cfg, rows) {
+    const esc = TC.esc, x = r => this.spalte(cfg, r, rows());
+    return { id: "clash", title: "Kollisionen", tip: "Stand der letzten abgeschlossenen Kollisionsprüfung der aktuellen Modellversion", nw: true, aus: !this.cfg(cfg).regeln.length,
+      text: r => { const p = x(r); return p ? p.text : ""; }, html: r => { const p = x(r); return p ? '<span class="pill ' + p.cls + '" title="' + esc(p.tip) + '">' + esc(p.text) + '</span>' : ""; } };
+  },
+  /* ---- Hinweis für den Bestätigungsdialog beim Abgeben: null (alles in Ordnung oder nicht betroffen) oder ein kurzer Text ----
+     abgabeHinweis(cfg, row, opt) · opt = { rows, fassung, events } (alle freiwillig)
+       rows    – alle Zeilen des Modellplans; nötig, damit «veraltet» durch ein neues Partnermodell erkannt wird
+       fassung – die Version, die abgegeben wird (Fingerabdruck); ohne Angabe die aktuelle. Für frühere Versionen gibt es kein «veraltet».
+       events  – Ereignisse statt PROC.events (z. B. für Tests)
+     Rein lesend, ohne Dialog und ohne Nachladen. Texte: «Kollisionsprüfung: 3 offen» · «Kollisionsprüfung veraltet» · «Kollisionsprüfung fehlt» */
+  abgabeHinweis(cfg, row, opt) {
+    const o = opt || {}, alt = o.fassung && row && !(row.fassungen || []).includes(o.fassung);
+    const z = this.zustand(cfg, row, o.rows, { events: o.events, fassungen: alt ? [o.fassung] : null });
+    if (!z.art || z.art === "ok") return null;
+    if (z.art === "offen") return "Kollisionsprüfung: " + z.offen + " offen";
+    if (z.art === "veraltet") return "Kollisionsprüfung veraltet";
+    return this.hatRegeln(cfg, row) ? "Kollisionsprüfung fehlt" : null;
+  },
 
   /* ---- Stand aller Beurteilungen aus dem Protokoll: Map(Kennung → { entscheid, vorschlaege: [neuste zuerst], verlauf: [alle] }) ----
      Der letzte Entscheid gilt. Einschätzungen vor einem Entscheid sind damit erledigt; je Person zählt ihre neuste Einschätzung. */
@@ -114,17 +204,21 @@ const CLASHSTATE = {
 
   /* ---- Rückfrage vor dem Melden (nur in der Pflicht-Stufe) ----
      Ergebnis: null bei Abbruch; sonst { ohne: [Text für «Gemeldet ohne …»], extra: { kollisionen: {...} } | null } */
-  async vorMelden(cfg, row) {
+  async vorMelden(cfg, row, rows) {
     const leer = { ohne: [], extra: null }, P = row && this.pflicht(cfg, row);
     if (!P || (row.art || "Modell") !== "Modell" || !this.cfg(cfg).regeln.some(r => r.active !== false)) return leer;
     const p = PROC.state(cfg, row), cur = p.stages[Math.min(Math.max(p.index, 0), p.stages.length - 1)];
     if (p.status !== "running" || !cur || cur.key !== P.key) return leer;
-    const last = this.lastCheck(row.keys, row.fassungen), esc = TC.esc;
+    let last = this.lastCheck(row.keys, row.fassungen); const esc = TC.esc;
+    if (last) await PROC.content(last.event);
+    const z = this.zustand(cfg, row, rows), alt = z.art === "veraltet"; last = z.last;
     const offen = last ? last.offen + last.unbeurteilt : 0;
-    if (last && !offen) return leer;
-    const titel = last ? "Mit offenen Kollisionen melden?" : "Ohne Kollisionsprüfung melden?";
-    const text = last
-      ? '<p>Die letzte Kollisionsprüfung dieser Modellversion (' + esc(PROC.shortName(last.user)) + ', ' + new Date(last.ts).toLocaleDateString("de-CH") + ') hat noch <b>' + offen + (offen === 1 ? " offene Kollision" : " offene Kollisionen") + '</b>' + (last.unbeurteilt ? ' (davon ' + last.unbeurteilt + ' nicht beurteilt)' : '') + '.</p>'
+    if (last && !offen && !alt) return leer;
+    const wer = c => esc(PROC.shortName(c.user)) + ', ' + new Date(c.ts).toLocaleDateString("de-CH");
+    const titel = alt ? "Mit veralteter Kollisionsprüfung melden?" : last ? "Mit offenen Kollisionen melden?" : "Ohne Kollisionsprüfung melden?";
+    const text = alt && last ? '<p>Die letzte Kollisionsprüfung dieser Modellversion (' + wer(last) + ') ist <b>veraltet</b>: ' + esc(this.veraltetText(z)) + '.</p><p>Bitte erneut prüfen.</p>'
+      : alt ? '<p>Für diese Modellversion liegt <b>keine abgeschlossene Kollisionsprüfung</b> vor. Geprüft wurde eine frühere Version (' + wer(z.alt) + '); dieses Ergebnis ist <b>veraltet</b>.</p><p>Bitte erneut prüfen.</p>'
+      : last ? '<p>Die letzte Kollisionsprüfung dieser Modellversion (' + wer(last) + ') hat noch <b>' + offen + (offen === 1 ? " offene Kollision" : " offene Kollisionen") + '</b>' + (last.unbeurteilt ? ' (davon ' + last.unbeurteilt + ' nicht beurteilt)' : '') + '.</p>'
       : '<p>Für diese Modellversion liegt <b>keine abgeschlossene Kollisionsprüfung</b> vor.</p>';
     const ok = await new Promise(res => {
       const d = document.createElement("dialog"); d.className = "bcfdlg";
@@ -138,6 +232,8 @@ const CLASHSTATE = {
       d.showModal(); d.querySelector("#ckNo").focus();
     });
     if (!ok) return null;
+    /* veraltet zählt wie «fehlt»: Vermerk «Gemeldet ohne aktuelle Kollisionsprüfung» */
+    if (alt) return { ohne: [last ? "aktuelle Kollisionsprüfung" : "abgeschlossene Kollisionsprüfung"], extra: last ? { kollisionen: { veraltet: this.veraltetText(z) } } : null };
     return last ? { ohne: [], extra: { kollisionen: { offen: last.offen, unbeurteilt: last.unbeurteilt } } } : { ohne: ["abgeschlossene Kollisionsprüfung"], extra: null };
   },
   /* Vermerk zu einer Meldung mit offenen Kollisionen (für Verlauf und Stufenliste) */
@@ -155,13 +251,14 @@ const CLASHSTATE = {
     return ["Kollisionsprüfung abgeschlossen" + (c.stufe ? " («" + c.stufe + "», " + art + ")" : stName && e.stage !== "clash" ? " («" + stName(e.stage) + "»)" : ""), this.zahlenText(z), mehr];
   },
   /* Hinweis im Detailfenster: letzte Kollisionsprüfung dieser Version */
-  hinweisHtml(cfg, row, fmtTime) {
+  hinweisHtml(cfg, row, fmtTime, rows) {
     if ((row.art || "Modell") !== "Modell" || !row.file) return "";
-    const C = this.cfg(cfg), P = this.pflicht(cfg, row), last = this.lastCheck(row.keys, row.fassungen), alt = !last && this.lastCheck(row.keys), esc = TC.esc;
+    const C = this.cfg(cfg), P = this.pflicht(cfg, row), z = this.zustand(cfg, row, rows), last = z.last, alt = z.alt, esc = TC.esc;
     if (!last && !alt && !C.regeln.length) return "";
     let t;
-    if (last) { const offen = last.offen + last.unbeurteilt; t = '<span class="pill ' + (offen ? "p-wait" : "p-ok") + '">' + esc(this.zahlenText(last)) + '</span> <span class="mut">' + esc(PROC.shortName(last.user)) + ', ' + esc(fmtTime(last.ts)) + '</span>'; }
-    else t = '<span class="pill p-n">für diese Version noch nicht geprüft</span>' + (alt ? ' <span class="mut">frühere Version: ' + esc(this.zahlenText(alt)) + ' (' + esc(fmtTime(alt.ts)) + ')</span>' : '');
-    return '<p class="clhint"><b>Kollisionsprüfung:</b> ' + t + (P ? ' <span class="mut">· Pflicht in «' + esc(P.name) + '»</span>' : '') + '</p>';
+    if (last) { t = (z.art === "veraltet" ? '<span class="pill p-wait">veraltet</span> ' : '') + '<span class="pill ' + (z.offen ? "p-wait" : "p-ok") + '">' + esc(this.zahlenText(last)) + '</span> <span class="mut">' + esc(PROC.shortName(last.user)) + ', ' + esc(fmtTime(last.ts)) + '</span>'; }
+    else t = '<span class="pill p-n">für diese Version noch nicht geprüft</span>' + (alt ? ' <span class="pill p-wait">veraltet</span> <span class="mut">frühere Version: ' + esc(this.zahlenText(alt)) + ' (' + esc(fmtTime(alt.ts)) + ')</span>' : '');
+    return '<p class="clhint"><b>Kollisionsprüfung:</b> ' + t + (P ? ' <span class="mut">· Pflicht in «' + esc(P.name) + '»</span>' : '') +
+      (z.art === "veraltet" ? '<br><span class="clalt">Veraltet: ' + esc(this.veraltetText(z)) + ' – bitte erneut prüfen.</span>' : '') + '</p>';
   }
 };
