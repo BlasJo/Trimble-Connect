@@ -13,7 +13,7 @@ const fmtDate = d => d ? new Date(d).toLocaleDateString("de-CH", { day: "2-digit
 const norm = h => String(h ?? "").split("\n")[0].trim().toLowerCase();
 const isIfc = f => /\.ifc$/i.test(f.name) && !TC.inData(f.path);
 
-function fail(e) { const el = $("err"); el.hidden = false; el.textContent = (e && e.message) || String(e); console.error(e); }
+function fail(e) { const el = $("err"); el.hidden = false; el.textContent = PLUR((e && e.message) || String(e)); console.error(e); }
 
 /* ---- Modellplan und Abgleich (gemeinsame Logik in shared/plan.js) ---- */
 const parsePlan = (wb, sheet) => PLAN.parse(wb, sheet), planSheets = wb => PLAN.sheets(wb), defaultDue = plan => PLAN.defaultDue(plan);
@@ -236,7 +236,7 @@ function renderPlan() {
   /* Oben der Ablauf als Kette (Stufen in ihrer Reihenfolge bis «freigegeben»), darunter was aus dem Ablauf herausfällt */
   const tile = (k, label, col, cls) => { const n = pc(k), on = S.phase === k; return '<button class="kpi kb' + (cls ? " " + cls : "") + (on ? " on" : "") + '" data-phase="' + esc(k) + '" aria-pressed="' + on + '"' + (n ? "" : " data-zero") + ' title="Liste nach «' + esc(label) + '» filtern"><b' + (col && n ? ' style="color:var(--' + col + ')"' : '') + '>' + n + '</b><span>' + esc(label) + '</span></button>'; };
   $("phases").innerHTML = '<span class="phl">In Prüfung</span><div class="pipe">' + stages.map(s => tile("s:" + s.key, s.name, "")).join('<i aria-hidden="true">›</i>') + '<i aria-hidden="true">›</i>' + tile("released", "freigegeben", "ok", "end") + '</div>' +
-    '<span class="phl att1">Achtung</span><div class="att">' + (pc("choose") ? tile("choose", "Abgabe wählen", "wait") : "") + tile("unassigned", "niemand zugewiesen", "wait") + tile("rejected", "zurückgewiesen", "bad") + tile("late", "verspätet", "bad") + '</div>';
+    '<span class="phl att1">Achtung</span><div class="att">' + (pc("choose") ? tile("choose", "Abgabe wählen", "wait") : "") + tile("unassigned", "niemand zugewiesen", "wait") + tile("rejected", "zurückgewiesen", "bad") + tile("late", "Prüfung überfällig", "bad") + '</div>';
   /* Paket gewählt: bereite Dokumente zuoberst; mit dem Schalter in der Leiste nur diese */
   const pk = abgOn() ? abPack() : null; let rows2 = rows;
   if (pk) { const rdy = new Set(pk.ready.map(x => x.r)), isR = r => rdy.has(r.mit || r); for (const r of rows) r._blk = isR(r) ? 0 : 1; rows2 = rows.filter(r => !r._blk).concat(S.abOnly ? [] : rows.filter(r => r._blk)); } else for (const r of rows) r._blk = null;
@@ -790,7 +790,7 @@ const SETCH = [
   ["kollision", "Kollisionsprüfung", () => CLASHSET.kapitel()],
   ["kuerzel", "Kürzel", () => { const k = allKuerzel(), n = k.filter(x => (S.cfg.kuerzel || {})[x]).length; return [!k.length || n === k.length, k.length ? (n === k.length ? "alle " + k.length + " zugeordnet" : (k.length - n) + " von " + k.length + " noch offen") : (kuerzelCols().length ? "keine Kürzel gefunden" : "nicht nötig – keine Spalte gewählt")]; }],
   ["rechte", "Berechtigungen", () => [true, "wer darf was"]],
-  ["allg", "Allgemein", () => [true, (S.cfg.logo ? "eigenes Logo" : "Standard-Logo") + " · Status im Explorer " + (S.cfg.tags ? "an" : "aus")]],
+  ["allg", "Allgemein", () => [true, (S.cfg.logo ? "eigenes Logo" : "Standard-Logo") + " · Kennungen im Explorer " + (S.cfg.tags ? "an" : "aus")]],
   ["test", "Testmodus", () => [true, "Testmodus " + ((S.cfg.test || {}).an ? "an" : "aus")]]
 ];
 /* Der Testmodus steht nur Super Admins zur Verfügung */
@@ -811,7 +811,7 @@ function cardStatus() {
   set("stKuerzel", !ks.length ? "mut2" : off ? "miss" : "ok", !ks.length ? (kuerzelCols().length ? "keine Kürzel gefunden" : "nicht nötig") : off ? "! " + off + " von " + ks.length + " noch offen" : "✓ alle " + ks.length + " zugeordnet");
   const kn = Object.keys(S.cfg.kuerzelName || {}).length; set("stKList", kn ? "ok" : "mut2", kn ? "✓ " + kn + " Namen eingelesen" : "nicht eingelesen");
   set("stLogo", "mut2", S.cfg.logo ? "eigenes Logo" : "Standard-Logo");
-  set("stStatus", "mut2", "Aufgaben automatisch · " + ($("sTags").checked ? "Tags an" : "Tags aus"));
+  set("stStatus", "mut2", "Aufgaben automatisch · " + ($("sTags").checked ? "Kennungen an" : "Kennungen aus"));
   const tp = ((S.cfg.test || {}).personen || []).length, on = $("tsOn").checked; set("stTest", on && !tp ? "miss" : "mut2", on ? (tp ? "ein · " + tp + " Testperson(en)" : "! ein, aber ohne Testperson") : "aus");
   set("stZuw", "mut2", (S.cfg.zuw || []).length + " Liste(n)");
 }
@@ -898,7 +898,7 @@ $("phases").addEventListener("click", e => { const b = e.target.closest("button[
 function confirmDlg(title, html, okText) {
   return new Promise(res => {
     const d = document.createElement("dialog");
-    d.innerHTML = '<h2 style="margin-top:0">' + esc(title) + '</h2>' + html + '<div class="btns"><button id="cfOk" class="pri">' + esc(okText || "Ja, ausführen") + '</button><button id="cfNo">Abbrechen</button></div>';
+    d.innerHTML = '<h2 style="margin-top:0">' + esc(title) + '</h2>' + PLUR(html) + '<div class="btns"><button id="cfOk" class="pri">' + esc(okText || "Ja, ausführen") + '</button><button id="cfNo">Abbrechen</button></div>';
     document.body.appendChild(d);
     const done = v => { d.close(); d.remove(); res(v); };
     d.querySelector("#cfOk").onclick = () => done(true); d.querySelector("#cfNo").onclick = () => done(false);
@@ -975,7 +975,7 @@ function remindDlg() {
     const list = [...per.values()].sort((a, b) => b.late - a.late || b.open - a.open || nameOf(a.u).localeCompare(nameOf(b.u), "de")), anyLate = list.some(x => x.late);
     const d = document.createElement("dialog");
     d.innerHTML = '<h2 style="margin-top:0">Prüfende erinnern</h2><p class="mut small">Die gewählten Personen bekommen je Dokument einen Kommentar in ihr bestehendes ToDo. Es wird kein neues ToDo angelegt.</p>' +
-      '<div class="form" style="margin-top:0"><label><input type="radio" name="rmWhat" value="late"' + (anyLate ? " checked" : " disabled") + '> nur verspätete Prüfungen</label><label><input type="radio" name="rmWhat" value="all"' + (anyLate ? "" : " checked") + '> alle offenen Prüfungen</label></div>' +
+      '<div class="form" style="margin-top:0"><label><input type="radio" name="rmWhat" value="late"' + (anyLate ? " checked" : " disabled") + '> nur überfällige Prüfungen</label><label><input type="radio" name="rmWhat" value="all"' + (anyLate ? "" : " checked") + '> alle offenen Prüfungen</label></div>' +
       '<div class="tblwrap" style="min-height:0;max-height:46vh"><table style="min-width:0"><tr><th style="width:34px"><input type="checkbox" id="rmAll" checked aria-label="Alle wählen"></th><th>Person</th><th>verspätet</th><th>offen gesamt</th></tr>' +
       list.map(x => '<tr data-late="' + x.late + '"><td><input type="checkbox" class="rmP" value="' + esc(x.u) + '" checked aria-label="' + esc(nameOf(x.u)) + '"></td><td>' + esc(nameOf(x.u)) + '</td><td>' + (x.late ? '<span class="pill p-bad">' + x.late + '</span>' : "–") + '</td><td>' + x.open + '</td></tr>').join("") + '</table></div>' +
       '<div class="btns"><button id="rmOk" class="pri">Erinnern</button><button id="rmNo">Abbrechen</button><span class="mut small" id="rmInfo"></span></div>';
@@ -1213,7 +1213,7 @@ async function abListe(zielIds) {
   const ids = [...new Set(zielIds.filter(Boolean))]; if (!ids.length) return "";
   const logo = await logoJpeg(), errs = [];
   for (const id of ids) { try { await PROC.abgabeliste(S.cfg, S.rows, id, logo); } catch (e) { errs.push(e.message); } }
-  return errs.length ? " Die Abgabeliste konnte nicht geschrieben werden: " + errs.join(" · ") : " Abgabeliste aktualisiert.";
+  return errs.length ? " Die Abgabeliste konnte nicht geschrieben werden: " + errs.join(" · ") : " Abgabeliste im Zielordner aktualisiert.";
 }
 async function abFreeFlow(r) {
   const key = await freeDlg(r); if (!key) return;
@@ -1316,7 +1316,7 @@ function ovrDlg(row, fall) {
         '<div class="ovrbox"><b>Das wird festgehalten und gemeldet</b><br>dein Name, Zeit, Version, Grund und Bemerkung<br>«in Vertretung von ' + esc(nameOf(o.vertretung)) + '»<br>Grund: ' + esc(o.grund) + ' · «' + esc(o.bemerkung) + '»</div>' +
         '<label class="chk1"><input type="checkbox" id="oC"> Ich bestätige, dass ich dieses Dokument in Vertretung übersteuere.</label>' +
         '<div class="btns"><button class="pri" id="oOk2" disabled>' + esc(S.ovrLbl || "Übersteuern") + '</button><button id="oNo2">Abbrechen</button></div>';
-      q("#oC").onchange = () => { q("#oOk2").disabled = !q("#oC").checked; }; q("#oNo2").onclick = () => fin(null); q("#oOk2").onclick = () => fin(o);
+      q("#oC").focus(); q("#oC").onchange = () => { q("#oOk2").disabled = !q("#oC").checked; }; q("#oNo2").onclick = () => fin(null); q("#oOk2").onclick = () => fin(o);
     };
     d.showModal();
   });
@@ -1363,7 +1363,7 @@ function show() {
   if (!S.started) { S.started = true; if (S.mineN) showTab("mine"); }
   $("bCopy").hidden = true; // Bereitstellung abgelöst: kopiert wird nur noch beim Abgeben (Reiter «Abgaben»)
   if (S.cfg.tags && S.can.verwalten && !TC.isPopout) PROC.syncTags(S.cfg, S.rows).then(t => { if (t) fail(new Error(t.trim())); });
-  { const open = S.rows.filter(openPersons), late = open.filter(r => PROC.isLate(r)).length; $("bRemind").hidden = !(S.can.verwalten && open.length); $("bRemind").textContent = "Prüfende erinnern" + (late ? " (" + late + " verspätet)" : "") + " …"; $("bRemind").classList.toggle("warnb", late > 0); }
+  { const open = S.rows.filter(openPersons), late = open.filter(r => PROC.isLate(r)).length; $("bRemind").hidden = !(S.can.verwalten && open.length); $("bRemind").textContent = "Prüfende erinnern" + (late ? " (" + late + " überfällig)" : "") + " …"; $("bRemind").classList.toggle("warnb", late > 0); }
   if (!TC.isPopout) fillTodos(false).catch(e => console.warn(e));
   if (!TC.isPopout && abgOn()) PROC.wahlTodos(S.cfg, S.rows).then(r => { if (r.sent) toast(r.sent + " Aufgabe(n) «Abgabe wählen» in Trimble Connect erstellt."); if (r.errors.length) console.warn("ToDo «Abgabe wählen»", r.errors); }).catch(e => console.warn(e));
   if (!TC.isPopout) PROC.closeOldTodos(S.rows, S.can.verwalten).then(r => { if (r.errors.length) console.warn("ToDos nicht geschlossen", r.errors); }).catch(e => console.warn(e));
@@ -1609,7 +1609,7 @@ document.addEventListener("click", e => {
 
 function toast(text) {
   let t = document.getElementById("toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
-  t.textContent = text; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 6000);
+  t.textContent = PLUR(text); t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 6000);
 }
 async function open3d(file) {
   /* Pläne und Listen: kein 3D-Viewer – Datei in einem neuen Fenster öffnen */

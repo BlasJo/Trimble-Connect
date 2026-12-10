@@ -239,3 +239,10 @@ const TC = {
   /* Eigenes Logo aus den Einstellungen anzeigen (sonst bleibt das Standard-Logo) */
   applyLogo(cfg) { for (const im of document.querySelectorAll("img.logo")) im.src = (cfg && cfg.logo) || im.dataset.std || (im.dataset.std = im.getAttribute("src")); }
 };
+
+/* Mehrzahl in Meldungen: «1 Aufgabe(n)» → «1 Aufgabe», «3 Aufgabe(n)» → «3 Aufgaben»; «1 freigegebene(s) Dokument(e)» → «1 freigegebenes Dokument» */
+function PLUR(t) {
+  return String(t).replace(/(^|[^\d.])(\d+) ((?:[A-Za-zÄÖÜäöü]+(?:\((?:s|r|m)\))? )?)([A-Za-zÄÖÜäöü-]+)\((n|e|s|en|er)\)/g, (m, vor, n, adj, w, suf) => {
+    const eins = n === "1"; if (adj) { const a = /^(.*)\((s|r|m)\) $/.exec(adj); if (a) adj = a[1] + (eins ? a[2] : "") + " "; }
+    return vor + n + " " + (adj || "") + w + (eins ? "" : suf); }).replace(/(^|[^\d.])1 Bauteile\b/g, "$11 Bauteil");
+}

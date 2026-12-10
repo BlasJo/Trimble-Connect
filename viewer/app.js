@@ -8,10 +8,10 @@ const chunk = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.
 const fmtDate = d => d ? new Date(d).toLocaleDateString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
 const fmtTime = d => new Date(d).toLocaleString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 /* Statuszeile: eine Zeile; der volle Text erscheint auf Klick (und als Tooltip) */
-const status = t => { const el = $("status"); el.textContent = t; el.title = String(t).length > 60 ? t + " (Klick zeigt den ganzen Text)" : ""; el.classList.remove("full"); };
+const status = t => { t = PLUR(t); const el = $("status"); el.textContent = t; el.title = String(t).length > 60 ? t + " (Klick zeigt den ganzen Text)" : ""; el.classList.remove("full"); };
 $("status").onclick = () => $("status").classList.toggle("full");
 const bar = f => { $("bar").hidden = f === null; if (f !== null) $("bar").firstElementChild.style.width = Math.round(f * 100) + "%"; };
-const fail = e => { const b = $("err"); b.hidden = false; b.textContent = "Fehler: " + ((e && e.message) || e); console.error(e); };
+const fail = e => { const b = $("err"); b.hidden = false; b.textContent = "Fehler: " + PLUR((e && e.message) || e); console.error(e); };
 const clearErr = () => { $("err").hidden = true; };
 const sel = idx => ({ modelObjectIds: [{ modelId: V.read, objectRuntimeIds: idx }] });
 const rtOf = els => els.map(e => V.runtime[typeof e === "number" ? e : e.i]).filter(x => x !== undefined && x !== null);
@@ -574,7 +574,7 @@ $("revRun").onclick = async () => {
     /* guidMap: Zuordnung alt → neu der nur über die Geometrie zugeordneten Bauteile [{ alt, neu, gleich }] – Grundlage für spätere Vorschläge (Kollisionen, BCF, IDS) */
     V.rev = { neu, chg, geo, kept, guid, del, old, shown, changes: c.changes, geoChanges: c.geoChanges, pairs: c.pairs, guidMap: c.guidMap, withGeo: useGeo, tol: tolMm, ms: c.ms, open: geo.length ? "geo" : chg.length ? "chg" : null, sel: -1 }; bar(null); revRender();
     const sec = (c.ms / 1000).toFixed(c.ms < 10000 ? 1 : 0);
-    status("Revisionsvergleich: " + neu.length + " neu, " + chg.length + " mit geänderten Attributen, " + (useGeo ? geo.length + " mit geänderter Geometrie, " : "") + kept.length + " unverändert, " + (useGeo ? guid.length + " nur mit neuer GUID, " : "") + del.length + " gelöscht. Rechenzeit " + sec + " s" + (useGeo ? " (Toleranz " + tolMm + " mm)." : "."));
+    status("Revisionsvergleich: " + neu.length + " neu, " + chg.length + " mit geänderten Attributen, " + (useGeo ? geo.length + " mit geänderter Geometrie, " : "") + kept.length + " unverändert, " + (useGeo ? guid.length + " nur mit neuer GUID, " : "") + del.length + " gelöscht." + (+sec >= 0.1 ? " Rechenzeit " + sec + " s" : "") + (useGeo ? " (Toleranz " + tolMm + " mm)." : "."));
   } catch (e) { bar(null); fail(e); }
   b.disabled = !(V.revList && V.revList.length);
 };
