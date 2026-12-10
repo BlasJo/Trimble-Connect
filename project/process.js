@@ -254,7 +254,7 @@ const PROC = {
     const list = all.filter(a => (row.dates || {})[a.col] != null).map(a => ({ key: a.key, name: a.name || "Abgabe", termin: row.dates[a.col], stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" }));
     if (!list.length) return done(null);
     const cur = row.fassungen || [], isCur = f => cur.includes(f), evs = this.eventsOf(row).filter(e => /^a(rel|sub|pin|skip|done|for)$/.test(e.type));
-    const subsOf = f => evs.filter(e => e.type === "asub" && (isCur(f) ? isCur(e.versionId) : e.versionId === f));
+    const subsOf = f => evs.filter(e => (e.type === "asub" || e.type === "afor") && (isCur(f) ? isCur(e.versionId) : e.versionId === f));
     const win = (f, ts) => { const s = subsOf(f), st = s.filter(x => x.ts <= ts).pop(), en = s.find(x => x.ts > ts); return { since: st ? st.ts : 0, until: en ? en.ts : Infinity }; };
     for (const a of list) {
       a.rels = !row.file ? [] : evs.filter(e => e.type === "arel" && e.stage === a.key).filter(e => { const w = win(e.versionId, e.ts); return this.state(cfg, row, isCur(e.versionId) ? null : e.versionId, { since: w.since, until: w.until, stufen: a.stufen }).status === "released"; });
@@ -288,7 +288,10 @@ const PROC = {
       }
       const i = list.findIndex(a => a.key === c.key); next = list.slice(i + 1).find(x => !x.skip && !x.pin && !x.done) || null;
     }
-    return done({ list, cur: c, next, choose, forCur });
+    /* Wahl ändern: zur Auswahl stehen Abgaben mit älterer Vormerkung und die erste ohne – solange die aktuelle Version nicht abgegeben ist */
+    let wahl = null;
+    if (row.file && forCur && !list.some(a => a.done && isCur(a.done.versionId))) { const alt = x => !!(x.ersetzt || (x.pin && !isCur(x.pin.f))), open = list.filter(x => !x.done && !x.skip), prev = open.filter(alt), nxt = open.find(x => !alt(x)); const opts = prev.concat(nxt ? [nxt] : []); if (opts.length > 1) wahl = { opts, key: forCur.stage }; }
+    return done({ list, cur: c, next, choose, forCur, wahl });
   },
   /* Ist die aktuelle Version für ihre Abgabe freigegeben, wird das festgehalten (damit die Zuordnung Version → Abgabe bleibt) */
   async markRel(cfg, row) {
@@ -300,7 +303,26 @@ const PROC = {
   async syncReleases(cfg, rows) { let n = 0; if (!this.abgaben(cfg).length) return 0; for (const r of rows) { try { if (await this.markRel(cfg, r)) n++; } catch (e) { console.warn("Abgabe", e); } } return n; },
   abgSubmit(row, key) { return this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "asub" }, { datei: row.datei }); },
   abgPin(row, key, fassung) { return this.write({ fileId: row.key, versionId: fassung, stage: key, type: "apin" }, { datei: row.datei }); },
-  abgFor(row, key) { return this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "afor" }, { datei: row.datei }); },
+  async abgFor(row, key) { const e = await this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "afor" }, { datei: row.datei }); try { await this.wahlClose(row); } catch (x) { console.warn("ToDo «Abgabe wählen»", x); } return e; },
+  /* ---- Aufgabe (ToDo) «Abgabe wählen»: für alle, die in der ersten Stufe prüfen; einmal je Version (Ereignis notify, Stufe «wahl») ---- */
+  wahlPersons(cfg, row) { const st = this.stages(cfg).find(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")); return st ? this.persons(cfg, row, st).filter(u => !this.isTest(u)) : []; },
+  async wahlTodos(cfg, rows) {
+    let sent = 0; const errors = [];
+    for (const row of rows) {
+      if (!row.file || row.mit) continue; const ab = this.abgInfo(cfg, row); if (!ab || !ab.choose) continue;
+      if (this.eventsOf(row).some(e => e.type === "notify" && e.stage === "wahl" && row.fassungen.includes(e.versionId))) continue;
+      const users = this.wahlPersons(cfg, row), todos = {}, pv = ab.choose.prev.map(a => "«" + a.name + "»").join(", ");
+      for (const u of users) { try { const t = await this.todo("Abgabe wählen: " + row.datei, "Von «" + row.datei + "» liegt eine neue Version vor. Für " + pv + " ist noch eine ältere Version vorgemerkt, aber nicht abgegeben. Bitte in Trimble Connect unter «Prüfung & Freigabe» das Dokument öffnen und wählen, für welche Abgabe die neue Version gilt. Die Prüfung beginnt erst danach.", u, 3); todos[u] = t.id; sent++; } catch (e) { errors.push(this.nameOf(u) + " (" + row.datei + "): " + e.message); } }
+      if (Object.keys(todos).length) await this.write({ fileId: row.key, versionId: row.fassung, stage: "wahl", type: "notify" }, { todos, datei: row.datei, wahl: true });
+    }
+    return { sent, errors };
+  },
+  async wahlClose(row) {
+    const evs = this.eventsOf(row), open = evs.filter(n => n.type === "notify" && n.stage === "wahl" && row.fassungen.includes(n.versionId) && !evs.some(m => m.type === "todos" && m.stage === "wahl" && m.versionId === n.versionId && m.ts >= n.ts));
+    for (const n of open) { const c = await this.content(n); let cnt = 0;
+      for (const id of Object.values(c.todos || {})) { try { await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); cnt++; } catch (e) { console.warn("ToDo nicht geschlossen", e); } }
+      await this.write({ fileId: n.fileId, versionId: n.versionId, stage: "wahl", type: "todos", value: "n" + cnt }, { grund: "Abgabe gewählt – Aufgabe geschlossen", datei: row.datei }); }
+  },
   abgSkip(row, key, on) { return this.write({ fileId: row.key, versionId: row.fassung || "x", stage: key, type: "askip", value: on ? "1" : "0" }, { datei: row.datei }); },
   /* Ein Dokument eines Pakets abgeben: vorgemerkte Version in den Zielordner der Abgabe kopieren (wenn einer gewählt ist) und festhalten */
   async abgeben(cfg, row, a) {

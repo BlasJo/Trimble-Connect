@@ -1202,11 +1202,27 @@ function abDetail(row) {
   const ab = abgOn() && PROC.abgInfo(S.cfg, row); if (!ab) return "";
   const p = row.proc, can = S.can.kopieren || S.can.verwalten;
   let h = '<h2>Abgaben</h2>' + ab.list.map(a => '<div class="vote"><span>' + abChip(a) + ' <span class="mut small">Termin ' + fmtDate(a.termin) + '</span></span><span>' + abLine(row, a) + '</span>' + (S.can.kopieren && !a.done && abCands(row, a).length > (a.pin ? 1 : 0) ? '<span class="abdb"><button class="sm" data-abpin="' + esc(a.key) + '">Andere Version vormerken …</button></span>' : '') + (S.can.kopieren && !a.done && (a.skip || abActive(row, a)) ? '<span class="abdb"><button class="sm" data-abskip="' + esc(a.key) + '" data-on="' + (a.skip ? 0 : 1) + '" title="' + (a.skip ? "Das Dokument zählt wieder zum Paket dieser Abgabe" : "Das Dokument wird für diese Abgabe ausgelassen; neue Versionen laufen direkt für die nächste Abgabe") + '">' + (a.skip ? "Wieder aufnehmen" : "Aus Paket nehmen") + '</button></span>' : '') + '</div>').join("");
+  if (ab.wahl) { const f = ab.forCur; h += '<p class="small" style="margin:6px 0 0">Version ' + row.rev + ' läuft für «' + esc(abName(ab.wahl.key)) + '» – gewählt von ' + esc(shortName(f.user)) + ' am ' + fmtDate(f.ts) + '.' + (canChoose(row) ? ' <button class="sm" data-abwahl="1" title="Die Version einer anderen Abgabe zuordnen. Die Prüfung beginnt dann für diese Abgabe neu.">Abgabe ändern …</button>' : '') + '</p>'; }
   if (PROC.eventsOf(row).some(e => e.type === "adone")) h += '<div id="abNach" data-row="' + row.n + '"><p class="small mut">Abgabe-Nachweis wird geladen …</p></div>';
   if (p.status === "released" && ab.next) h += '<p class="small" style="margin:6px 0 0">Version ' + row.rev + ' ist für «' + esc(ab.cur.name) + '» freigegeben. Soll dieselbe Version auch für «' + esc(ab.next.name) + '» gelten, muss sie dafür nochmals durch die Prüfung.' + (can ? ' <button class="sm" data-absub="' + esc(ab.next.key) + '">Version ' + row.rev + ' für «' + esc(ab.next.name) + '» einreichen …</button>' : '') + '</p>';
   return h;
 }
 
+/* Wahl der Abgabe nachträglich ändern */
+function wahlDlg(row, w) {
+  return new Promise(res => {
+    const d = document.createElement("dialog");
+    d.innerHTML = '<h2 style="margin-top:0">Abgabe für Version ' + row.rev + ' ändern</h2><p class="mut small">' + esc(row.datei) + '</p>' +
+      w.opts.map(a => '<label class="abopt' + (a.key === w.key ? " on" : "") + '"><input type="radio" name="abw" value="' + esc(a.key) + '"' + (a.key === w.key ? " checked" : "") + '> ' + abChip(a) + ' <span>Termin ' + fmtDate(a.termin) + (a.key === w.key ? ' · aktuell gewählt' : '') + '</span></label>').join("") +
+      '<p class="abw small">Wird die Abgabe geändert, beginnt die Prüfung von Version ' + row.rev + ' für die neue Abgabe von vorn. Bereits gemeldete Prüfungen dieser Version zählen dafür nicht.</p>' +
+      '<div class="btns"><button class="pri" id="wOk">Ändern</button><button id="wNo">Abbrechen</button><span class="mut small">Die Änderung steht im Verlauf.</span></div>';
+    document.body.appendChild(d);
+    const fin = v => { d.close(); d.remove(); res(v); };
+    d.querySelector("#wOk").onclick = () => { const c = d.querySelector("input[name=abw]:checked"); fin(c ? c.value : null); };
+    d.querySelector("#wNo").onclick = () => fin(null); d.addEventListener("cancel", e => { e.preventDefault(); fin(null); });
+    d.showModal();
+  });
+}
 /* Tabelle «Versionen und Abgaben» im Detailfenster: unsere Version ↔ Datei und Version beim Empfänger */
 async function fillNachweis(row) {
   const box = $("abNach"); if (!box) return;
@@ -1230,6 +1246,7 @@ function show() {
   if (S.cfg.tags && S.can.verwalten && !TC.isPopout) PROC.syncTags(S.cfg, S.rows).then(t => { if (t) fail(new Error(t.trim())); });
   { const open = S.rows.filter(openPersons), late = open.filter(r => PROC.isLate(r)).length; $("bRemind").hidden = !(S.can.verwalten && open.length); $("bRemind").textContent = "Prüfende erinnern" + (late ? " (" + late + " verspätet)" : "") + " …"; $("bRemind").classList.toggle("warnb", late > 0); }
   if (!TC.isPopout) fillTodos(false).catch(e => console.warn(e));
+  if (!TC.isPopout && abgOn()) PROC.wahlTodos(S.cfg, S.rows).then(r => { if (r.sent) toast(r.sent + " Aufgabe(n) «Abgabe wählen» in Trimble Connect erstellt."); if (r.errors.length) console.warn("ToDo «Abgabe wählen»", r.errors); }).catch(e => console.warn(e));
   if (!TC.isPopout) PROC.closeOldTodos(S.rows, S.can.verwalten).then(r => { if (r.errors.length) console.warn("ToDos nicht geschlossen", r.errors); }).catch(e => console.warn(e));
   $("sub").textContent = "Modellplan abgeglichen: " + fmtTime(Date.now());
 }
@@ -1372,6 +1389,8 @@ $("dlg").addEventListener("click", async e => {
   try {
     if (t.id === "dClose") return $("dlg").close();
     if (t.dataset.abpin) { if (await abPinFlow(row, t.dataset.abpin)) await renderDetail("Vormerkung geändert."); return; }
+    if (t.dataset.abwahl) { const ab = PROC.abgInfo(S.cfg, row), key = await wahlDlg(row, ab.wahl); if (!key || key === ab.wahl.key) return;
+      await PROC.abgFor(row, key); await afterChange("Version " + row.rev + " läuft jetzt für «" + abName(key) + "». Die Prüfung beginnt dafür neu."); renderAbg(); return; }
     if (t.dataset.abfor) { const nm = abName(t.dataset.abfor); await PROC.abgFor(row, t.dataset.abfor); await afterChange("Version " + row.rev + " läuft für «" + nm + "»."); renderAbg(); return; }
     if (t.dataset.abskip) { const on = t.dataset.on === "1", nm = abName(t.dataset.abskip);
       if (on && !await confirmDlg("Aus Paket nehmen?", "<p>«" + esc(row.datei) + "» wird für «" + esc(nm) + "» ausgelassen: Es zählt im Paket nicht mit, und neue Versionen laufen direkt für die nächste Abgabe. Das lässt sich mit «Wieder aufnehmen» rückgängig machen.</p>", "Aus Paket nehmen")) return;
