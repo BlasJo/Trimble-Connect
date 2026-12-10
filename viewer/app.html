@@ -61,13 +61,14 @@
 </section>
 
 <section id="tab-rev" hidden>
-  <p class="small mut" style="margin:2px 0 6px">Vergleicht das geöffnete Modell mit einer älteren Version derselben Datei. Die Bauteile werden über ihre GlobalId (GUID) zugeordnet; bei Bauteilen, die es in beiden Versionen gibt, werden zusätzlich die Attribute verglichen (nicht die Form).</p>
+  <p class="small mut" style="margin:2px 0 6px">Vergleicht das geöffnete Modell mit einer älteren Version derselben Datei. Die Bauteile werden über ihre GlobalId (GUID) zugeordnet; bei Bauteilen, die es in beiden Versionen gibt, werden zusätzlich die Attribute verglichen. Mit dem Haken «Geometrie vergleichen» wird auch die Geometrie verglichen: Geänderte Geometrie fällt auf, und Bauteile, die nur eine neue GUID bekommen haben, werden wiedererkannt.</p>
   <label class="f">Vergleichen mit<select id="revOld"><option value="">Lade Versionen…</option></select></label>
   <div class="chk small"><input type="checkbox" id="revShowOld" checked><label for="revShowOld">Gelöschte Bauteile im Viewer rot zeigen (blendet dafür die ältere Version zusätzlich ein)</label></div>
+  <div class="chk small revgeo"><input type="checkbox" id="revGeo" checked><label for="revGeo">Geometrie vergleichen</label><label for="revTol" class="tol">Toleranz (mm)</label><input type="number" id="revTol" value="1" min="0.01" max="1000" step="0.1" title="Abweichungen bis zu diesem Mass gelten als gleich"></div>
   <div class="btns"><button id="revRun" class="pri" disabled>Vergleichen</button><button id="revReset" class="sm">Farben zurücksetzen</button></div>
   <div id="revMsg" class="small mut"></div>
   <div class="legend small" id="revLegend">
-    <span><i style="background:#3AA35A"></i>neu</span><span><i style="background:#E6A23C"></i>geändert (Attribute)</span><span><i style="background:#C8C8C8;opacity:.55"></i>bestehend (unverändert)</span><span><i style="background:#D63C32"></i>gelöscht</span>
+    <span><i style="background:#3AA35A"></i>neu</span><span><i style="background:#E6A23C"></i>geändert (Attribute)</span><span class="g"><i style="background:#7B4FD6"></i>geändert (Geometrie)</span><span><i style="background:#C8C8C8;opacity:.55"></i>bestehend (unverändert)</span><span class="g"><i style="background:#C8C8C8;opacity:.55"></i>unverändert, nur GUID neu</span><span><i style="background:#D63C32"></i>gelöscht</span>
   </div>
   <div id="revOut" hidden></div>
 </section>
@@ -77,5 +78,5 @@
 <script src="../vendor/trimbleconnect.workspace.api.js"></script>
 <script src="../vendor/web-ifc-api-iife.js"></script>
 <script src="../vendor/xlsx.full.min.js"></script>
-<script>document.write(["shared/tc.js", "shared/bcf.js", "shared/bcfui.js", "shared/model.js", "shared/smartviews.js", "shared/ids.js", "project/process.js", "shared/plan.js", "viewer/app.js"].map(function (f) { return '<script src="../' + f + '?v=' + V + '"><\/script>'; }).join(""));</script>
+<script>document.write(["shared/tc.js", "shared/bcf.js", "shared/bcfui.js", "shared/model.js", "shared/geocmp.js", "shared/smartviews.js", "shared/ids.js", "project/process.js", "shared/plan.js", "viewer/app.js"].map(function (f) { return '<script src="../' + f + '?v=' + V + '"><\/script>'; }).join(""));</script>
 </body></html>
