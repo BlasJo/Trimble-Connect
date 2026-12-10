@@ -89,13 +89,16 @@ const TC = {
   },
 
   /* Kleine Textdatei in einen Ordner schreiben (3 Schritte gemäss REST-API) */
-  async uploadText(folderId, name, content) {
+  async uploadText(folderId, name, content) { return (await this.uploadTextFast(folderId, name, content)).fertig; },
+  /* Wie uploadText, wartet aber nicht, bis Trimble Connect die Datei verarbeitet hat: «fertig» liefert das Ergebnis später.
+     Der Inhalt ist nach dem PUT übertragen; die Abfrage danach bestätigt nur noch die Verarbeitung. */
+  async uploadTextFast(folderId, name, content) {
     const up = await this.rest("files/fs/upload?parentId=" + encodeURIComponent(folderId) + "&parentType=FOLDER", { method: "POST", body: { name } });
     const url = up && up.contents && up.contents[0] && up.contents[0].url;
     if (!url) throw new Error("Keine Upload-Adresse erhalten: " + JSON.stringify(up).slice(0, 300));
     const put = await fetch(url, { method: "PUT", body: new Blob([content]) });
     if (!put.ok) throw new Error("Upload HTTP " + put.status);
-    return this.rest("files/fs/upload?uploadId=" + encodeURIComponent(up.uploadId) + "&wait=true");
+    return { fertig: this.rest("files/fs/upload?uploadId=" + encodeURIComponent(up.uploadId) + "&wait=true") };
   },
 
   async downloadUrl(fileId, versionId) {

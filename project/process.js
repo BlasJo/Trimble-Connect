@@ -77,17 +77,49 @@ const PROC = {
   async load() {
     const f = await this.getFolder(false);
     let items = f ? await TC.items(f.id) || [] : [];
-    /* Protokoll aus der früheren Ablage «00_Freigabe/Protokoll» weiterhin mitlesen */
-    try { const o = await TC.oldFolder(), of = o && (await TC.items(o.id) || []).find(i => i.type === "FOLDER" && i.name === this.FOLDER); if (of) items = items.concat(await TC.items(of.id) || []); } catch (e) { console.warn("Altes Protokoll nicht lesbar", e); }
-    this.events = items.map(i => this.parseName(i)).filter(Boolean).sort((a, b) => a.ts - b.ts);
+    /* Protokoll aus der früheren Ablage «00_Freigabe/Protokoll» weiterhin mitlesen (ändert sich nicht mehr, darum nur einmal je Sitzung gelesen) */
+    if (!this._alt) { try { const o = await TC.oldFolder(), of = o && (await TC.items(o.id) || []).find(i => i.type === "FOLDER" && i.name === this.FOLDER); this._alt = of ? await TC.items(of.id) || [] : []; } catch (e) { console.warn("Altes Protokoll nicht lesbar", e); } }
+    if (this._alt) items = items.concat(this._alt);
+    const evs = items.map(i => this.parseName(i)).filter(Boolean), da = new Set(evs.map(e => e.name));
+    /* Eben geschriebene Einträge, die Trimble Connect noch nicht auflistet, bleiben erhalten */
+    for (const [n, e] of this._pend) { if (da.has(n) || (!e.pending && Date.now() - e.ts > 300000)) this._pend.delete(n); else evs.push(e); }
+    this.events = evs.sort((a, b) => a.ts - b.ts);
     return this.events;
   },
-  async write(ev, content) {
+  /* ---- Arbeiten im Hintergrund: Der Klick ist bestätigt, sobald der Eintrag übertragen ist; Aufgaben, Kennungen und Listen folgen danach.
+     Unten rechts steht, was noch läuft; Fehler bleiben stehen, bis sie geschlossen werden. ---- */
+  _pend: new Map(), _bg: { n: 0, errs: [], wait: [] }, onBgIdle: null,
+  bg(label, fn) {
+    const b = this._bg; b.n++; this.bgShow();
+    return Promise.resolve().then(fn).catch(e => { console.warn("Hintergrund: " + label, e); b.errs.push(label + ": " + String((e && e.message) || e).slice(0, 300)); })
+      .then(() => { b.n--; this.bgShow(); if (!b.n) { for (const r of b.wait.splice(0)) r(); try { if (this.onBgIdle) this.onBgIdle(); } catch (e) { console.warn(e); } } });
+  },
+  bgIdle() { return this._bg.n ? new Promise(r => this._bg.wait.push(r)) : Promise.resolve(); },
+  bgShow() {
+    if (typeof document === "undefined" || !document.body) return; const b = this._bg;
+    let el = document.getElementById("bgInfo");
+    if (!el) { el = document.createElement("div"); el.id = "bgInfo"; el.setAttribute("role", "status"); el.style.cssText = "position:fixed;right:10px;bottom:10px;z-index:2147483000;max-width:min(420px,92vw);font:13px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;gap:6px;align-items:flex-end";
+      (document.querySelector("dialog[open]") || document.body).appendChild(el);
+      el.addEventListener("click", e => { if (e.target.closest("[data-bgx]")) { b.errs.length = 0; this.bgShow(); } });
+      if (!this._bgUnload) { this._bgUnload = true; window.addEventListener("beforeunload", e => { if (this._bg.n) { e.preventDefault(); e.returnValue = ""; } }); } }
+    /* über einem offenen Fenster sichtbar bleiben */
+    const top = [...document.querySelectorAll("dialog[open]")].pop() || document.body; if (el.parentNode !== top) top.appendChild(el);
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    el.innerHTML = (b.n ? '<div style="background:#1f2937;color:#fff;border-radius:6px;padding:6px 10px;box-shadow:0 2px 8px rgba(0,0,0,.25)">Wird im Hintergrund nachgeführt … (' + b.n + ')</div>' : "") +
+      (b.errs.length ? '<div style="background:#fff;color:#7f1d1d;border:1px solid #b91c1c;border-radius:6px;padding:8px 10px;box-shadow:0 2px 8px rgba(0,0,0,.25)"><b>Im Hintergrund nicht gelungen</b><ul style="margin:4px 0;padding-left:18px">' + b.errs.map(x => "<li>" + esc(x) + "</li>").join("") + '</ul><button data-bgx="1">Schliessen</button></div>' : "");
+    el.hidden = !b.n && !b.errs.length;
+  },
+  /* Eintrag ins Protokoll. Standard: zurück, sobald der Inhalt übertragen ist; die Bestätigung von Trimble Connect folgt im Hintergrund.
+     opt.wait: erst zurück, wenn andere den Eintrag sehen (für die Sperre beim Abgeben). */
+  async write(ev, content, opt) {
     const f = await this.getFolder(true), now = new Date();
     const name = [this.stamp(now), ev.fileId, ev.versionId, ev.stage, ev.type, ev.value || "x", TC.user.id, "json"].join(".");
-    const up = await TC.uploadText(f.id, name, JSON.stringify(Object.assign({ zeit: now.toISOString(), von: TC.user.email }, this.realId && TC.user.id !== this.realId ? { test: true, ausgefuehrtVon: this.nameOf(this.realId) } : {}, content || {}), null, 1));
-    const e = { ts: now.getTime(), fileId: ev.fileId, versionId: ev.versionId, stage: ev.stage, type: ev.type, value: ev.value || "x", user: TC.user.id, itemId: up && (up.fileId || (up.file && up.file.id)), name, content: content || {} };
-    this.events.push(e);
+    const up = await TC.uploadTextFast(f.id, name, JSON.stringify(Object.assign({ zeit: now.toISOString(), von: TC.user.email }, this.realId && TC.user.id !== this.realId ? { test: true, ausgefuehrtVon: this.nameOf(this.realId) } : {}, content || {}), null, 1));
+    const e = { ts: now.getTime(), fileId: ev.fileId, versionId: ev.versionId, stage: ev.stage, type: ev.type, value: ev.value || "x", user: TC.user.id, itemId: null, name, content: content || {}, pending: true };
+    this.events.push(e); this._pend.set(name, e);
+    const fin = up.fertig.then(r => { e.itemId = (r && (r.fileId || (r.file && r.file.id))) || null; e.pending = false; },
+      err => { this._pend.delete(name); const i = this.events.indexOf(e); if (i >= 0) this.events.splice(i, 1); throw new Error("Der Eintrag «" + ((content && content.datei) || ev.type) + "» wurde von Trimble Connect nicht bestätigt (" + String((err && err.message) || err).slice(0, 120) + "). Bitte die Ansicht aktualisieren und den Schritt bei Bedarf wiederholen."); });
+    if (opt && opt.wait) await fin; else this.bg("Protokoll", () => fin);
     return e;
   },
   async content(ev) {
@@ -310,7 +342,7 @@ const PROC = {
   async syncReleases(cfg, rows) { let n = 0; if (!this.abgaben(cfg).length) return 0; for (const r of rows) { try { if (await this.markRel(cfg, r)) n++; } catch (e) { console.warn("Abgabe", e); } } return n; },
   abgSubmit(row, key) { return this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "asub" }, { datei: row.datei }); },
   abgPin(row, key, fassung) { return this.write({ fileId: row.key, versionId: fassung, stage: key, type: "apin" }, { datei: row.datei }); },
-  async abgFor(row, key) { const e = await this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "afor" }, { datei: row.datei }); try { await this.wahlClose(row); } catch (x) { console.warn("ToDo «Abgabe wählen»", x); } return e; },
+  async abgFor(row, key) { const e = await this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "afor" }, { datei: row.datei }); this.bg("Aufgabe «Abgabe wählen» schliessen", () => this.wahlClose(row)); return e; },
   /* ---- Aufgabe (ToDo) «Abgabe wählen»: für alle, die in der ersten Stufe prüfen; einmal je Version (Ereignis notify, Stufe «wahl») ---- */
   wahlPersons(cfg, row) { const st = this.stages(cfg).find(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")); return st ? this.persons(cfg, row, st).filter(u => !this.isTest(u)) : []; },
   async wahlTodos(cfg, rows) {
@@ -334,7 +366,7 @@ const PROC = {
   /* Gleichzeitiges Abgeben verhindern: Jede Person meldet zuerst an, was sie abgeben will (Ereignis alock). Wer für dasselbe Dokument und dieselbe Abgabe
      in den letzten 3 Minuten früher angemeldet hat, hat Vorrang. Gibt die Liste zurück, die diese Person abgeben darf, und die Namen der anderen. */
   async abgSperre(list) {
-    for (const x of list) await this.write({ fileId: x.r.key, versionId: x.a.pin.f, stage: x.a.key, type: "alock" }, { datei: x.r.datei });
+    await Promise.all(list.map(x => this.write({ fileId: x.r.key, versionId: x.a.pin.f, stage: x.a.key, type: "alock" }, { datei: x.r.datei }, { wait: true })));
     await this.load(); const jetzt = Date.now(), frei = [], besetzt = [];
     for (const x of list) { const l = this.eventsOf(x.r).filter(e => e.type === "alock" && e.stage === x.a.key && e.versionId === x.a.pin.f && jetzt - e.ts < 180000), mine = l.filter(e => e.user === TC.user.id).pop();
       const vor = l.find(e => e.user !== TC.user.id && mine && (e.ts < mine.ts || (e.ts === mine.ts && e.user < TC.user.id)));
@@ -362,12 +394,13 @@ const PROC = {
     if (a.zielOrdnerId && cur) for (const f of row.begleit || []) { try { const z2 = { zielOrdnerId: a.zielOrdnerId, quellOrdnerId: "", zielMap: {} }, bt = this.copyTarget(z2, f.parentId, f.path); if (!bt || f.parentId === bt.id) continue;
       const bf = bt.id || await this.ensureFolder(z2, bt.path), br = await TC.rest("files", { method: "POST", body: { parentId: bf, parentType: "FOLDER", fromFileVersionId: f.versionId, mergeExisting: true } }); begleit.push(f.name);
       /* Die Begleitdatei trägt beim Empfänger dieselbe Kennung wie das Hauptdokument */
-      if (cfg.tags) { try { const bz = await this.zielDatei(bf, f.name, br); if (bz.id) { await this.tagSet(a.name, bz.id); await this.tagUnset(this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a.name).concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), bz.id); } } catch (e) { console.warn("Kennung der Begleitdatei nicht gesetzt", e); } }
+      if (cfg.tags) this.bg("Kennung der Begleitdatei «" + f.name + "»", async () => { const bz = await this.zielDatei(bf, f.name, br); if (bz.id) await Promise.all([this.tagSet(a.name, bz.id), this.tagUnset(this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a.name).concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), bz.id)]); });
       } catch (e) { console.warn("Begleitdatei nicht kopiert", f.name, e); } }
     /* Kennungen sofort setzen: Abgabe an der Kopie beim Empfänger, «abgegeben: …» an unserer Datei. Frühere Kennungen räumt der nächste Abgleich auf. */
-    if (cfg.tags) { try { const andere = this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a.name);
-      if (ziel && ziel.id) { await this.tagSet(a.name, ziel.id); await this.tagUnset(andere.concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), ziel.id); }
-      await this.tagSet(this.TAG_ABG + a.name, row.file.id); await this.tagUnset(andere.map(n => this.TAG_ABG + n), row.file.id); } catch (e) { console.warn("Kennung der Abgabe nicht gesetzt", e); } }
+    if (cfg.tags) { const andere = this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a.name);
+      this.bg("Kennungen zu «" + row.datei + "»", () => Promise.all([
+        ziel && ziel.id ? this.tagSet(a.name, ziel.id) : null, ziel && ziel.id ? this.tagUnset(andere.concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), ziel.id) : null,
+        this.tagSet(this.TAG_ABG + a.name, row.file.id), this.tagUnset(andere.map(n => this.TAG_ABG + n), row.file.id)])); }
     return this.write({ fileId: row.key, versionId: pin.f, stage: a.key, type: "adone", value: "d" + this.dayStamp(a.termin) + (ziel && ziel.rev ? "v" + ziel.rev : "") + (links && links.fehlend.length ? "l" + links.fehlend.length : "") }, { datei: row.datei, abgabe: a.name, termin: a.termin, zielPfad, begleitdateien: begleit, links, linkText: this.linkText(links), zielOrdnerId: ziel ? ziel.ordnerId : null, zielFileId: ziel ? ziel.id : null, zielVersionId: ziel ? ziel.versionId : null, zielRevision: ziel ? ziel.rev : null, tcVersionId: ver || null, revision: c.revision ?? (cur && typeof row.file.revision === "number" ? row.file.revision : null), ohneTermin: !!a.frei });
   },
   /* ---- Übersteuern (Direkt freigeben): bewusste Ausnahme, immer mit Grund und Bemerkung im Protokoll ----
@@ -386,11 +419,13 @@ const PROC = {
     const wert = o.umfang === "stufe" ? "stufe" : o.pruefung === "weiter" ? "weiter" : "schluss";
     const uebersprungen = offen.map(st => ({ stufe: st.name, offen: st.persons.filter(u => !st.votes[u]).map(nm), stimmen: Object.values(st.votes).map(v => nm(v.user) + ": " + this.VOTES[v.value]) }));
     const text = "Übersteuert durch " + nm(TC.user.id) + (o.vertretung ? " in Vertretung von " + nm(o.vertretung) : "") + " · Grund: " + o.grund + " · " + o.bemerkung;
-    for (const [i, st] of offen.entries()) {
+    /* Aufgaben der übersteuerten Stufen: Kommentar und Abschluss folgen im Hintergrund */
+    this.bg("Aufgaben zu «" + row.datei + "» (übersteuert)", async () => { for (const st of offen) {
       const ids = (st.notifies || []).length || st.notify ? await this.stageTodos(st) : {};
-      for (const u of st.persons.filter(x => !st.votes[x])) { const id = ids[u]; if (!id) continue;
+      await Promise.all(st.persons.filter(x => !st.votes[x]).map(async u => { const id = ids[u]; if (!id) return;
         try { await TC.rest("comments", { method: "POST", body: { objectId: id, objectType: "TODO", description: (wert === "weiter" ? "Das Dokument wurde abgegeben, bevor die Prüfung abgeschlossen ist. Deine Prüfung bleibt offen. " : "Diese Prüfung ist nicht mehr nötig. ") + text } }); } catch (e) { console.warn("Kommentar im ToDo beim Übersteuern", e); }
-        if (wert !== "weiter") { try { await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); } catch (e) { console.warn("ToDo beim Übersteuern nicht geschlossen", e); } } }
+        if (wert !== "weiter") await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); })); } });
+    for (const [i, st] of offen.entries()) {
       if (wert === "weiter") continue;
       /* Zurückgewiesene oder mit «nicht i.O.» belastete Stufe: zuerst zurücksetzen, sonst bliebe das Dokument zurückgewiesen */
       if (i === 0 && (p.status === "rejected" || st.complete || Object.values(st.votes).some(v => v.value === "nok"))) await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "undo" }, { datei: row.datei, grund: "Übersteuert" });
@@ -399,7 +434,7 @@ const PROC = {
     /* Vertretung (Fall 2): die vertretene Person und die Prüfenden der ersten Stufe (in der Regel die Zeichnerin) erhalten eine Aufgabe zur Kenntnis */
     const info = {};
     if (o.fall === 2) { const st1 = this.stages(cfg).find(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")), an = [...new Set([o.vertretung].concat(st1 ? this.persons(cfg, row, st1) : []))].filter(u => u && u !== TC.user.id && !this.isTest(u));
-      for (const u of an) { try { const t = await this.todo("Zur Kenntnis – übersteuert: " + row.datei, "Das Dokument «" + row.datei + "» wurde übersteuert, ohne dass du daran beteiligt warst. " + text + (abg ? " · Abgabe «" + abg.name + "»" : "") + ". Diese Aufgabe dient nur der Information; du kannst sie schliessen, wenn du es gesehen hast.", u, 7); info[u] = t.id; } catch (e) { console.warn("Meldung zur Vertretung", e); } } }
+      await Promise.all(an.map(async u => { try { const t = await this.todo("Zur Kenntnis – übersteuert: " + row.datei, "Das Dokument «" + row.datei + "» wurde übersteuert, ohne dass du daran beteiligt warst. " + text + (abg ? " · Abgabe «" + abg.name + "»" : "") + ". Diese Aufgabe dient nur der Information; du kannst sie schliessen, wenn du es gesehen hast.", u, 7); info[u] = t.id; } catch (e) { console.warn("Meldung zur Vertretung", e); } })); }
     return this.write({ fileId: row.key, versionId: row.fassung, stage: abg ? abg.key : "all", type: "ovr", value: wert }, { datei: row.datei, infoTodos: info, informiert: Object.keys(info).map(nm), grund: o.grund, bemerkung: o.bemerkung, fall: o.fall, vertretung: o.vertretung ? nm(o.vertretung) : null, vertretungId: o.vertretung || null, uebersprungen, standVorher: p.status, abgabe: abg ? abg.name : null, termin: abg ? abg.termin : null, tcFileId: row.file.id, tcVersionId: row.file.versionId, revision: typeof row.file.revision === "number" ? row.file.revision : null });
   },
   /* ---- Abgabe-Nachweis: welche Datei und Version ist beim Empfänger entstanden? ---- */
@@ -570,7 +605,7 @@ const PROC = {
       text = "Das Modell «" + row.datei + "» wurde in der Stufe «" + s.name + "» zurückgewiesen. Bitte überarbeiten und als neue Version hochladen; die Prüfung beginnt dann wieder bei der ersten Stufe.\n\nPrüfungen:\n" + lines.join("\n");
     }
     if (!stage) return { sent: 0, errors };
-    for (const u of targets) { if (this.isTest(u)) continue; try { const t = await this.todo(title, text, u, days); todos[u] = t.id; } catch (e) { errors.push(nameOf(u) + ": " + e.message); } }
+    await Promise.all(targets.map(async u => { if (this.isTest(u)) return; try { const t = await this.todo(title, text, u, days); todos[u] = t.id; } catch (e) { errors.push(nameOf(u) + ": " + e.message); } }));
     await this.write({ fileId, versionId, stage, type: "notify" }, { todos, datei: row.datei });
     return { sent: Object.keys(todos).length, errors, stage };
   },
@@ -678,11 +713,13 @@ const PROC = {
       }
     }
     await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "vote", value: val }, content);
-    await this.closeOwnTodo(st);
-    try { await this.markRel(cfg, row); } catch (e) { console.warn("Abgabe", e); }
-    const n = await this.notifyNext(cfg, row);
-    msg += await this.syncTags(cfg, [row]);
-    return { saved: true, message: msg + this.notifyText(n), notified: true };
+    /* Gespeichert ist die Prüfung mit dem Eintrag. Eigene Aufgabe schliessen, nächste Stufe benachrichtigen und Kennungen folgen gleichzeitig im Hintergrund. */
+    this.bg("Aufgaben und Kennungen zu «" + row.datei + "»", async () => {
+      const rs = await Promise.allSettled([this.closeOwnTodo(st), (async () => { try { await this.markRel(cfg, row); } catch (e) { console.warn("Abgabe", e); } return this.notifyNext(cfg, row); })(), this.syncTags(cfg, [row])]);
+      const f = []; if (rs[1].status === "rejected") f.push("Benachrichtigung: " + rs[1].reason.message); else if (rs[1].value.errors.length) f.push("Nicht benachrichtigt: " + rs[1].value.errors.join("; "));
+      if (rs[2].status === "fulfilled" && rs[2].value) f.push(rs[2].value.trim()); if (f.length) throw new Error(f.join(" "));
+    });
+    return { saved: true, message: msg + " Aufgaben und Kennungen werden im Hintergrund nachgeführt.", notified: true };
   },
   /* Personen zur Auswahl im BCF-Fenster */
   people() { return this.members.filter(m => m.email).map(m => ({ email: m.email, name: this.nameOf(m.id) })); },
@@ -720,16 +757,18 @@ const PROC = {
   },
   /* Eine Kennung an einer Datei setzen (legt die Kennung an, wenn es sie noch nicht gibt) */
   async tagSet(text, id) {
-    const pid = TC.project.id, all = await TC.rest("tags?projectId=" + encodeURIComponent(pid)) || [], vars = this.tagVariants(text); let t = all.find(x => vars.includes(x.label)), err = null;
-    for (let i = Math.min(this.tagStyle, vars.length - 1); !t && i < vars.length; i++) { try { t = await TC.rest("tags", { method: "POST", body: { label: vars[i], projectId: pid, description: this.TAG_NOTE } }); } catch (e) { err = e; t = null; } }
+    const pid = TC.project.id, all = await this.tagList(), vars = this.tagVariants(text); let t = all.find(x => vars.includes(x.label)), err = null;
+    for (let i = Math.min(this.tagStyle, vars.length - 1); !t && i < vars.length; i++) { try { t = await TC.rest("tags", { method: "POST", body: { label: vars[i], projectId: pid, description: this.TAG_NOTE } }); all.push(t); } catch (e) { err = e; t = null; } }
     if (!t) throw err || new Error("Kennung konnte nicht angelegt werden");
     return this.tagObjs(t.id, "POST", [id]);
   },
   /* Kennungen mit diesen Bezeichnungen von einer Datei entfernen (was nicht gesetzt ist, wird übergangen) */
   async tagUnset(texts, id) {
-    const all = await TC.rest("tags?projectId=" + encodeURIComponent(TC.project.id)) || [], vars = texts.flatMap(t => this.tagVariants(t));
-    for (const t of all) if (vars.includes(String(t.label))) { try { await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects", { method: "DELETE", body: [{ id, objectType: "FILE" }] }); } catch (e) { /* war nicht gesetzt */ } }
+    const all = await this.tagList(), vars = texts.flatMap(t => this.tagVariants(t));
+    await Promise.all(all.filter(t => vars.includes(String(t.label))).map(async t => { try { await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects", { method: "DELETE", body: [{ id, objectType: "FILE" }] }); } catch (e) { /* war nicht gesetzt */ } }));
   },
+  /* Liste der Kennungen im Projekt, zwei Minuten gemerkt (spart beim Abgeben vieler Dateien je Datei mehrere Abfragen) */
+  async tagList() { const c = this._tagL; if (c && Date.now() - c.ts < 120000) return c.all; const all = await TC.rest("tags?projectId=" + encodeURIComponent(TC.project.id)) || []; this._tagL = { all, ts: Date.now() }; return all; },
   /* Kennung an Dateien setzen oder entfernen. Dateien, die es in Trimble Connect nicht mehr gibt (gelöscht und z. B. neu hochgeladen), werden übersprungen und gemerkt, statt den ganzen Abgleich scheitern zu lassen. */
   _tagDead: new Set(),
   async tagObjs(tid, method, ids) {
@@ -743,15 +782,17 @@ const PROC = {
   /* Gleicht die Kennungen der übergebenen Modelle ab. Gibt einen kurzen Hinweistext zurück (leer, wenn alles in Ordnung oder ausgeschaltet). */
   async syncTags(cfg, rows) {
     if (!cfg.tags) return "";
-    this.tagChanges = 0; this.tagError = "";
+    this.tagChanges = 0; this.tagError = ""; let gemerkt = false;
     try {
-      const pid = TC.project.id, all = (await TC.rest("tags?projectId=" + encodeURIComponent(pid)) || []).filter(t => this.tagOurs(cfg, t));
+      /* Einzelne Dokumente: mit dem gemerkten Stand des letzten vollen Abgleichs arbeiten (keine Abfragen); sonst alles neu lesen, je Kennung gleichzeitig */
+      const kurz = rows.length <= 5 && this._tagC && Date.now() - this._tagC.ts < 600000; gemerkt = kurz;
+      const pid = TC.project.id, all = kurz ? this._tagC.all : (await TC.rest("tags?projectId=" + encodeURIComponent(pid)) || []).filter(t => this.tagOurs(cfg, t));
       const live = this.tagNames(cfg).flatMap(x => this.tagVariants(x));
       /* Kopien beim Empfänger tragen den Namen der zuletzt abgegebenen Abgabe statt des Prüfstatus; unsere Datei trägt zusätzlich «abgegeben: …» */
       const ziel = this.zielPfade(cfg), pathOf = new Map((TC.lastFiles || []).map(f => [f.id, f.path || ""])), inZiel = id => ziel.some(p => (pathOf.get(id) || "\u0000").startsWith(p));
       const abName = k => (this.abgaben(cfg).find(a => a.key === k) || {}).name || "";
-      const has = new Map(); // Datei-ID -> [Tag]
-      for (const t of all) for (const o of (await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects") || [])) { const id = o.id || (o.object && o.object.id); if (id) (has.get(id) || has.set(id, []).get(id)).push(t); }
+      const has = kurz ? this._tagC.has : new Map(); // Datei-ID -> [Tag]
+      if (!kurz) { await Promise.all(all.map(async t => { for (const o of (await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects") || [])) { const id = o.id || (o.object && o.object.id); if (id) (has.get(id) || has.set(id, []).get(id)).push(t); } })); this._tagC = { all, has, ts: Date.now() }; }
       const add = new Map(), del = new Map(); let n = 0;
       for (const row of rows) {
         if (!row.file) continue;
@@ -767,7 +808,7 @@ const PROC = {
           want.forEach((w, i) => { if (!(has.get(id) || []).some(t => vars[i].includes(t.label))) (add.get(w) || add.set(w, []).get(w)).push(id); });
         }
       }
-      for (const [tid, ids] of del) n += await this.tagObjs(tid, "DELETE", ids);
+      await Promise.all([...del].map(async ([tid, ids]) => { n += await this.tagObjs(tid, "DELETE", ids); for (const id of ids) has.set(id, (has.get(id) || []).filter(t => t.id !== tid)); }));
       for (const [text, ids] of add) {
         const vars = this.tagVariants(text); let t = all.find(x => vars.includes(x.label)), err = null;
         for (let i = Math.min(this.tagStyle, vars.length - 1); !t && i < vars.length; i++) {
@@ -775,12 +816,12 @@ const PROC = {
           catch (e) { err = e; t = null; }
         }
         if (!t) throw err || new Error("Kennung konnte nicht angelegt werden");
-        n += await this.tagObjs(t.id, "POST", ids);
+        n += await this.tagObjs(t.id, "POST", ids); for (const id of ids) (has.get(id) || has.set(id, []).get(id)).push(t);
       }
-      for (const t of all) if (!live.includes(String(t.label))) { try { /* frühere Bezeichnungen (z. B. «Stufe 1» oder umbenannte Stufen) aufräumen */ await TC.rest("tags/" + encodeURIComponent(t.id), { method: "DELETE" }); } catch (e) { /* alte lange Kennung bleibt ungenutzt stehen */ } }
+      if (!kurz) for (const t of all) if (!live.includes(String(t.label))) { try { /* frühere Bezeichnungen (z. B. «Stufe 1» oder umbenannte Stufen) aufräumen */ await TC.rest("tags/" + encodeURIComponent(t.id), { method: "DELETE" }); } catch (e) { /* alte lange Kennung bleibt ungenutzt stehen */ } }
       this.tagChanges = n;
       return "";
-    } catch (e) { this.tagError = String((e && e.message) || e); return " Der Status konnte nicht als Kennung an die Datei gesetzt werden (" + this.tagError.slice(0, 140) + ")."; }
+    } catch (e) { if (gemerkt) { this._tagC = null; return this.syncTags(cfg, rows); /* gemerkter Stand war überholt: einmal mit frischem Stand wiederholen */ } this.tagError = String((e && e.message) || e); return " Der Status konnte nicht als Kennung an die Datei gesetzt werden (" + this.tagError.slice(0, 140) + ")."; }
   },
 
   /* ---- Freigegebene Modelle in den Zielordner kopieren ---- */
@@ -801,7 +842,9 @@ const PROC = {
     return { path, id: hit ? hit.id : null, fest: false };
   },
   /* Ordner zu einem Pfad liefern; fehlende Unterordner werden unter dem Zielordner angelegt */
-  async ensureFolder(cfg, path) {
+  /* nacheinander, damit gleichzeitiges Abgeben denselben Unterordner nicht doppelt anlegt */
+  ensureFolder(cfg, path) { const p = (this._ef || Promise.resolve()).then(() => this.ensureFolder1(cfg, path)); this._ef = p.catch(() => {}); return p; },
+  async ensureFolder1(cfg, path) {
     const fo = TC.folders, hit = fo.find(f => f.path === path); if (hit) return hit.id;
     const ziel = fo.find(f => f.id === cfg.zielOrdnerId);
     if (!ziel || !path.startsWith(ziel.path)) throw new Error("Der Ordner «" + path + "» liegt nicht im Zielordner.");

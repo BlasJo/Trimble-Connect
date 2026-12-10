@@ -1241,11 +1241,15 @@ async function abGo(id, ns) {
   /* Stand neu lesen: hat inzwischen jemand anderes abgegeben oder anders vorgemerkt, gilt das (nichts doppelt kopieren) */
   $("sub").textContent = "Prüfe den aktuellen Stand…"; let gesperrt = [];
   try { const sp = await PROC.abgSperre(list); gesperrt = sp.besetzt; list.length = 0; list.push(...sp.frei); } catch (e) { console.warn("Sperre beim Abgeben", e); try { await PROC.load(); } catch (e2) { console.warn(e2); } }
-  for (const x of list) { $("sub").textContent = "Gebe ab… " + (ok + dup + errs.length + 1) + " von " + list.length;
+  /* Dokumente gleichzeitig (höchstens vier aufs Mal), Modelle danach einzeln: Ihre Links brauchen die schon abgegebenen Dokumente */
+  const eins = async x => { $("sub").textContent = "Gebe ab… " + (ok + dup + errs.length + 1) + " von " + list.length;
     const a = ((PROC.abgInfo(S.cfg, x.r) || {}).list || []).find(y => y.key === x.a.key);
-    if (!a || a.done || a.skip || !a.pin) { dup++; continue; }
-    try { await PROC.abgeben(S.cfg, x.r, a); ok++; } catch (e) { errs.push(x.r.datei + ": " + e.message); } }
-  $("sub").textContent = ok ? "Schreibe die Abgabeliste…" : ""; const lt = ok ? await abListe([p.zielOrdnerId]) : "";
+    if (!a || a.done || a.skip || !a.pin) { dup++; return; }
+    try { await PROC.abgeben(S.cfg, x.r, a); ok++; } catch (e) { errs.push(x.r.datei + ": " + e.message); } };
+  const istIfc = x => /\.ifc$/i.test((x.r.file || {}).name || x.r.datei || ""), doks = list.filter(x => !istIfc(x));
+  await Promise.all([0, 1, 2, 3].map(async () => { while (doks.length) await eins(doks.shift()); }));
+  for (const x of list.filter(istIfc)) await eins(x);
+  $("sub").textContent = ""; const lt = ok ? await abListe([p.zielOrdnerId]) : "";
   $("sub").textContent = ""; abRefresh();
   if (gesperrt.length) dup += gesperrt.length;
   let nl = ""; if (ok && PROC.linkOn(S.cfg)) { try { const m = await PROC.linksMoeglich(S.cfg, S.rows); if (m.length) nl = " Bei " + m.length + (m.length === 1 ? " abgegebenen Modell" : " abgegebenen Modellen") + " lassen sich jetzt Links nachliefern (Filter «Abgabe: Links unvollständig»)."; } catch (e) { console.warn(e); } }
@@ -1278,9 +1282,10 @@ async function logoJpeg() {
 /* Nach dem Abgeben: Abgabeliste in jedem betroffenen Zielordner neu schreiben. Scheitert das, gilt die Abgabe trotzdem – es wird nur gemeldet. */
 async function abListe(zielIds) {
   const ids = [...new Set(zielIds.filter(Boolean))]; if (!ids.length) return "";
-  const logo = await logoJpeg(), errs = [];
-  for (const id of ids) { try { await PROC.abgabeliste(S.cfg, S.rows, id, logo); } catch (e) { errs.push(e.message); } }
-  return errs.length ? " Die Abgabeliste konnte nicht geschrieben werden: " + errs.join(" · ") : " Abgabeliste im Zielordner aktualisiert.";
+  /* im Hintergrund und nacheinander: mehrere Abgaben kurz hintereinander schreiben nicht gleichzeitig in dieselbe Liste */
+  const lauf = async () => { const logo = await logoJpeg(), errs = []; for (const id of ids) { try { await PROC.abgabeliste(S.cfg, S.rows, id, logo); } catch (e) { errs.push(e.message); } } if (errs.length) throw new Error("Die Abgabeliste konnte nicht geschrieben werden: " + errs.join(" · ")); };
+  const q = (abListe.q || Promise.resolve()).then(lauf); abListe.q = q.catch(() => {}); PROC.bg("Abgabeliste", () => q);
+  return " Die Abgabeliste im Zielordner wird im Hintergrund aktualisiert.";
 }
 async function abFreeFlow(r) {
   const key = await freeDlg(r); if (!key) return;
@@ -1573,12 +1578,13 @@ async function openDetail(row) { detailRow = row; $("dlgBody").textContent = "La
 async function afterChange(text, notified) {
   /* Zuerst sofort die Ansicht nachführen; Benachrichtigungen folgen danach */
   detailRow.proc = PROC.state(S.cfg, detailRow); revInfo(detailRow); PLAN.linkProc(S.rows);
-  renderPlan(); renderMine(); await renderDetail(text + (notified ? "" : " Benachrichtigungen werden erstellt…"));
+  renderPlan(); renderMine(); await renderDetail(text + (notified ? "" : " Benachrichtigungen folgen im Hintergrund."));
   if (notified) return;
-  const row = detailRow, n = await PROC.notifyNext(S.cfg, row);
-  row.proc = PROC.state(S.cfg, row); revInfo(row); PLAN.linkProc(S.rows); renderPlan(); renderMine();
-  if (detailRow === row && $("dlg").open) await renderDetail(text + PROC.notifyText(n));
+  const row = detailRow;
+  PROC.bg("Benachrichtigung zu «" + row.datei + "»", async () => { const n = await PROC.notifyNext(S.cfg, row); if (n.errors && n.errors.length) throw new Error("Nicht benachrichtigt: " + n.errors.join("; ")); });
 }
+/* Sobald im Hintergrund alles nachgeführt ist: Listen mit dem neuen Stand zeigen */
+PROC.onBgIdle = () => { if (!S.rows || !S.rows.length) return; for (const r of S.rows) { r.proc = PROC.state(S.cfg, r); revInfo(r); } PLAN.linkProc(S.rows); renderAbg(); renderPlan(); renderMine(); };
 $("dlg").addEventListener("click", async e => {
   const t = e.target.closest("button, a"); if (!t) return;
   const row = detailRow;
