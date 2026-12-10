@@ -418,7 +418,7 @@ const PROC = {
   /* Version beim Empfänger aus dem Ereignis (steht im Dateinamen des Protokolls, darum ohne Nachladen lesbar) */
   zielRev(e) { const m = /v(\d+)/.exec(String((e && e.value) || "")); return m ? +m[1] : null; },
   /* Letzter Stand einer Abgabe beim Empfänger: die Abgabe selbst oder ein späterer «Nachtrag Links» (alink) */
-  zielStand(row, done) { if (!done) return null; return this.eventsOf(row).filter(e => e.type === "alink" && e.stage === done.stage && e.versionId === done.versionId && e.ts > done.ts).pop() || done; },
+  zielStand(row, done) { if (!done) return null; return this.eventsOf(row).filter(e => (e.type === "alink" || e.type === "arest") && e.stage === done.stage && e.versionId === done.versionId && e.ts > done.ts).pop() || done; },
   linkFehl(row, done) { const m = /l(\d+)$/.exec(String((this.zielStand(row, done) || {}).value || "")); return m ? +m[1] : 0; },
 
   /* ---- Links im Modell: beim Abgeben eines IFC die Verweise auf Dokumente eintragen (PropertySet mit Name und Link je Dokument) ---- */
@@ -435,7 +435,7 @@ const PROC = {
     for (const r of this.planRows || []) for (const n of [r.datei].concat(r.namen || [])) if (n && !by.has(n.toLowerCase())) by.set(n.toLowerCase(), r.mit || r);
     for (const n of names) { const r = by.get(String(n).toLowerCase()); if (!r) { out.set(n, { fehlt: "unbekannt" }); continue; }
       let id = null, ver = null;
-      for (const e of this.eventsOf(r).filter(e => (e.type === "adone" || e.type === "alink") && keys.includes(e.stage)).reverse()) { const c = await this.content(e); if (c.zielFileId) { id = c.zielFileId; ver = c.zielVersionId; break; } }
+      for (const e of this.eventsOf(r).filter(e => (e.type === "adone" || e.type === "alink" || e.type === "arest") && keys.includes(e.stage)).reverse()) { const c = await this.content(e); if (c.zielFileId) { id = c.zielFileId; ver = c.zielVersionId; break; } }
       out.set(n, id ? { link: L.form.split("{projekt}").join(TC.project.id).split("{datei}").join(id).split("{version}").join(ver || "") } : { fehlt: "nichtAbgegeben" }); }
     return out;
   },
@@ -479,6 +479,21 @@ const PROC = {
     await this.write({ fileId: row.key, versionId: done.versionId, stage: a.key, type: "alink", value: (ziel.rev ? "v" + ziel.rev : "") + (r.links.fehlend.length ? "l" + r.links.fehlend.length : "") || "x" }, { datei: row.datei, abgabe: a.name, zielPfad: c.zielPfad, zielOrdnerId: c.zielOrdnerId, zielFileId: ziel.id || c.zielFileId, zielVersionId: ziel.versionId, zielRevision: ziel.rev, revision: c0.revision ?? null, links: r.links, linkText: this.linkText(r.links, true) });
     return { links: r.links };
   },
+  /* Abgegebene Datei beim Empfänger wiederherstellen (gelöscht oder verschoben): dieselbe Version nochmals in denselben Ordner legen, bei Modellen mit den heute bekannten Links */
+  async abgRestore(cfg, row, a) {
+    const done = a.done; if (!done) throw new Error("Noch nicht abgegeben.");
+    const c0 = await this.content(done), ver = row.fassungen.includes(done.versionId) ? row.file.versionId : c0.tcVersionId;
+    if (!ver) throw new Error("Die abgegebene Version ist in Trimble Connect nicht mehr auffindbar.");
+    if (!a.zielOrdnerId) throw new Error("Für diese Abgabe ist kein Zielordner gewählt.");
+    if (!await this.zielRecht(a.zielOrdnerId)) throw new Error(this.NO_WRITE(c0.zielPfad || ""));
+    const z = { zielOrdnerId: a.zielOrdnerId, quellOrdnerId: "", zielMap: {} }, t = this.copyTarget(z, row.file.parentId, row.file.path); if (!t) throw new Error("Der Zielordner der Abgabe wurde nicht gefunden.");
+    const fid = t.id || await this.ensureFolder(z, t.path); let res = null, links = null;
+    if (this.linkOn(cfg) && /\.ifc$/i.test(row.file.name)) { const lc = await this.linkCopy(cfg, row, a.zielOrdnerId, fid, ver); if (lc) { links = lc.links; if (lc.up) res = { id: lc.up.fileId || (lc.up.file && lc.up.file.id) || null }; } }
+    if (!res) res = await TC.rest("files", { method: "POST", body: { parentId: fid, parentType: "FOLDER", fromFileVersionId: ver, mergeExisting: true } });
+    const ziel = await this.zielDatei(fid, row.file.name, res);
+    if (cfg.tags && ziel.id) { try { await this.tagSet(a.name, ziel.id); } catch (e) { console.warn("Kennung der Abgabe nicht gesetzt", e); } }
+    return this.write({ fileId: row.key, versionId: done.versionId, stage: a.key, type: "arest", value: (ziel.rev ? "v" + ziel.rev : "") + (links && links.fehlend.length ? "l" + links.fehlend.length : "") || "x" }, { datei: row.datei, abgabe: a.name, zielPfad: t.path, zielOrdnerId: fid, zielFileId: ziel.id, zielVersionId: ziel.versionId, zielRevision: ziel.rev, revision: c0.revision ?? null, links, linkText: ["wiederhergestellt", this.linkText(links)].filter(Boolean).join("; ") });
+  },
   /* Welche abgegebenen Modelle warten auf einen Link zu einem Dokument, das inzwischen beim Empfänger liegt? */
   async linksMoeglich(cfg, rows) {
     const out = [];
@@ -490,12 +505,12 @@ const PROC = {
   },
   /* Alle Abgaben eines Dokuments mit Nachweis, neuste zuerst; prüft zusätzlich, ob beim Empfänger inzwischen eine Version ohne Abgabe liegt */
   async nachweis(row) {
-    const evs = this.eventsOf(row).filter(e => e.type === "adone" || e.type === "alink").sort((x, y) => y.ts - x.ts), out = [];
+    const evs = this.eventsOf(row).filter(e => e.type === "adone" || e.type === "alink" || e.type === "arest").sort((x, y) => y.ts - x.ts), out = [];
     for (const e of evs) { const c = await this.content(e); out.push({ ev: e, c, rev: this.zielRev(e) || c.zielRevision || null }); }
     const seen = new Set();
     for (const n of out) { const id = n.c.zielFileId; if (!id || seen.has(id)) continue; seen.add(id);
       try { const f = await TC.rest("files/" + encodeURIComponent(id)); n.jetzt = this.revNum(f); n.fremd = !!(f && f.versionId && n.c.zielVersionId && f.versionId !== n.c.zielVersionId); }
-      catch (e) { n.fehlt = /^HTTP 404/.test(e.message); } }
+      catch (e) { n.fehlt = /^HTTP 404/.test(e.message) && !(TC.lastFiles || []).some(x => x.id === id); /* nur melden, wenn die Datei auch in der Dateiliste fehlt */ } }
     return out;
   },
   /* ---- Abgabeliste.pdf: liegt zuoberst im Zielordner des Empfängers und wird nach jeder Abgabe als neue Version derselben Datei geschrieben ---- */
@@ -503,7 +518,7 @@ const PROC = {
   async abgabelisteDaten(cfg, rows, zielOrdnerId) {
     const root = (TC.folders || []).find(f => f.id === zielOrdnerId), keys = this.abgaben(cfg).filter(a => a.zielOrdnerId === zielOrdnerId).map(a => a.key), name = k => (this.abgaben(cfg).find(a => a.key === k) || {}).name || "Abgabe", all = [];
     for (const row of rows) { if (row.mit) continue;
-      for (const e of this.eventsOf(row)) { if ((e.type !== "adone" && e.type !== "alink") || !keys.includes(e.stage)) continue; const c = await this.content(e); if (!c.zielPfad) continue;
+      for (const e of this.eventsOf(row)) { if ((e.type !== "adone" && e.type !== "alink" && e.type !== "arest") || !keys.includes(e.stage)) continue; const c = await this.content(e); if (!c.zielPfad) continue;
         all.push({ am: e.ts, datei: c.datei || row.datei, art: row.art || "Modell", abgabe: c.abgabe || name(e.stage), version: (this.zielRev(e) || c.zielRevision) ? "V" + (this.zielRev(e) || c.zielRevision) : "–", standPlaner: c.revision ? "Version " + c.revision : row.revOf && row.revOf(e.versionId) ? "Version " + row.revOf(e.versionId) : "", ordner: root && c.zielPfad.startsWith(root.path) ? c.zielPfad.slice(root.path.length) || "/" : c.zielPfad, bemerkung: c.linkText || "", k: c.zielPfad + "|" + (c.datei || row.datei) }); } }
     all.sort((x, y) => y.am - x.am);
     /* Bemerkung «ersetzt V1 (Vorabzug)»: die nächstältere Abgabe derselben Datei */
