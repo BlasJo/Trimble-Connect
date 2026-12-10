@@ -68,6 +68,7 @@ const CLASHSTATE = {
         if (b.art === "entscheid") { x.entscheid = r; x.vorschlaege = []; }
         else { x.vorschlaege = x.vorschlaege.filter(v => v.user !== r.user); x.vorschlaege.unshift(r); }
       }
+      for (const t of c.bcfThemen || []) for (const id of t.ids || []) { let x = m.get(id); if (!x) { x = { entscheid: null, vorschlaege: [], verlauf: [] }; m.set(id, x); } x.bcf = { guid: t.guid, titel: t.titel }; }
     }
     return m;
   },

@@ -20,15 +20,16 @@ const rtOf = els => els.map(e => V.runtime[typeof e === "number" ? e : e.i]).fil
 document.querySelector(".tabs").addEventListener("click", e => {
   const b = e.target.closest("button[data-tab]"); if (!b) return;
   for (const x of document.querySelectorAll(".tabs button")) x.classList.toggle("on", x === b);
-  for (const t of ["job", "sv", "ids", "rev"]) $("tab-" + t).hidden = t !== b.dataset.tab;
+  for (const t of ["job", "sv", "ids", "rev", "clash"]) $("tab-" + t).hidden = t !== b.dataset.tab;
   if (b.dataset.tab === "rev") revVersions().catch(fail);
+  if (b.dataset.tab === "clash") CLASHUI.show(); // Kollisionen: viewer/clashui.js
   layoutSv();
 });
 
 /* ---------- Modelle im Viewer ---------- */
 async function loadModels() {
   let list = []; try { list = await TC.api.viewer.getModels("loaded") || []; } catch (e) { list = []; }
-  V.models = list.filter(m => /\.ifc$/i.test(m.name || "") && !(V.revOld && m.versionId && m.versionId === V.revOld.versionId)); // die zum Vergleich eingeblendete ältere Version ist kein eigenes Prüfmodell
+  V.models = list.filter(m => /\.ifc$/i.test(m.name || "") && !(V.revOld && m.versionId && m.versionId === V.revOld.versionId) && !CLASHUI.istPartner(m)); // die zum Vergleich eingeblendete ältere Version ist kein eigenes Prüfmodell
   const prev = $("model").value, known = V.known || [];
   const fresh = V.models.filter(m => !known.includes(m.id)); V.known = V.models.map(m => m.id);
   $("model").innerHTML = V.models.length ? V.models.map(m => '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>').join("") : '<option value="">Kein IFC-Modell eingeblendet</option>';
@@ -137,7 +138,7 @@ async function renderJob(msg) {
     stand = '<div class="stand"><ul>' +
       li(mc.sv, 'Farbansichten: ' + (mc.sv ? mc.sv.ok + ' vollständig, ' + (mc.sv.bad ? '<b style="color:var(--bad)">' + mc.sv.bad + ' mit fehlenden Werten</b>' : '0 mit fehlenden Werten') + ' <button class="lk" data-go="sv">ansehen</button>' : 'noch nicht geprüft')) +
       li(mc.ids || os, 'IDS: ' + (mc.ids ? mc.ids.pass + ' erfüllt, ' + (mc.ids.fail ? '<b style="color:var(--bad)">' + mc.ids.fail + ' nicht erfüllt</b>' : '0 nicht erfüllt') + ' <span class="mut">(gespeichert ' + fmtTime(mc.ids.ts) + ')</span> <button class="lk" data-ids="' + mc.ids.ts + '|' + esc(mc.ids.user) + '">ansehen</button>'
-        : os ? os.pass + ' erfüllt, ' + (os.fail ? '<b style="color:var(--bad)">' + os.fail + ' nicht erfüllt</b>' : '0 nicht erfüllt') + ' <button class="lk" data-go="ids">ansehen</button>' : 'noch nicht geprüft')) + '</ul></div>';
+        : os ? os.pass + ' erfüllt, ' + (os.fail ? '<b style="color:var(--bad)">' + os.fail + ' nicht erfüllt</b>' : '0 nicht erfüllt') + ' <button class="lk" data-go="ids">ansehen</button>' : 'noch nicht geprüft')) + CLASHUI.standZeile() + '</ul></div>';
   }
   if (!row) { box.className = "small"; box.innerHTML = h + (stand ? '<p style="margin-bottom:0"><b>Mein Prüfstand für diese Modellversion</b></p>' + stand : "") + lastTxt; return; }
   for (const st of p.stages) for (const v of Object.values(st.votes)) await PROC.content(v);
@@ -168,7 +169,7 @@ async function renderJob(msg) {
   }
   h += '<details class="fold" id="jSteps"' + (V.jSteps ? " open" : "") + ' style="margin-top:10px;border-top:1px solid var(--line)"><summary>Alle Stufen <span class="mut small">· wer hat was gemeldet</span></summary>' + PROC.stepsHtml(p, null, PROC.checksByUser(row.keys, row.fassungen.concat(V.fassung))) +
     (cur && p.status !== "released" ? cur.persons.map(u => { const v = cur.votes[u], c = v && v.content && v.content.kommentar;
-      return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b></span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut">Gemeldet ohne ' + esc(v.content.ohne.join(" und ")) + '</span>' : '') + '</div>'; }).join("") : "") + '</details>';
+      return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b></span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut">Gemeldet ohne ' + esc(v.content.ohne.join(" und ")) + '</span>' : '') + (v && CLASHSTATE.meldeVermerk(v.content) ? '<span class="c mut">' + esc(CLASHSTATE.meldeVermerk(v.content)) + '</span>' : '') + '</div>'; }).join("") : "") + '</details>';
   box.className = "small"; box.innerHTML = h + lastTxt;
   { const d = $("jSteps"); if (d) d.ontoggle = () => { V.jSteps = d.open; }; const w = $("jWhat"); if (w) box.querySelectorAll("input[name=vote]").forEach(r => r.addEventListener("change", () => { w.textContent = PROC.voteHint(p, r.value); })); }
   if (canVote && !cur.votes[me]) { // angefangene Meldung (Ergebnis, Bemerkung) wiederherstellen
@@ -234,9 +235,12 @@ $("job").addEventListener("click", async e => {
   if (V.res && !V.ro && V.key && !myCheck()) { t.disabled = true; msg.textContent = "Speichere IDS-Ergebnis…"; try { await idsFinalize(false); } catch (x) { t.disabled = false; msg.textContent = "Das IDS-Ergebnis konnte nicht gespeichert werden: " + x.message; return; } t.disabled = false; msg.textContent = ""; }
   const ohne = await PROC.askSkipped(V.row.keys, V.row.fassungen.concat(V.fassung), TC.user.id);
   if (!ohne) { msg.textContent = "Nicht gemeldet."; return; }
+  /* Kollisionsprüfung: offenen Lauf abschliessen; in der Pflicht-Stufe Rückfrage, wenn sie fehlt oder Kollisionen offen sind */
+  let ck = null; try { ck = await CLASHUI.vorMelden(); } catch (x) { msg.textContent = "Die Kollisionsprüfung konnte nicht gespeichert werden: " + x.message; return; }
+  if (!ck) { msg.textContent = "Nicht gemeldet."; return; } ohne.push(...ck.ohne);
   t.disabled = true; msg.textContent = "Speichere…";
   try {
-    const s = idsSummary(), extra = Object.assign({}, s ? { ids: s } : null, ohne.length ? { ohne } : null);
+    const s = idsSummary(), extra = Object.assign({}, s ? { ids: s } : null, ohne.length ? { ohne } : null, ck.extra);
     const r = await PROC.vote(V.ctx.cfg, V.row, val, com, { extra: Object.keys(extra).length ? extra : null, askBcf: d => askBcf(d, null) });
     if (r.cancelled) { t.disabled = false; msg.textContent = r.message; return; }
     draft(null);
@@ -1030,5 +1034,7 @@ async function start() {
     updateButtons(); pendingView(); await checkDraft();
   } catch (e) { status("Keine Verbindung."); fail(e); }
 }
+/* Reiter «Kollisionen» (viewer/clashui.js): bekommt, was er vom Panel braucht */
+CLASHUI.init({ V, status, bar, fail, clearErr, askBcf, askOk, resetColors, renderJob: () => renderJob(), toUuid, subFolder, fmtTime, fmtDate, modellierer, painted: () => { markView(null); V.isolated = null; V.painted = true; $("svLegend").innerHTML = ""; V.svRes = null; } });
 start();
 }
