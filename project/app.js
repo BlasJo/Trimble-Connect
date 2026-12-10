@@ -41,15 +41,16 @@ function revInfo(r) {
   r.cps = {}; for (const e of cps) r.cps[e.stage] = { rev: revOf(e.versionId), ts: e.ts, f: e.versionId };
 }
 /* Versionsnummern früherer Fassungen bei Trimble Connect nachschlagen (nur für Dateien mit geprüften Vorversionen) */
-S.revMap = {};
+S.revMap = {}; S.revList = {};
 async function loadRevs() {
-  const need = S.rows.filter(r => r.file && !r.mit && typeof r.file.revision === "number" && r.oldRevs && r.oldRevs.length && !S.revMap[r.file.id]);
+  const need = S.rows.filter(r => r.file && !r.mit && typeof r.file.revision === "number" && (r.file.revision > 1 || (r.oldRevs && r.oldRevs.length)) && !S.revMap[r.file.id]);
   if (!need.length) return;
   await Promise.all(need.map(async r => {
     try {
       const res = await TC.rest("files/" + encodeURIComponent(r.file.id) + "/versions"), list = Array.isArray(res) ? res : (res && (res.versions || res.items)) || [], m = {};
-      for (const v of list) { const n = typeof v.revision === "number" ? v.revision : parseInt(v.revision, 10); if (!n) continue; for (const k of [v.versionId, v.hash, v.md5]) if (k) m[k] = n; }
-      S.revMap[r.file.id] = m;
+      const vl = [];
+      for (const v of list) { const n = typeof v.revision === "number" ? v.revision : parseInt(v.revision, 10); if (!n) continue; for (const k of [v.versionId, v.hash, v.md5]) if (k) m[k] = n; vl.push({ n, keys: [v.hash, v.md5, v.versionId].filter(Boolean), date: v.modifiedOn || v.createdOn || null }); }
+      S.revMap[r.file.id] = m; S.revList[r.file.id] = vl;
     } catch (e) { S.revMap[r.file.id] = {}; }
     revInfo(r);
   }));
@@ -136,6 +137,32 @@ function planCols() {
   ], ziele.map(z => ({ id: "ziel:" + z.key, title: "Bereitgestellt: " + (z.name || "Empfänger"), tip: "Bereitstellung für «" + (z.name || "") + "»: liegt die freigegebene Version im Zielordner?", nw: true, html: r => zielCell(r, z) })));
   return cols;
 }
+/* ---- Eine Zeile je Version in den Spalten Lieferung / Prüfung / Vorgemerkt ---- */
+const VCOLS = ["lief", "frei", "rel"];
+S.verF = (() => { try { return localStorage.getItem("pf.verF") || "all"; } catch (e) { return "all"; } })();
+/* Zeilen eines Dokuments: aktuelle Version, frühere Versionen (neuste zuerst), zuletzt Abgaben ohne Version. Filter S.verF: all | rel (aktuelle, vorgemerkte, abgegebene) | cur */
+function verLines(r) {
+  if (r.mit || !r.file) return [{ cur: true, whole: true }];
+  const ab = abgOn() ? PROC.abgInfo(S.cfg, r) : null, list = ab ? ab.list : [], evs = PROC.eventsOf(r), olds = new Map(), same = [];
+  const add = (f, rev, date) => { if (!f || isCurF(r, f)) return; const o = olds.get(f) || {}; olds.set(f, { f, rev: rev || o.rev || (r.revOf ? r.revOf(f) : null) || null, date: date || o.date || null }); };
+  for (const f of r.oldRevs || []) add(f);
+  for (const e of evs) if (e.type === "arel" || e.type === "adone") add(e.versionId);
+  for (const v of S.revList[r.file.id] || []) { if (v.keys.some(k => isCurF(r, k))) { if (v.n !== r.rev) same.push(v.n); continue; } add(v.keys.find(k => olds.has(k) || evs.some(e => e.versionId === k)) || v.keys[0], v.n, v.date); }
+  const abOf = f => list.filter(a => { const x = a.done ? a.done.versionId : a.pin ? a.pin.f : null; return x && (f ? x === f : isCurF(r, x)); });
+  const out = [{ cur: true, whole: !ab, abs: abOf(null), same: same.sort((x, y) => x - y) }];
+  if (S.verF !== "cur") for (const o of [...olds.values()].sort((x, y) => (y.rev || 0) - (x.rev || 0))) { o.abs = abOf(o.f); o.known = evs.some(e => e.versionId === o.f); if (S.verF === "all" || o.abs.length) out.push(o); }
+  const open = list.filter(a => !a.done && !a.pin); if (open.length) out.push({ none: true, abs: open });
+  return out;
+}
+function verCell(c, r, l) {
+  const abs = () => l.abs.map(a => '<div class="abl">' + abChip(a) + ' ' + abLine(r, a) + '</div>').join("") || '<span class="mut">–</span>';
+  if (l.cur) return c.id === "rel" && !l.whole ? abs() : c.html(r) + (c.id === "lief" && l.same && l.same.length ? ' <span class="pill p-n" title="Der Inhalt der Datei ist Bit für Bit gleich wie bei Version ' + l.same.join(", ") + '. Darum gilt deren Prüfung weiter; die Prüfung beginnt nicht neu.">gleicher Inhalt wie Version ' + l.same.join(", ") + '</span>' : "");
+  if (l.none) return c.id === "lief" ? '<span class="mut small">noch keine Version</span>' : c.id === "rel" ? abs() : "";
+  if (c.id === "lief") return '<span class="pill p-n">' + (l.rev ? "Version " + l.rev : "frühere Version") + (l.date ? " · " + fmtDate(l.date).slice(0, 6) : "") + '</span>';
+  if (c.id === "frei") { if (!l.known) return '<span class="mut small" title="Diese Version wurde ersetzt, bevor jemand sie geprüft hat">nicht geprüft</span>'; const ra = ((abgOn() && PROC.abgInfo(S.cfg, r)) || { list: [] }).list.filter(a => a.rels.some(e => e.versionId === l.f)); if (ra.length) return ra.map(a => abChip(a)).join(" ") + ' <span class="pill p-ok">freigegeben</span>';
+    const st = PROC.state(S.cfg, r, l.f).status; return st === "released" ? '<span class="pill p-ok">freigegeben</span>' : st === "rejected" ? '<span class="pill p-bad">zurückgewiesen</span>' : '<span class="pill p-n" title="Durch eine neuere Version ersetzt, bevor die Prüfung abgeschlossen war">überholt</span>'; }
+  return abgOn() ? abs() : "";
+}
 const visCols = () => planCols().filter(c => c.fix || !S.hide.has(c.id));
 function cfMatch(col, r, f) {
   if (!f) return true; const op = f.op || "c", v = String(f.v || "").trim().toLowerCase();
@@ -161,11 +188,14 @@ function renderBody() {
   const cols = visCols(), act = cols.filter(c => { const f = S.cf[c.id]; return f && (f.v || f.op === "e" || f.op === "n"); });
   const rows = (S.planRows || []).filter(r => act.every(c => cfMatch(c, r, S.cf[c.id])));
   $("count").textContent = rows.length + " von " + S.rows.length + " angezeigt";
-  let html = "", last = null;
+  let html = "", last = null; const vIdx = cols.map((c, i) => VCOLS.includes(c.id) ? i : -1).filter(i => i >= 0);
   for (const r of rows) {
     if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="' + (cols.length + 1) + '">' + esc(r.objekt) + '</td></tr>'; }
     const has = (r.mit ? r.mit.file : r.file), dn = (r.mit || r).n;
-    html += '<tr' + (has ? ' class="clk" data-row="' + dn + '" title="Details öffnen"' : '') + '>' + cols.map(c => '<td' + (c.id.startsWith("due:") ? ' class="nw dt"' : c.nw ? ' class="nw"' : '') + '>' + c.html(r) + '</td>').join("") + '<td class="nw act">' + (has ? '<button class="sm det' + (waitsForMe(r) ? " pri" : "") + '" data-n="' + dn + '">' + (waitsForMe(r) ? "Prüfen" : "Öffnen") + '</button>' : "") + '</td></tr>';
+    /* Eine Zeile je Version: nur die hinteren Spalten (Lieferung, Prüfung, Vorgemerkt) wiederholen sich, alles davor gilt für das Dokument */
+    const lines = vIdx.length ? verLines(r) : [{ cur: true }], L = lines.length, zb = i => (i % 2 ? " zb" : ""), rs = L > 1 ? ' rowspan="' + L + '"' : '', clk = has ? ' data-row="' + dn + '" title="Details öffnen"' : '';
+    html += '<tr class="' + (has ? "clk" : "") + (L > 1 ? " vhas" : "") + '"' + clk + '>' + cols.map((c, i) => vIdx.includes(i) ? '<td class="vc' + (c.nw ? " nw" : "") + zb(i) + '">' + verCell(c, r, lines[0]) + '</td>' : '<td' + rs + ' class="' + (c.id.startsWith("due:") ? "nw dt" : c.nw ? "nw" : "") + zb(i) + '">' + c.html(r) + '</td>').join("") + '<td' + rs + ' class="nw act' + zb(cols.length) + '">' + (has ? '<button class="sm det' + (waitsForMe(r) ? " pri" : "") + '" data-n="' + dn + '">' + (waitsForMe(r) ? "Prüfen" : "Öffnen") + '</button>' : "") + '</td></tr>';
+    for (let k = 1; k < L; k++) html += '<tr class="vsub' + (has ? " clk" : "") + (lines[k].f ? " old" : "") + (k === L - 1 ? " vlast" : "") + '"' + clk + '>' + vIdx.map(i => '<td class="vc' + zb(i) + '">' + verCell(cols[i], r, lines[k]) + '</td>').join("") + '</tr>';
   }
   if (!rows.length) html += '<tr><td colspan="' + (cols.length + 1) + '" class="mut">Keine Einträge für diese Auswahl.</td></tr>';
   $("tPlan").tBodies[0].innerHTML = html;
@@ -1126,6 +1156,7 @@ $("abgBox").addEventListener("click", async e => {
   } catch (err) { fail(err); }
 });
 $("fAbg").onchange = () => { S.abgF = $("fAbg").value; renderPlan(); };
+$("fVer").value = S.verF; $("fVer").onchange = () => { S.verF = $("fVer").value; try { localStorage.setItem("pf.verF", S.verF); } catch (e) { /* gilt dann nur für diese Sitzung */ } renderBody(); };
 /* Einstellungen › Abgaben */
 function renderAbgSet() {
   const list = S.cfg.abgaben = S.cfg.abgaben || [], dis = S.can.einstellungen ? "" : " disabled", dc = S.plan ? S.plan.dateCols.map(d => d.title) : [], sts = PROC.stages(S.cfg);

@@ -336,9 +336,10 @@ table.abt{width:100%}table.abt td.act{text-align:right;white-space:nowrap}table.
 #tPlan{table-layout:fixed;width:100%;min-width:1000px}
 #tPlan td,#tPlan th{white-space:normal;overflow-wrap:break-word}#tPlan td.nw{white-space:normal}#tPlan td.dt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#tPlan th.cf span{min-width:0}#tPlan th.cf{overflow:hidden}#tPlan thead tr:first-child th{hyphens:auto;position:sticky}
 #tPlan .pill,#tPlan .abl,#tPlan .ab{white-space:normal}#tPlan td.act{white-space:nowrap;text-align:right}
-#tPlan tbody tr:not(.grp) td:nth-child(even){background:#F8F8FA}#tPlan thead th:nth-child(even){background:#ECECF1}
-#tPlan td.act,#tPlan thead tr:first-child th:last-child{right:auto;box-shadow:none}#tPlan td.act{position:static}#tPlan tbody tr:not(.grp) td.act:nth-child(odd){background:#fff}
-tr.clk:hover td{background:#F3F3F7}#tPlan tbody tr.clk:hover td:nth-child(even){background:#EFEFF3}
+#tPlan tbody td.zb{background:#F8F8FA}#tPlan thead th:nth-child(even){background:#ECECF1}
+#tPlan td.act,#tPlan thead tr:first-child th:last-child{right:auto;box-shadow:none}#tPlan td.act{position:static}#tPlan tbody td.act:not(.zb){background:#fff}
+tr.clk:hover td{background:#F3F3F7}#tPlan tbody tr.clk:hover td.zb{background:#EFEFF3}
 #tPlan th .rz{position:absolute;top:0;right:-4px;width:9px;height:100%;cursor:col-resize;z-index:3}#tPlan th .rz:hover,body.colrz #tPlan th .rz:hover{background:linear-gradient(90deg,transparent 3px,var(--red) 3px,var(--red) 6px,transparent 6px)}
 body.colrz{cursor:col-resize;user-select:none}#tPlan th.cf input{min-width:0;width:100%}
 .abz{color:#1c4f86;font-weight:600;white-space:nowrap}.abn td,.abn th{font-size:13px}.abwarn{border-left:5px solid #E6A23C;margin:6px 0}
+#tPlan tr.vhas td.vc,#tPlan tr.vsub:not(.vlast) td{border-bottom:0}#tPlan tr.vsub td{border-top:1px dashed #d4d4da}#tPlan tr.vsub.old td{color:#55555a}#fVer{max-width:230px}
