@@ -57,7 +57,7 @@ const PLAN = {
     return {
       dateCols, cols: cols.map(x => x.title),
       items: data.map((r, n) => ({
-        n, blatt: sheetName, art: this.artOf(r[c.datei].trim()), objekt: c.objekt < 0 ? sheetName : String(r[c.objekt] ?? ""), fach: String(r[c.fach] ?? ""), modell: String(r[c.modell] ?? ""), bauteil: String(r[c.bauteil] ?? ""),
+        n, blatt: sheetName, art: this.artOf(this.mainName(r[c.datei].trim())), /* massgebend ist die Hauptdatei: «Plan.pdf / .abs» ist ein Plan, kein Dokument */ objekt: c.objekt < 0 ? sheetName : String(r[c.objekt] ?? ""), fach: String(r[c.fach] ?? ""), modell: String(r[c.modell] ?? ""), bauteil: String(r[c.bauteil] ?? ""),
         datei: this.mainName(r[c.datei].trim()), dateiText: r[c.datei].trim(), namen: this.names(r[c.datei].trim()), buero: String(r[c.buero] ?? ""), z: String(r[c.z] ?? ""), ing: String(r[c.ing] ?? ""),
         raw: Object.fromEntries(cols.map(x => [x.title, typeof r[x.i] === "string" || typeof r[x.i] === "number" ? String(r[x.i]) : ""])),
         dates: Object.fromEntries(dateCols.map(d => [d.title, r[d.i] instanceof Date ? r[d.i].getTime() : null]))
