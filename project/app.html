@@ -17,10 +17,11 @@
   <div class="kpirow"><div class="kpis" id="kpis"></div><div class="kpis right" id="phases" aria-label="Modelle je Phase – Klick filtert die Liste"></div></div>
   <div class="filters">
     <select id="fArt" aria-label="Dokumentart" hidden></select><select id="fObj" aria-label="Objekt" hidden></select><select id="fFach" aria-label="Fachbereich" hidden></select><select id="fStat" aria-label="Status" hidden></select><select id="fDue" aria-label="Massgebender Termin" hidden></select><select id="fAbg" aria-label="Abgabe" title="Liste nach Abgabe (Paket) filtern" hidden></select><select id="fVer" aria-label="Versionen" title="Welche Versionen eines Dokuments als eigene Zeile erscheinen"><option value="all">Versionen: alle</option><option value="rel">Versionen: aktuelle, vorgemerkte, abgegebene</option><option value="cur">Versionen: nur aktuelle</option></select>
-    <input type="search" id="fQ" placeholder="Suche (Dateiname, Kürzel …)" aria-label="Suche">
+    <button id="abDue" class="sm abdue" hidden title="Für dieses Paket ist der Stichtag erreicht und es sind Dokumente bereit. Klick filtert die Liste nach dem Paket."></button><input type="search" id="fQ" placeholder="Suche (Dateiname, Kürzel …)" aria-label="Suche">
     <span id="count" hidden></span><button id="bPick" class="sm" hidden></button>
     <span class="fr"><span class="mut small" id="copyMsg"></span><button id="bRemind" class="sm" hidden title="Wähle, wer eine Erinnerung erhält. Sie wird als Kommentar in das bestehende ToDo der Person geschrieben.">Prüfende erinnern …</button><button id="bFilt" class="sm" aria-pressed="false" title="Unter jedem Spaltentitel ein Filterfeld ein- oder ausblenden">Spaltenfilter</button><button id="bFit" class="sm" hidden title="Du hast Spaltenbreiten von Hand verändert. Klick passt alle Spalten wieder automatisch ein.">⇔ Einpassen</button><button id="bCols" class="sm" title="Spalten der Tabelle ein- und ausblenden. Breite ändern: am rechten Rand eines Spaltentitels ziehen. Beides wird für dich in diesem Browser gespeichert.">Spalten wählen …</button><button id="bCopy" class="sm" hidden>Freigegebene bereitstellen …</button></span>
   </div>
+  <div id="abBar" class="abact" hidden></div>
   <div class="tblwrap"><table id="tPlan"></table></div>
   <p class="mut small" style="margin:6px 0 0">Zeile anklicken öffnet die Details. Kennzahlen anklicken filtert die Liste.</p>
 </div>
@@ -78,7 +79,7 @@
   <p class="small" style="margin-bottom:2px">Ältere Zusatzlisten: Die Personen daraus prüfen zusätzlich zu jenen aus «Wer prüft?».</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">In diesen Listen legst du von Hand fest, wer in welcher Stufe prüft – je Wert einer Modellplan-Spalte (z. B. je Objekt). Mit «+ Ebene» unterteilst du beliebig weiter (z. B. je Fachbereich, je Bauteil). Mit «Weitere Liste hinzufügen» legst du eine eigene, von den anderen unabhängige Liste an (z. B. je Büro). Alle zutreffenden Personen aus allen Listen prüfen; sie kommen zu jenen aus der Modellplan-Spalte und den festen Personen der Stufe hinzu. Für ein einzelnes Modell geht es individuell im Detailfenster über «Prüfende für dieses Modell ändern».</p></details>
 </div></div>
 <div class="sc scard" data-c="abgaben" data-k="abg"><header><span class="num">1</span><b>Abgaben</b><span class="mut small">Phasen, für die geprüft und freigegeben wird</span><span class="st" id="stAbg"></span></header><div class="sbody">
-  <p class="small" style="margin:0 0 8px">Zum Beispiel «Vorabzug» und «Ausführung» oder die SIA-Phasen. Ein Dokument nimmt an jeder Abgabe teil, für die in seiner Zeile im Modellplan ein Termin steht. Gleiche Abgabe und gleicher Termin ergeben ein Paket im Reiter «Abgaben». Die Reihenfolge hier ist die Reihenfolge der Abgaben. Ohne Abgaben läuft alles wie bisher.</p>
+  <p class="small" style="margin:0 0 8px">Zum Beispiel «Vorabzug» und «Ausführung» oder die SIA-Phasen. Ein Dokument nimmt an jeder Abgabe teil, für die in seiner Zeile im Modellplan ein Termin steht. Gleiche Abgabe und gleicher Termin ergeben ein Paket; abgegeben wird in «Alle Dokumente» über den Filter «Abgabe». Die Reihenfolge hier ist die Reihenfolge der Abgaben. Ohne Abgaben läuft alles wie bisher.</p>
   <div class="tblwrap" style="min-height:0"><table class="abt" id="tAbg"></table></div>
   <div class="btns"><button id="bAddAbg" class="sm">+ Abgabe hinzufügen</button></div>
 </div></div>
@@ -106,7 +107,7 @@
 </div>
   <div class="savebar" id="saveBar" hidden><b>● Ungespeicherte Änderungen</b><span class="small" id="saveMsg"></span><span class="sp"></span><button id="bDiscard">Verwerfen</button><button id="bSave" class="pri">Speichern</button></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_BS-Extensions/Prüfung und Freigabe/Einstellungen/config.json». Der Modellplan kann an beliebiger Stelle im Projekt liegen. Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 90 · 10.12.2026 08:19</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 91 · 10.12.2026 08:27</span></p>
 </div></div>
 </section>
 </main>
