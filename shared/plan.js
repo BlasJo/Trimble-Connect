@@ -50,7 +50,7 @@ const PLAN = {
     };
     const data = rows.slice(hi + 1).filter(r => r && typeof r[c.datei] === "string" && r[c.datei].trim().length > 5 && /\.[a-z0-9]{1,6}$/i.test(r[c.datei].trim()) && (c.objekt < 0 || r[c.objekt]));
     const dateCols = head.map((h, i) => ({ i, title: String(rows[hi][i] ?? "").replace(/\s+/g, " ").trim() }))
-      .filter(x => x.title && data.some(r => r[x.i] instanceof Date));
+      .filter(x => x.title && (data.some(r => r[x.i] instanceof Date) || /[Ii]ndex[\s_.-]*[A-Z]{1,2}(?![A-Za-zÄÖÜäöü])/.test(x.title))); /* Index-Spalten zählen auch, solange noch kein Termin eingetragen ist */
     /* Alle Spalten mit Text: daraus lassen sich in den Einstellungen die Prüfenden je Stufe ableiten */
     const cols = head.map((h, i) => ({ i, title: String(rows[hi][i] ?? "").split(/[\r\n]/)[0].replace(/\s+/g, " ").trim() }))
       .filter(x => x.title && x.i !== c.datei && data.some(r => typeof r[x.i] === "string" && r[x.i].trim()));
