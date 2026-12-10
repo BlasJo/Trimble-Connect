@@ -499,13 +499,19 @@ const PROC = {
     if (cfg.tags && ziel.id) { try { await this.tagSet(a.name, ziel.id); } catch (e) { console.warn("Kennung der Abgabe nicht gesetzt", e); } }
     return this.write({ fileId: row.key, versionId: done.versionId, stage: a.key, type: "arest", value: (ziel.rev ? "v" + ziel.rev : "") + (links && links.fehlend.length ? "l" + links.fehlend.length : "") || "x" }, { datei: row.datei, abgabe: a.name, zielPfad: t.path, zielOrdnerId: fid, zielFileId: ziel.id, zielVersionId: ziel.versionId, zielRevision: ziel.rev, revision: c0.revision ?? null, links, linkText: ["wiederhergestellt", this.linkText(links)].filter(Boolean).join("; ") });
   },
+  /* Für ein abgegebenes Modell: Welche fehlenden Links lassen sich heute nachliefern (Dokument liegt inzwischen beim Empfänger), welche fehlen weiter? */
+  async linksStand(cfg, row, a) {
+    if (!a.done || !this.linkFehl(row, a.done)) return null;
+    const c = await this.content(this.zielStand(row, a.done)), miss = ((c.links || {}).fehlend || []).map(f => f.name); if (!miss.length) return null;
+    const lk = await this.linkLookup(cfg, a.zielOrdnerId, miss), by = new Map(); for (const r of this.planRows || []) for (const n of [r.datei].concat(r.namen || [])) if (n && !by.has(n.toLowerCase())) by.set(n.toLowerCase(), r.mit || r);
+    const stand = n => { const r = by.get(n.toLowerCase()); if (!r) return "nicht im Modellplan"; if (!r.file) return "noch nicht geliefert"; const st = (r.proc || this.state(cfg, r)).status; return st === "released" ? "freigegeben, aber noch nicht abgegeben" : st === "rejected" ? "zurückgewiesen" : st === "running" || st === "unassigned" ? "noch in Prüfung" : "noch nicht geprüft"; };
+    return { jetzt: miss.filter(n => lk.get(n).link), weiter: miss.filter(n => !lk.get(n).link).map(n => ({ name: n, stand: stand(n) })) };
+  },
   /* Welche abgegebenen Modelle warten auf einen Link zu einem Dokument, das inzwischen beim Empfänger liegt? */
   async linksMoeglich(cfg, rows) {
     const out = [];
     for (const row of rows) { if (row.mit || !row.file) continue; const ab = this.abgInfo(cfg, row);
-      for (const a of (ab ? ab.list : [])) { if (!a.done || !this.linkFehl(row, a.done)) continue;
-        const c = await this.content(this.zielStand(row, a.done)), miss = ((c.links || {}).fehlend || []).map(f => f.name); if (!miss.length) continue;
-        const lk = await this.linkLookup(cfg, a.zielOrdnerId, miss); if ([...lk.values()].some(v => v.link)) out.push({ row, a }); } }
+      for (const a of (ab ? ab.list : [])) { let st = null; try { st = await this.linksStand(cfg, row, a); } catch (e) { console.warn("Links nachliefern", e); } if (st && st.jetzt.length) out.push({ row, a, jetzt: st.jetzt, weiter: st.weiter }); } }
     return out;
   },
   /* Alle Abgaben eines Dokuments mit Nachweis, neuste zuerst; prüft zusätzlich, ob beim Empfänger inzwischen eine Version ohne Abgabe liegt */

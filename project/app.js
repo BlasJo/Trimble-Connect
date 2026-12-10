@@ -1074,7 +1074,13 @@ const abRunning = (r, a) => { const ab = PROC.abgInfo(S.cfg, r); return !!(r.fil
 /* Wer wählt, für welche Abgabe eine neue Version gilt: wer in der ersten Stufe prüft oder die Berechtigung «Abgaben» hat */
 function canChoose(r) { if (S.can.kopieren) return true; const st = PROC.stages(S.cfg).find(s => !s.arten || !s.arten.length || s.arten.includes(r.art || "Modell")); return !!st && PROC.persons(S.cfg, r, st).includes(myId()); }
 const needsMyChoice = r => !r.mit && !!r.file && !!(r.proc && r.proc.choose) && canChoose(r);
-const linkPill = (r, done) => { const n = PROC.linkFehl(r, done); return n ? ' <span class="pill p-wait" title="Im abgegebenen Modell fehlen noch ' + n + ' Links auf Dokumente (noch nicht abgegeben oder nicht im Modellplan). Im Detailfenster lassen sie sich nachliefern.">' + n + (n === 1 ? " Link fehlt" : " Links fehlen") + '</span>' : ''; };
+S.linkNach = new Map();
+/* Nach dem Laden und nach jeder Abgabe: Bei welchen abgegebenen Modellen lassen sich Links nachliefern? (liest dafür die Einträge der betroffenen Abgaben) */
+async function linkNachScan() {
+  if (!abgOn() || !PROC.linkOn(S.cfg)) { S.linkNach = new Map(); return; }
+  try { const m = await PROC.linksMoeglich(S.cfg, S.rows), neu = new Map(m.map(x => [x.row.n + "|" + x.a.key, x.jetzt.length])), alt = JSON.stringify([...S.linkNach]); S.linkNach = neu; if (JSON.stringify([...neu]) !== alt) { renderAbg(); renderPlan(); } } catch (e) { console.warn("Links nachlieferbar", e); }
+}
+const linkPill = (r, done) => { const n = PROC.linkFehl(r, done), k = S.linkNach.get(r.n + "|" + done.stage); return (k ? ' <span class="pill p-ok" title="Für ' + k + (k === 1 ? " fehlenden Link liegt das Dokument" : " fehlende Links liegen die Dokumente") + ' inzwischen beim Empfänger. Im Detailfenster «Links nachliefern …» klicken.">' + k + (k === 1 ? " Link" : " Links") + ' nachlieferbar</span>' : '') + (n ? ' <span class="pill p-wait" title="Im abgegebenen Modell fehlen noch ' + n + ' Links auf Dokumente (noch nicht abgegeben oder nicht im Modellplan). Im Detailfenster lassen sie sich nachliefern.">' + n + (n === 1 ? " Link fehlt" : " Links fehlen") + '</span>' : ''); };
 const linkOpen = r => !r.mit && ((PROC.abgInfo(S.cfg, r) || {}).list || []).some(a => a.done && PROC.linkFehl(r, a.done));
 /* Liegt beim Empfänger eine neuere Version der Datei, als wir abgegeben haben? (aus der Dateiliste, ohne Nachladen; bei mehreren gleichnamigen Dateien im Zielordner keine Aussage) */
 function fremdPill(r, a) {
@@ -1143,7 +1149,7 @@ function renderAbg() {
   const nLink = S.rows.filter(linkOpen).length;
   if (S.abgF && !(S.abgF === "done" ? nDone : S.abgF === "links" ? nLink : S.abgF === "frei" ? free.length : packs.some(p => p.id === S.abgF))) S.abgF = "";
   const fo2 = (id, label) => '<option value="' + esc(id) + '"' + ((S.abgF || "") === id ? " selected" : "") + '>' + esc(label) + '</option>';
-  $("fAbg").hidden = false; $("fAbg").innerHTML = fo2("", "Abgabe: alle") + packs.map(p => { const rest = p.ready.length + p.miss.length; return fo2(p.id, "Abgabe: " + p.name + " · " + fmtDate(p.ts) + (rest ? " – " + p.ready.length + " von " + rest + " bereit" : " – ✓ abgegeben")); }).join("") + (free.length ? fo2("frei", "Abgabe: ohne Termin (" + free.length + ")") : "") + (nDone ? fo2("done", "Abgabe: abgegeben (" + nDone + ")") : "") + (nLink ? fo2("links", "Abgabe: Links unvollständig (" + nLink + ")") : "");
+  $("fAbg").hidden = false; $("fAbg").innerHTML = fo2("", "Abgabe: alle") + packs.map(p => { const rest = p.ready.length + p.miss.length; return fo2(p.id, "Abgabe: " + p.name + " · " + fmtDate(p.ts) + (rest ? " – " + p.ready.length + " von " + rest + " bereit" : " – ✓ abgegeben")); }).join("") + (free.length ? fo2("frei", "Abgabe: ohne Termin (" + free.length + ")") : "") + (nDone ? fo2("done", "Abgabe: abgegeben (" + nDone + ")") : "") + (nLink ? fo2("links", "Abgabe: Links unvollständig (" + nLink + (S.linkNach.size ? ", davon " + S.linkNach.size + " nachlieferbar" : "") + ")") : "");
   /* Hinweis auf fällige Pakete (früher die Zahl am Reiter «Abgaben») */
   const due = packs.filter(p => p.ready.length && p.ts <= today), b = $("abDue");
   b.hidden = !due.length || !S.can.kopieren || !!S.abgF; if (due.length) { b.textContent = due.length === 1 ? "Abgabe fällig: " + due[0].name + " · " + fmtDate(due[0].ts) : due.length + " Abgaben fällig"; b.dataset.id = due[0].id; }
@@ -1176,7 +1182,7 @@ function abRowCtl(r) {
     btn: '' };
 }
 const abgMatch = r => { if (!S.abgF || !abgOn()) return true; const ab = PROC.abgInfo(S.cfg, r.mit || r), l = (ab || {}).list || []; return S.abgF === "done" ? l.some(a => a.done) || (!ab && abFree(r.mit || r).length > 0) : S.abgF === "links" ? linkOpen(r.mit || r) : S.abgF === "frei" ? !ab : l.some(a => a.key + "|" + abDay(a) === S.abgF && abActive(r.mit || r, a)); };
-function abRefresh() { for (const r of S.rows) { if (!r.mit) r.proc = PROC.state(S.cfg, r); } PLAN.linkProc(S.rows); for (const r of S.rows) revInfo(r); renderAbg(); renderPlan(); renderMine(); }
+function abRefresh() { setTimeout(linkNachScan, 50); for (const r of S.rows) { if (!r.mit) r.proc = PROC.state(S.cfg, r); } PLAN.linkProc(S.rows); for (const r of S.rows) revInfo(r); renderAbg(); renderPlan(); renderMine(); }
 /* Andere freigegebene Version für eine Abgabe vormerken (nichts wird automatisch ersetzt) */
 function pinDlg(r, a) {
   return new Promise(res => {
@@ -1421,7 +1427,7 @@ function show() {
   if (S.cfg.tags && S.can.verwalten && !TC.isPopout) PROC.syncTags(S.cfg, S.rows).then(t => { if (t) fail(new Error(t.trim())); });
   { const open = S.rows.filter(r => (openPersons(r) || []).some(u => u !== myId())), late = open.filter(r => PROC.isLate(r)).length; $("bRemind").hidden = !(S.can.verwalten && open.length); $("bRemind").textContent = "Prüfende erinnern" + (late ? " (" + late + " überfällig)" : "") + " …"; $("bRemind").classList.toggle("warnb", late > 0); }
   if (!TC.isPopout) fillTodos(false).catch(e => console.warn(e));
-  viewLoad();
+  viewLoad(); linkNachScan();
   if (!TC.isPopout && abgOn()) PROC.wahlTodos(S.cfg, S.rows).then(r => { if (r.sent) toast(r.sent + " Aufgabe(n) «Abgabe wählen» in Trimble Connect erstellt."); if (r.errors.length) console.warn("ToDo «Abgabe wählen»", r.errors); }).catch(e => console.warn(e));
   if (!TC.isPopout) PROC.closeOldTodos(S.rows, S.can.verwalten).then(r => { if (r.errors.length) console.warn("ToDos nicht geschlossen", r.errors); }).catch(e => console.warn(e));
   $("sub").textContent = "Modellplan abgeglichen: " + fmtTime(Date.now());
@@ -1574,7 +1580,11 @@ $("dlg").addEventListener("click", async e => {
       if (!a) return; if (!await confirmDlg("Datei beim Empfänger wiederherstellen?", "<p>Die für «" + esc(a.name) + "» abgegebene Version von «" + esc(row.datei) + "» wird nochmals in den Ordner des Empfängers gelegt. Unsere Version und die Prüfung bleiben unverändert; der Vorgang steht im Verlauf und in der Abgabeliste.</p>", "Wiederherstellen")) return;
       t.disabled = true; t.textContent = "Wird wiederhergestellt…"; await PROC.abgRestore(S.cfg, row, a); const lt = await abListe([a.zielOrdnerId]); abRefresh(); await renderDetail("Die Datei wurde beim Empfänger wiederhergestellt." + lt); return; }
     if (t.dataset.ablink) { const a = PROC.abgInfo(S.cfg, row).list.find(x => x.key === t.dataset.ablink);
-      if (!await confirmDlg("Links nachliefern?", "<p>Das für «" + esc(a.name) + "» abgegebene Modell wird nochmals mit den heute bekannten Links geschrieben. Beim Empfänger entsteht eine <b>neue Version</b> («Nachtrag Links»); unsere Version und die Prüfung bleiben unverändert.</p>", "Nachliefern")) return;
+      let st = null; try { st = await PROC.linksStand(S.cfg, row, a); } catch (err) { console.warn(err); }
+      const li = l => '<ul class="small" style="margin:2px 0 8px;max-height:22vh;overflow:auto">' + l.join("") + '</ul>';
+      const was = !st ? '' : (st.jetzt.length ? '<p style="margin:0"><b>Jetzt möglich (' + st.jetzt.length + ')</b> – das Dokument liegt beim Empfänger:</p>' + li(st.jetzt.map(n => '<li>' + esc(n) + '</li>')) : '<p class="abw">Im Moment lässt sich kein Link nachliefern.</p>') + (st.weiter.length ? '<p style="margin:0"><b>Fehlt weiterhin (' + st.weiter.length + ')</b>:</p>' + li(st.weiter.map(f => '<li>' + esc(f.name) + ' – ' + esc(f.stand) + '</li>')) : '');
+      if (st && !st.jetzt.length) { await confirmDlg("Links nachliefern", was + '<p class="small mut">Sobald die fehlenden Dokumente abgegeben sind, erscheint in der Übersicht der Vermerk «Links nachlieferbar».</p>', "Schliessen"); return; }
+      if (!await confirmDlg("Links nachliefern?", was + "<p>Das für «" + esc(a.name) + "» abgegebene Modell wird nochmals mit den heute bekannten Links geschrieben. Beim Empfänger entsteht eine <b>neue Version</b> («Nachtrag Links»); unsere Version und die Prüfung bleiben unverändert.</p>", "Nachliefern")) return;
       t.disabled = true; t.textContent = "Wird geschrieben…"; const r = await PROC.linksNach(S.cfg, row, a);
       if (r.nichts) { await renderDetail("Es gibt noch keinen neuen Link einzutragen: Die fehlenden Dokumente sind noch nicht abgegeben oder stehen nicht im Modellplan."); return; }
       const lt = await abListe([a.zielOrdnerId]); abRefresh(); await renderDetail(PROC.linkText(r.links, true) + "." + lt); return; }
