@@ -100,7 +100,7 @@
   <div class="btns"><button id="bAddAbg" class="sm">+ Abgabe hinzufügen</button></div>
 </div></div>
 <div class="sc scard" data-c="abgaben" data-k="links"><header><span class="num">2</span><b>Links im Modell</b><span class="mut small">Verweise auf Dokumente beim Abgeben eintragen</span><span class="st" id="stLink"></span></header><div class="sbody">
-  <p class="small" style="margin:0 0 8px">Steht in einem Modell (IFC) je Dokument der Dateiname in einem Merkmal, trägt die Extension beim Abgeben den Link auf die Kopie des Dokuments beim Empfänger ein. Ein vorhandener Link wird ersetzt; fehlt das Link-Merkmal, wird es ergänzt. Sonst bleibt das Modell unverändert. Dokumente müssen im Modellplan stehen und beim selben Empfänger abgegeben sein; was fehlt, wird vermerkt und lässt sich nachliefern.</p>
+  <p class="small" style="margin:0 0 8px">Steht in einem Modell (IFC) je Dokument der Dateiname in einem Merkmal, trägt die Extension beim Abgeben den Link auf die Kopie des Dokuments beim Empfänger ein. Ein vorhandener Link wird ersetzt; fehlt das Link-Merkmal, wird es ergänzt. Sonst bleibt das Modell unverändert. Die Funktion ist eingeschaltet, solange du sie hier nicht ausschaltest; sie wirkt nur bei Modellen, die Dokumentnamen enthalten. Dokumente müssen im Modellplan stehen und beim selben Empfänger abgegeben sein; was fehlt, wird vermerkt und lässt sich nachliefern.</p>
   <div class="chk"><input type="checkbox" id="sLinkAn"><label for="sLinkAn">Links beim Abgeben eines Modells eintragen</label></div>
   <p class="small mut" style="margin:6px 0 0">Beispiel: Steht im Modell bei einem Bauteil «Dokument_1_Name = Bewehrungsplan_001.pdf», trägt die Extension bei «Dokument_1_Link» den Link auf diesen Plan beim Empfänger ein.</p>
   <details class="more"><summary>Erweitert: PropertySet, Merkmale und Form des Links</summary>
@@ -136,7 +136,7 @@
 </div>
   <div class="savebar" id="saveBar" hidden><b>● Ungespeicherte Änderungen</b><span class="small" id="saveMsg"></span><span class="sp"></span><button id="bDiscard">Verwerfen</button><button id="bSave" class="pri">Speichern</button></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_BS-Extensions/Prüfung und Freigabe/Einstellungen/config.json». Der Modellplan kann an beliebiger Stelle im Projekt liegen. Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 103 · 10.12.2026 16:10</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 104 · 10.12.2026 16:31</span></p>
 </div></div>
 </section>
 </main>

@@ -224,7 +224,7 @@ function renderBody() {
   let html = "", last = null; const vIdx = cols.map((c, i) => VCOLS.includes(c.id) || c.id.startsWith("abg:") ? i : -1).filter(i => i >= 0);
   let blk = null;
   for (const r of rows) {
-    if (r._blk !== null && r._blk !== undefined && r._blk !== blk) { blk = r._blk; last = null; const n = rows.filter(x => x._blk === blk).length; html += '<tr class="grp blk"><td colspan="' + (cols.length + 1) + '">' + (blk ? "Noch nicht bereit" : "Bereit zum Abgeben") + ' (' + n + ')</td></tr>'; }
+    if (r._blk !== null && r._blk !== undefined && r._blk !== blk) { blk = r._blk; last = null; const n = rows.filter(x => x._blk === blk).length; html += '<tr class="grp blk"><td colspan="' + (cols.length + 1) + '">' + (blk === 2 ? "Abgegeben" : blk ? "Noch nicht bereit" : "Bereit zum Abgeben") + ' (' + n + ')</td></tr>'; }
     if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="' + (cols.length + 1) + '">' + esc(r.objekt) + '</td></tr>'; }
     const has = (r.mit ? r.mit.file : r.file), dn = (r.mit || r).n;
     /* Eine Zeile je Version: nur die hinteren Spalten (Lieferung, Prüfung, Vorgemerkt) wiederholen sich, alles davor gilt für das Dokument */
@@ -255,7 +255,7 @@ function renderPlan() {
     '<span class="phl att1">Achtung</span><div class="att">' + (pc("choose") ? tile("choose", "Abgabe wählen", "wait") : "") + tile("unassigned", "niemand zugewiesen", "wait") + tile("rejected", "zurückgewiesen", "bad") + tile("late", "Prüfung überfällig", "bad") + '</div>';
   /* Paket gewählt: bereite Dokumente zuoberst; mit dem Schalter in der Leiste nur diese */
   const pk = abgOn() ? abPack() : null; let rows2 = rows;
-  if (pk) { const rdy = new Set(pk.ready.map(x => x.r)), isR = r => rdy.has(r.mit || r); for (const r of rows) r._blk = isR(r) ? 0 : 1; rows2 = rows.filter(r => !r._blk).concat(S.abOnly ? [] : rows.filter(r => r._blk)); } else for (const r of rows) r._blk = null;
+  if (pk) { const rdy = new Set(pk.ready.map(x => x.r)), isR = r => rdy.has(r.mit || r); const dn = new Set(pk.done.map(x => x.r)); for (const r of rows) r._blk = isR(r) ? 0 : dn.has(r.mit || r) ? 2 : 1; rows2 = rows.filter(r => !r._blk).concat(S.abOnly ? [] : rows.filter(r => r._blk === 1), S.abOnly ? [] : rows.filter(r => r._blk === 2)); } else for (const r of rows) r._blk = null;
   S.planRows = rows2; renderHead(); renderBody();
   $("bPick").hidden = !S.pick; if (S.pick) $("bPick").textContent = "Auswahl: " + S.pick.label + "  ✕";
   renderModes();
@@ -1188,6 +1188,14 @@ async function abPinFlow(r, key) {
   if (!f || (a.pin && (a.pin.f === f || (isCurF(r, a.pin.f) && isCurF(r, f))))) return false;
   await PROC.abgPin(r, key, f); abRefresh(); toast(abVer(r, f) + " ist für «" + a.name + "» vorgemerkt."); return true;
 }
+/* Vor dem Abgeben eines Modells: Welche Dokumente, die das Modell nennt, liegen noch nicht beim Empfänger? Gibt den Warnblock zurück (leer, wenn alles da ist). */
+async function abDocWarn(items, mit) {
+  if (typeof IFCLINKS === "undefined") return ""; const w = []; let i = 0; const l = items.slice(0, 15);
+  for (const x of l) { $("sub").textContent = "Prüfe die Dokumente der Modelle… " + (++i) + " von " + l.length;
+    try { const v = await PROC.linkVorschau(S.cfg, x.r, x.a, mit); if (v && v.fehlend.length) w.push('<li><b>' + esc(x.r.datei) + '</b>: ' + v.fehlend.length + ' von ' + v.gesamt + (v.fehlend.length === 1 ? ' Dokument fehlt' : ' Dokumenten fehlen') + ' beim Empfänger<ul>' + v.fehlend.slice(0, 8).map(f => '<li>' + esc(f.name) + ' – ' + esc(f.stand) + '</li>').join("") + (v.fehlend.length > 8 ? '<li>…</li>' : '') + '</ul></li>'); } catch (e) { console.warn("Vorschau der Dokumente", e); } }
+  $("sub").textContent = "";
+  return w.length ? '<div class="hint abwarn"><b>Dokumente zum Modell noch nicht abgegeben</b><ul class="small" style="margin:4px 0">' + w.join("") + '</ul><span class="small">Das Modell nennt diese Dokumente, sie liegen aber noch nicht beim Empfänger' + (PROC.linkOn(S.cfg) ? '; die Links dazu fehlen dann im Modell und lassen sich später nachliefern' : '') + '. Du kannst trotzdem abgeben. Besser: zuerst die Dokumente prüfen und abgeben.</span></div>' : "";
+}
 /* ns: nur diese Zeilen (einzeln oder Auswahl); ohne ns das ganze Paket bzw. der Rest */
 async function abGo(id, ns) {
   const p = (S.packs || []).find(x => x.id === id); if (!p) return;
@@ -1195,10 +1203,7 @@ async function abGo(id, ns) {
   const isIfc = x => /\.ifc$/i.test(x.r.file ? x.r.file.name : x.r.datei);
   const list = p.ready.filter(x => !ns || ns.includes(x.r.n)).sort((x, y) => isIfc(x) - isIfc(y)); if (!list.length) return;
   let lkWarn = "";
-  if (PROC.linkOn(S.cfg) && p.zielOrdnerId && list.some(isIfc)) { const mit = list.flatMap(x => [x.r.datei].concat(x.r.namen || [])), w = []; let i = 0, n = list.filter(isIfc).length;
-    for (const x of list.filter(isIfc).slice(0, 15)) { $("sub").textContent = "Prüfe die Links in den Modellen… " + (++i) + " von " + Math.min(n, 15); try { const v = await PROC.linkVorschau(S.cfg, x.r, x.a, mit); if (v && v.fehlend.length) w.push('<li><b>' + esc(x.r.datei) + '</b>: ' + v.fehlend.length + ' von ' + v.gesamt + (v.fehlend.length === 1 ? ' Link fehlt' : ' Links fehlen') + ' – ' + esc(v.fehlend.slice(0, 6).map(f => f.name + (f.grund === "unbekannt" ? " (nicht im Modellplan)" : " (noch nicht abgegeben)")).join(", ")) + (v.fehlend.length > 6 ? " …" : "") + '</li>'); } catch (e) { console.warn("Vorschau der Links", e); } }
-    $("sub").textContent = "";
-    if (w.length) lkWarn = '<div class="hint abwarn"><b>Links im Modell unvollständig</b><ul class="small" style="margin:4px 0">' + w.join("") + '</ul><span class="small">Du kannst trotzdem abgeben; die fehlenden Links lassen sich später nachliefern. Besser: zuerst die fehlenden Dokumente abgeben.</span></div>'; }
+  if (p.zielOrdnerId && list.some(isIfc)) lkWarn = await abDocWarn(list.filter(isIfc), list.flatMap(x => [x.r.datei].concat(x.r.namen || [])));
   /* Kollisionsprüfung der Modelle: offen, veraltet oder fehlend wird vor dem Abgeben gezeigt (blockiert nicht) */
   if (typeof CLASHSTATE !== "undefined" && CLASHSTATE.abgabeHinweis) { const w = []; for (const x of list.filter(isIfc)) { try { const t = CLASHSTATE.abgabeHinweis(S.cfg, x.r, { rows: S.rows, fassung: x.a.pin.f }); if (t) w.push('<li><b>' + esc(x.r.datei) + '</b>: ' + esc(t) + '</li>'); } catch (e) { console.warn("Hinweis Kollisionsprüfung", e); } }
     if (w.length) lkWarn += '<div class="hint abwarn"><b>Kollisionsprüfung</b><ul class="small" style="margin:4px 0">' + w.join("") + '</ul><span class="small">Du kannst trotzdem abgeben.</span></div>'; }
@@ -1256,7 +1261,9 @@ async function abFreeFlow(r) {
   const a = PROC.abgaben(S.cfg).find(x => x.key === key);
   try { await PROC.load(); } catch (e) { console.warn(e); }
   if (abFree(r).some(e => e.stage === key && isCurF(r, e.versionId))) { abRefresh(); return toast("Diese Version wurde inzwischen schon abgegeben."); }
-  await PROC.abgeben(S.cfg, r, { key: a.key, name: a.name || "Abgabe", termin: Date.now(), zielOrdnerId: a.zielOrdnerId || "", frei: true, pin: { f: r.fassung, ev: null } });
+  const fa = { key: a.key, name: a.name || "Abgabe", termin: Date.now(), zielOrdnerId: a.zielOrdnerId || "", frei: true, pin: { f: r.fassung, ev: null } };
+  if (fa.zielOrdnerId && /\.ifc$/i.test(r.file.name)) { const wn = await abDocWarn([{ r, a: fa }], []); if (wn && !await confirmDlg("Trotzdem abgeben?", wn, "Abgeben")) return; }
+  await PROC.abgeben(S.cfg, r, fa);
   const lt = await abListe([a.zielOrdnerId]);
   abRefresh(); toast("«" + r.datei + "» für «" + (a.name || "Abgabe") + "» abgegeben." + lt);
 }
@@ -1308,7 +1315,7 @@ $("bAddAbg").onclick = () => { (S.cfg.abgaben = S.cfg.abgaben || []).push({ key:
 function abDetail(row) {
   const ab = abgOn() && PROC.abgInfo(S.cfg, row); if (!ab) return "";
   const p = row.proc, can = S.can.kopieren || S.can.verwalten;
-  let h = '<h2>Abgaben</h2>' + ab.list.map(a => '<div class="vote"><span>' + abChip(a) + ' <span class="mut small">Termin ' + fmtDate(a.termin) + '</span></span><span>' + abLine(row, a) + '</span>' + (S.can.kopieren && !a.done && abCands(row, a).length > (a.pin ? 1 : 0) ? '<span class="abdb"><button class="sm" data-abpin="' + esc(a.key) + '">Andere Version vormerken …</button></span>' : '') + (S.can.kopieren && a.done && PROC.linkFehl(row, a.done) && PROC.linkOn(S.cfg) ? '<span class="abdb"><button class="sm" data-ablink="' + esc(a.key) + '" title="Das abgegebene Modell nochmals mit den heute bekannten Links schreiben. Beim Empfänger entsteht eine neue Version; unsere Version bleibt.">Links nachliefern …</button></span>' : '') + (S.can.kopieren && !a.done && (a.skip || abActive(row, a)) ? '<span class="abdb"><button class="sm" data-abskip="' + esc(a.key) + '" data-on="' + (a.skip ? 0 : 1) + '" title="' + (a.skip ? "Das Dokument zählt wieder zum Paket dieser Abgabe" : "Das Dokument wird für diese Abgabe ausgelassen; neue Versionen laufen direkt für die nächste Abgabe") + '">' + (a.skip ? "Wieder aufnehmen" : "Aus Paket nehmen") + '</button></span>' : '') + '</div>').join("");
+  let h = '<h2>Abgaben</h2>' + ab.list.map(a => '<div class="vote"><span>' + abChip(a) + ' <span class="mut small">Termin ' + fmtDate(a.termin) + '</span></span><span>' + abLine(row, a) + '</span>' + (S.can.kopieren && !a.done && abCands(row, a).length > (a.pin ? 1 : 0) ? '<span class="abdb"><button class="sm" data-abpin="' + esc(a.key) + '">Andere Version vormerken …</button></span>' : '') + (S.can.kopieren && a.done && a.zielOrdnerId && PROC.linkOn(S.cfg) && row.file && /\.ifc$/i.test(row.file.name) ? '<span class="abdb"><button class="sm" data-ablink="' + esc(a.key) + '" title="Das abgegebene Modell nochmals mit den heute bekannten Links auf die Dokumente schreiben. Beim Empfänger entsteht eine neue Version; unsere Version bleibt. Gibt es nichts Neues einzutragen, geschieht nichts.">Links nachliefern …</button></span>' : '') + (S.can.kopieren && !a.done && (a.skip || abActive(row, a)) ? '<span class="abdb"><button class="sm" data-abskip="' + esc(a.key) + '" data-on="' + (a.skip ? 0 : 1) + '" title="' + (a.skip ? "Das Dokument zählt wieder zum Paket dieser Abgabe" : "Das Dokument wird für diese Abgabe ausgelassen; neue Versionen laufen direkt für die nächste Abgabe") + '">' + (a.skip ? "Wieder aufnehmen" : "Aus Paket nehmen") + '</button></span>' : '') + '</div>').join("");
   if (ab.wahl) { const f = ab.forCur; h += '<p class="small" style="margin:6px 0 0">Version ' + row.rev + ' läuft für «' + esc(abName(ab.wahl.key)) + '» – gewählt von ' + esc(shortName(f.user)) + ' am ' + fmtDate(f.ts) + '.' + (canChoose(row) ? ' <button class="sm" data-abwahl="1" title="Die Version einer anderen Abgabe zuordnen. Die Prüfung beginnt dann für diese Abgabe neu.">Abgabe ändern …</button>' : '') + '</p>'; }
   if (PROC.eventsOf(row).some(e => e.type === "adone")) h += '<div id="abNach" data-row="' + row.n + '"><p class="small mut">Abgabe-Nachweis wird geladen …</p></div>';
   if (p.status === "released" && ab.next) h += '<p class="small" style="margin:6px 0 0">Version ' + row.rev + ' ist für «' + esc(ab.cur.name) + '» freigegeben. Soll dieselbe Version auch für «' + esc(ab.next.name) + '» gelten, muss sie dafür nochmals durch die Prüfung.' + (can ? ' <button class="sm" data-absub="' + esc(ab.next.key) + '">Version ' + row.rev + ' für «' + esc(ab.next.name) + '» einreichen …</button>' : '') + '</p>';
@@ -1559,6 +1566,7 @@ $("dlg").addEventListener("click", async e => {
       await PROC.override(S.cfg, row, o); row.proc = PROC.state(S.cfg, row);
       let txt = o.umfang === "stufe" ? "Übersteuert: Die Stufe ist abgeschlossen." : o.pruefung === "weiter" ? "Übersteuert: Die Prüfung läuft weiter." : "Übersteuert: Das Dokument ist freigegeben.";
       if (o.umfang !== "stufe" && abgOn()) { try { await PROC.markRel(S.cfg, row); const a = ((PROC.abgInfo(S.cfg, row) || {}).list || []).find(x => x.key === o.abgKey);
+        if (o.abgeben && a && a.pin && !a.done && !a.skip && /\.ifc$/i.test(row.file.name)) { const wn = await abDocWarn([{ r: row, a }], []); if (wn && !await confirmDlg("Trotzdem abgeben?", wn, "Abgeben")) { o.abgeben = false; txt += " Nicht abgegeben."; } }
         if (o.abgeben && a && a.pin && !a.done && !a.skip) { await PROC.abgeben(S.cfg, row, a); txt += " Abgegeben für «" + a.name + "»." + await abListe([a.zielOrdnerId]); } } catch (err) { txt += " Abgeben nicht möglich: " + err.message; } }
       PROC.syncTags(S.cfg, [row]).then(x => { if (x) fail(new Error(x.trim())); });
       await afterChange(txt); renderAbg(); return; }

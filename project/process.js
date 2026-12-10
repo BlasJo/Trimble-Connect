@@ -422,7 +422,7 @@ const PROC = {
   linkFehl(row, done) { const m = /l(\d+)$/.exec(String((this.zielStand(row, done) || {}).value || "")); return m ? +m[1] : 0; },
 
   /* ---- Links im Modell: beim Abgeben eines IFC die Verweise auf Dokumente eintragen (PropertySet mit Name und Link je Dokument) ---- */
-  LINK_STD: { an: false, pset: "CH_04_Dokumente", name: "Dokument_{n}_Name", link: "Dokument_{n}_Link", form: "https://web.connect.trimble.com/projects/{projekt}/viewer/2D?id={datei}" },
+  LINK_STD: { an: true, pset: "CH_04_Dokumente", name: "Dokument_{n}_Name", link: "Dokument_{n}_Link", form: "https://web.connect.trimble.com/projects/{projekt}/viewer/2D?id={datei}" },
   linkCfg(cfg) { return Object.assign({}, this.LINK_STD, cfg.links || {}); },
   linkOn(cfg) { return !!this.linkCfg(cfg).an && typeof IFCLINKS !== "undefined"; },
   async bytes(fileId, versionId) { const r = await fetch(await TC.downloadUrl(fileId, versionId)); if (!r.ok) throw new Error("Datei nicht lesbar (HTTP " + r.status + ")"); return new Uint8Array(await r.arrayBuffer()); },
@@ -446,11 +446,15 @@ const PROC = {
   async ifcOf(row, versionId) { const k = row.file.id + "|" + versionId; if (this._ifc.has(k)) return this._ifc.get(k); const t = this.ifcText(await this.bytes(row.file.id, versionId)); this._ifc.set(k, t); while (this._ifc.size > 12) this._ifc.delete(this._ifc.keys().next().value); return t; },
   /* Vor dem Abgeben: Welche Links würden in diesem Modell fehlen? «gleich» = Dateinamen, die im selben Durchgang mit abgegeben werden */
   async linkVorschau(cfg, row, a, gleich) {
-    if (!this.linkOn(cfg) || !a.zielOrdnerId || !a.pin || !/\.ifc$/i.test(row.file.name)) return null;
+    /* Läuft auch, wenn das Eintragen der Links ausgeschaltet ist: Die Warnung «Dokumente zum Modell noch nicht abgegeben» gilt unabhängig davon */
+    if (typeof IFCLINKS === "undefined" || !a.zielOrdnerId || !a.pin || !/\.ifc$/i.test(row.file.name)) return null;
     const c = a.pin.ev ? await this.content(a.pin.ev) : {}, ver = row.fassungen.includes(a.pin.f) ? row.file.versionId : c.tcVersionId; if (!ver) return null;
     const sc = IFCLINKS.scan((await this.ifcOf(row, ver)).text, this.linkCfg(cfg)); if (!sc.namen.length) return null;
     const lk = await this.linkLookup(cfg, a.zielOrdnerId, sc.namen), mit = new Set((gleich || []).map(n => String(n).toLowerCase()));
-    return { gesamt: sc.namen.length, fehlend: sc.namen.filter(n => !lk.get(n).link && !mit.has(n.toLowerCase())).map(n => ({ name: n, grund: lk.get(n).fehlt })) };
+    /* Stand des fehlenden Dokuments in Worten, damit klar ist, was noch zu tun ist */
+    const by = new Map(); for (const r of this.planRows || []) for (const n of [r.datei].concat(r.namen || [])) if (n && !by.has(n.toLowerCase())) by.set(n.toLowerCase(), r.mit || r);
+    const stand = n => { const r = by.get(n.toLowerCase()); if (!r) return "nicht im Modellplan"; if (!r.file) return "noch nicht geliefert"; const st = (r.proc || this.state(cfg, r)).status; return st === "released" ? "freigegeben, aber noch nicht abgegeben" : st === "rejected" ? "zurückgewiesen" : st === "running" || st === "unassigned" ? "noch in Prüfung" : "noch nicht geprüft"; };
+    return { gesamt: sc.namen.length, fehlend: sc.namen.filter(n => !lk.get(n).link && !mit.has(n.toLowerCase())).map(n => ({ name: n, grund: lk.get(n).fehlt, stand: stand(n) })) };
   },
   async linkCopy(cfg, row, zielOrdnerId, folderId, versionId) {
     const L = this.linkCfg(cfg), t = await this.ifcOf(row, versionId), sc = IFCLINKS.scan(t.text, L);
