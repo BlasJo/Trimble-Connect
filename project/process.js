@@ -329,6 +329,16 @@ const PROC = {
       await this.write({ fileId: n.fileId, versionId: n.versionId, stage: "wahl", type: "todos", value: "n" + cnt }, { grund: "Abgabe gewählt – Aufgabe geschlossen", datei: row.datei }); }
   },
   abgSkip(row, key, on) { return this.write({ fileId: row.key, versionId: row.fassung || "x", stage: key, type: "askip", value: on ? "1" : "0" }, { datei: row.datei }); },
+  /* Gleichzeitiges Abgeben verhindern: Jede Person meldet zuerst an, was sie abgeben will (Ereignis alock). Wer für dasselbe Dokument und dieselbe Abgabe
+     in den letzten 3 Minuten früher angemeldet hat, hat Vorrang. Gibt die Liste zurück, die diese Person abgeben darf, und die Namen der anderen. */
+  async abgSperre(list) {
+    for (const x of list) await this.write({ fileId: x.r.key, versionId: x.a.pin.f, stage: x.a.key, type: "alock" }, { datei: x.r.datei });
+    await this.load(); const jetzt = Date.now(), frei = [], besetzt = [];
+    for (const x of list) { const l = this.eventsOf(x.r).filter(e => e.type === "alock" && e.stage === x.a.key && e.versionId === x.a.pin.f && jetzt - e.ts < 180000), mine = l.filter(e => e.user === TC.user.id).pop();
+      const vor = l.find(e => e.user !== TC.user.id && mine && (e.ts < mine.ts || (e.ts === mine.ts && e.user < TC.user.id)));
+      vor ? besetzt.push({ x, von: vor.user }) : frei.push(x); }
+    return { frei, besetzt };
+  },
   /* Ein Dokument eines Pakets abgeben: vorgemerkte Version in den Zielordner der Abgabe kopieren (wenn einer gewählt ist) und festhalten */
   async abgeben(cfg, row, a) {
     const pin = a.pin; if (!pin) throw new Error("Keine Version vorgemerkt.");
@@ -345,11 +355,15 @@ const PROC = {
       catch (e) { if (/^HTTP 403/.test(e.message)) { this._zr[a.zielOrdnerId] = { ok: false, ts: Date.now() }; throw new Error(this.NO_WRITE(t.path)); } throw e; }
       zielPfad = t.path; ziel = await this.zielDatei(fid, row.file.name, res);
     }
+    /* Begleitdateien (gleicher Plan in anderem Format, z. B. DWG zum PDF) gehen mit, wenn die aktuelle Version abgegeben wird */
+    const begleit = [];
+    if (a.zielOrdnerId && cur) for (const f of row.begleit || []) { try { const z2 = { zielOrdnerId: a.zielOrdnerId, quellOrdnerId: "", zielMap: {} }, bt = this.copyTarget(z2, f.parentId, f.path); if (!bt || f.parentId === bt.id) continue;
+      await TC.rest("files", { method: "POST", body: { parentId: bt.id || await this.ensureFolder(z2, bt.path), parentType: "FOLDER", fromFileVersionId: f.versionId, mergeExisting: true } }); begleit.push(f.name); } catch (e) { console.warn("Begleitdatei nicht kopiert", f.name, e); } }
     /* Kennungen sofort setzen: Abgabe an der Kopie beim Empfänger, «abgegeben: …» an unserer Datei. Frühere Kennungen räumt der nächste Abgleich auf. */
     if (cfg.tags) { try { const andere = this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a.name);
       if (ziel && ziel.id) { await this.tagSet(a.name, ziel.id); await this.tagUnset(andere.concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), ziel.id); }
       await this.tagSet(this.TAG_ABG + a.name, row.file.id); await this.tagUnset(andere.map(n => this.TAG_ABG + n), row.file.id); } catch (e) { console.warn("Kennung der Abgabe nicht gesetzt", e); } }
-    return this.write({ fileId: row.key, versionId: pin.f, stage: a.key, type: "adone", value: "d" + this.dayStamp(a.termin) + (ziel && ziel.rev ? "v" + ziel.rev : "") + (links && links.fehlend.length ? "l" + links.fehlend.length : "") }, { datei: row.datei, abgabe: a.name, termin: a.termin, zielPfad, links, linkText: this.linkText(links), zielOrdnerId: ziel ? ziel.ordnerId : null, zielFileId: ziel ? ziel.id : null, zielVersionId: ziel ? ziel.versionId : null, zielRevision: ziel ? ziel.rev : null, tcVersionId: ver || null, revision: c.revision ?? (cur && typeof row.file.revision === "number" ? row.file.revision : null), ohneTermin: !!a.frei });
+    return this.write({ fileId: row.key, versionId: pin.f, stage: a.key, type: "adone", value: "d" + this.dayStamp(a.termin) + (ziel && ziel.rev ? "v" + ziel.rev : "") + (links && links.fehlend.length ? "l" + links.fehlend.length : "") }, { datei: row.datei, abgabe: a.name, termin: a.termin, zielPfad, begleitdateien: begleit, links, linkText: this.linkText(links), zielOrdnerId: ziel ? ziel.ordnerId : null, zielFileId: ziel ? ziel.id : null, zielVersionId: ziel ? ziel.versionId : null, zielRevision: ziel ? ziel.rev : null, tcVersionId: ver || null, revision: c.revision ?? (cur && typeof row.file.revision === "number" ? row.file.revision : null), ohneTermin: !!a.frei });
   },
   /* ---- Übersteuern (Direkt freigeben): bewusste Ausnahme, immer mit Grund und Bemerkung im Protokoll ----
      Ereignis ovr (Stufe = Abgabe oder «all»), Wert: stufe = nur die laufende Stufe abgeschlossen · schluss = alle Stufen abgeschlossen · weiter = abgegeben, Prüfung läuft weiter */
@@ -541,11 +555,13 @@ const PROC = {
       for (const n of open) {
         const c = await this.content(n), k = n.fileId + "." + n.versionId; let ok = true, cnt = 0;
         for (const id of Object.values(c.todos || {})) {
+          /* Die Prüfenden erfahren den Grund: Kommentar in der Aufgabe, bevor sie geschlossen wird */
+          try { await TC.rest("comments", { method: "POST", body: { objectId: id, objectType: "TODO", description: "Von «" + row.datei + "» wurde eine neue Version geliefert. Diese Prüfung ist nicht mehr nötig; die neue Version beginnt wieder bei der ersten Stufe." } }); } catch (e) { /* Kommentar ist nur eine Zusatzinformation */ }
           try { await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); cnt++; } catch (e) { ok = false; errors.push(row.datei + ": " + e.message); }
         }
         closed += cnt; done[k] = done[k] || { n, ok: true, cnt: 0 }; done[k].ok = done[k].ok && ok; done[k].cnt += cnt;
       }
-      for (const d of Object.values(done)) if (d.ok) await this.write({ fileId: d.n.fileId, versionId: d.n.versionId, stage: "alt", type: "todos", value: "n" + d.cnt }, { grund: "Neue Version geliefert – offene ToDos der früheren Version geschlossen", datei: row.datei });
+      for (const d of Object.values(done)) if (d.ok) await this.write({ fileId: d.n.fileId, versionId: d.n.versionId, stage: "alt", type: "todos", value: "n" + d.cnt }, { grund: "Neue Version geliefert – offene Aufgaben der früheren Version geschlossen", datei: row.datei });
     }
     return { closed, errors };
   },
@@ -582,7 +598,7 @@ const PROC = {
     }
     return { sent, errors };
   },
-  /* Erinnerung: Kommentar in das bestehende ToDo der Personen, die in der laufenden Stufe noch nicht geprüft haben. Es wird nie ein neues ToDo angelegt. */
+  /* Erinnerung: Kommentar in die bestehende Aufgabe der Personen, die in der laufenden Stufe noch nicht geprüft haben. Es wird nie ein neues ToDo angelegt. */
   async remind(cfg, row, by, only) {
     const p = this.state(cfg, row), out = { sent: 0, ohne: [], errors: [] };
     if (p.status !== "running") return out;
@@ -596,10 +612,10 @@ const PROC = {
     if (out.sent) await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "remind", value: "n" + out.sent }, { an, datei: row.datei });
     return out;
   },
-  remindText(r) { return (r.sent ? r.sent + " Erinnerung(en) ins bestehende ToDo geschrieben." : "Keine Erinnerung geschrieben.") + (r.ohne.length ? " Kein ToDo vorhanden für: " + r.ohne.join(", ") + "." : "") + (r.errors.length ? " Fehler: " + r.errors.join("; ") : ""); },
+  remindText(r) { return (r.sent ? r.sent + " Erinnerung(en) in die bestehende Aufgabe geschrieben." : "Keine Erinnerung geschrieben.") + (r.ohne.length ? " Keine Aufgabe vorhanden für: " + r.ohne.join(", ") + "." : "") + (r.errors.length ? " Fehler: " + r.errors.join("; ") : ""); },
   notifyText(n) {
     let t = "";
-    if (n.sent) t += n.stage === "rej" ? " Die Modellierenden wurden per ToDo über die Rückweisung informiert." : " " + n.sent + " ToDo(s) für die nächste Stufe angelegt.";
+    if (n.sent) t += n.stage === "rej" ? " Die Modellierenden wurden mit einer Aufgabe über die Rückweisung informiert." : " " + n.sent + " Aufgabe(n) für die nächste Stufe angelegt.";
     if (n.errors && n.errors.length) t += " Nicht benachrichtigt: " + n.errors.join("; ");
     return t;
   },

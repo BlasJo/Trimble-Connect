@@ -121,7 +121,19 @@ function loadCols() { try { S.hide = new Set(JSON.parse(localStorage.getItem(col
 S.colW = {};
 const COLW = { datei: 20, fach: 6, modell: 11, bauteil: 6, z: 6, ing: 5, lief: 12, frei: 11, rel: 13 }, ACTW = 84;
 const colWt = c => S.colW[c.id] || COLW[c.id] || (c.id.startsWith("due:") ? 8 : c.id.startsWith("abg:") ? 10 : 9);
-function saveW() { try { Object.keys(S.colW).length ? localStorage.setItem(colKey() + ".w", JSON.stringify(S.colW)) : localStorage.removeItem(colKey() + ".w"); } catch (e) { /* gilt dann nur für diese Sitzung */ } $("bFit").hidden = !Object.keys(S.colW).length; }
+/* Spaltenwahl, Spaltenbreiten und Versionsfilter zusätzlich im Projekt ablegen (je Person), damit sie auf jedem Gerät gelten */
+let viewT = null;
+function viewSave() { clearTimeout(viewT); viewT = setTimeout(async () => { try { const f = await TC.dataSub(["Ansichten"], true); await TC.uploadText(f.id, "spalten_" + (PROC.realId || myId()) + ".json", JSON.stringify({ hide: [...S.hide], w: S.colW, verF: S.verF, zeit: new Date().toISOString() })); } catch (e) { console.warn("Ansicht nicht im Projekt gespeichert", e); } }, 2500); }
+async function viewLoad() {
+  if (S.viewLoaded) return; S.viewLoaded = true;
+  try { const f = await TC.dataSub(["Ansichten"], false); if (!f) return; const it = (await TC.items(f.id) || []).find(i => i.name === "spalten_" + (PROC.realId || myId()) + ".json"); if (!it) return;
+    const r = await fetch(await TC.downloadUrl(it.id)); if (!r.ok) return; const d = await r.json();
+    S.hide = new Set(d.hide || []); S.colW = d.w || {}; if (d.verF) { S.verF = d.verF; $("fVer").value = d.verF; }
+    try { localStorage.setItem(colKey(), JSON.stringify([...S.hide])); localStorage.setItem(colKey() + ".w", JSON.stringify(S.colW)); localStorage.setItem("pf.verF", S.verF); } catch (e) { /* gilt dann nur für diese Sitzung */ }
+    $("bFit").hidden = !Object.keys(S.colW).length; renderPlan();
+  } catch (e) { console.warn("Ansicht aus dem Projekt nicht lesbar", e); }
+}
+function saveW() { viewSave(); try { Object.keys(S.colW).length ? localStorage.setItem(colKey() + ".w", JSON.stringify(S.colW)) : localStorage.removeItem(colKey() + ".w"); } catch (e) { /* gilt dann nur für diese Sitzung */ } $("bFit").hidden = !Object.keys(S.colW).length; }
 function actPct() { const w = Math.max(1000, ($("tPlan").parentNode || {}).clientWidth || 1250); return (w - ACTW) / w * 100; }
 function fitCols() { const cols = visCols(), sum = cols.reduce((n, c) => n + colWt(c), 0), k = actPct(); cols.forEach(c => { const e = [...$("tPlan").querySelectorAll("col[data-col]")].find(x => x.dataset.col === c.id); if (e) e.style.width = (colWt(c) / sum * k).toFixed(3) + "%"; }); }
 function colGroup(cols) { const sum = cols.reduce((n, c) => n + colWt(c), 0); return '<colgroup>' + cols.map(c => '<col data-col="' + esc(c.id) + '" style="width:' + (colWt(c) / sum * actPct()).toFixed(3) + '%">').join("") + '<col style="width:' + ACTW + 'px"></colgroup>'; }
@@ -260,7 +272,7 @@ function renderMine() {
   const mine = S.rows.filter(waitsForMe).sort((a, b) => (PROC.stageDue(a) || 9e15) - (PROC.stageDue(b) || 9e15)), wahl = S.rows.filter(needsMyChoice);
   badge("nMine", mine.length + wahl.length); S.mineN = mine.length + wahl.length;
   $("mineWahl").hidden = !wahl.length; $("mineWahl").innerHTML = wahl.length ? '<b>' + wahl.length + (wahl.length === 1 ? " neue Version wartet" : " neue Versionen warten") + ' auf die Wahl der Abgabe.</b> <span class="small">Für eine frühere Abgabe ist noch eine ältere Version vorgemerkt.</span>' + wahl.map(r => '<div class="mw"><span><b>' + esc(r.datei) + '</b> · Version ' + r.rev + '</span><button class="sm pri det" data-n="' + r.n + '">Abgabe wählen …</button></div>').join("") : "";
-  $("mineLead").hidden = !mine.length && wahl.length > 0; $("mineLead").innerHTML = mine.length ? '<b>' + mine.length + (mine.length === 1 ? " Dokument wartet" : " Dokumente warten") + ' auf deine Prüfung.</b> <span class="mut">Das dringendste steht zuoberst.</span>' : '<b>Alles erledigt.</b> <span class="mut">Sobald ein Dokument auf deine Prüfung wartet, erscheint es hier – und du erhältst eine Aufgabe (ToDo) in Trimble Connect.</span>';
+  $("mineLead").hidden = !mine.length && wahl.length > 0; $("mineLead").innerHTML = mine.length ? '<b>' + mine.length + (mine.length === 1 ? " Dokument wartet" : " Dokumente warten") + ' auf deine Prüfung.</b> <span class="mut">Das dringendste steht zuoberst.</span>' : '<b>Alles erledigt.</b> <span class="mut">Sobald ein Dokument auf deine Prüfung wartet, erscheint es hier – und du erhältst eine Aufgabe in Trimble Connect.</span>';
   $("tMine").hidden = !mine.length; $("tMine").parentNode.hidden = !mine.length;
   $("tMine").innerHTML = '<tr><th>Dokument</th><th>Deine Aufgabe</th><th>Fällig</th><th>Bereits geprüft von</th><th></th></tr>' + mine.map(r => { const p = r.proc, st = p.stages[p.index], done = Object.keys(st.votes).map(u => shortName(u) + " · " + PROC.VOTES[st.votes[u].value]);
     return '<tr class="clk" data-row="' + r.n + '"><td><b>' + esc(r.datei) + '</b><div class="small mut">' + esc([r.art, "Version " + r.rev, r.modell].filter(Boolean).join(" · ")) + (r.begleit && r.begleit.length ? " · mit Begleitdatei " + esc([...new Set(r.begleit.map(f => "." + PLAN.ext(f.name)))].join(", ")) : "") + '</div></td><td>' + esc(st.name) + ' <span class="small mut">(Stufe ' + (p.index + 1) + ' von ' + p.stages.length + ')</span></td><td class="nw">' + dueTxt(r) +
@@ -318,9 +330,9 @@ async function logHtml(row) {
     if (e.type === CLASHSTATE.TYPE) { const l = CLASHSTATE.logLine(e, stName); return [l[0], l[1], l[2], null]; }
     if (e.type === REVLOG.TYPE) return REVLOG.logLine(e).concat([null]);
     if (e.type === "sv") { const m = /^o(\d+)b(\d+)n(\d+)$/.exec(e.value || ""); return ["Farbansichten geprüft", m ? m[1] + " vollständig · " + m[2] + " mit fehlenden Werten · " + m[3] + " ohne Bauteile" : "", c.dateien || "", null]; }
-    if (e.type === "remind") return [st + ": Prüfende erinnert", "", ((c.an || []).map(nameOf).join(", ")) + " (Kommentar im ToDo)", null];
+    if (e.type === "remind") return [st + ": Prüfende erinnert", "", ((c.an || []).map(nameOf).join(", ")) + " (Kommentar in der Aufgabe)", null];
     if (e.type === "cmp") return ["Versionsvergleich angesehen", c.seitenMitUnterschied ? c.seitenMitUnterschied + " von " + c.seiten + " Seiten mit Unterschieden" : "keine Unterschiede", c.verglichenMit ? "verglichen mit " + c.verglichenMit : "", null];
-    if (e.type === "todos" && e.stage !== "wahl") return ["Offene ToDos geschlossen (neue Version geliefert)", "", (e.value || "").replace(/^n/, "") + " ToDo(s)", null];
+    if (e.type === "todos" && e.stage !== "wahl") return ["Offene Aufgaben geschlossen (neue Version geliefert)", "", (e.value || "").replace(/^n/, "") + " Aufgabe(n)", null];
     const ag = "«" + abName(e.stage) + "»";
     if (e.type === "notify" && e.stage === "wahl") return ["Aufgabe «Abgabe wählen» erstellt", "", Object.keys(c.todos || {}).map(nameOf).join(", "), null];
     if (e.type === "todos" && e.stage === "wahl") return ["Aufgabe «Abgabe wählen» geschlossen", "", "", null];
@@ -329,7 +341,8 @@ async function logHtml(row) {
     if (e.type === "afor") return ["Abgabe gewählt: " + ag, "", "Diese Version läuft für " + ag, null];
     if (e.type === "apin") return ["Von Hand vorgemerkt für " + ag, "", "", null];
     if (e.type === "askip") return [e.value === "1" ? "Aus dem Paket " + ag + " genommen" : "Wieder im Paket " + ag, "", "", null];
-    if (e.type === "adone") return ["Abgegeben für " + ag, PROC.zielRev(e) ? "V" + PROC.zielRev(e) + " beim Empfänger" : "", [c.zielPfad || "ohne Kopie", c.linkText || "", (c.links && c.links.fehlend.length ? "fehlend: " + c.links.fehlend.map(f => f.name + (f.grund === "unbekannt" ? " (nicht im Modellplan)" : " (noch nicht abgegeben)")).join(", ") : "")].filter(Boolean).join(" · "), null];
+    if (e.type === "adone") return ["Abgegeben für " + ag, PROC.zielRev(e) ? "V" + PROC.zielRev(e) + " beim Empfänger" : "", [c.zielPfad || "ohne Kopie", (c.begleitdateien || []).length ? "mit Begleitdatei " + c.begleitdateien.join(", ") : "", c.linkText || "", (c.links && c.links.fehlend.length ? "fehlend: " + c.links.fehlend.map(f => f.name + (f.grund === "unbekannt" ? " (nicht im Modellplan)" : " (noch nicht abgegeben)")).join(", ") : "")].filter(Boolean).join(" · "), null];
+    if (e.type === "alock") return ["Abgeben für " + ag + " begonnen", "", "", null];
     if (e.type === "alink") return ["Links nachgeliefert für " + ag, PROC.zielRev(e) ? "V" + PROC.zielRev(e) + " beim Empfänger" : "", c.linkText || "", null];
     if (e.type === "ovr") return ["Übersteuert" + (c.fall === 2 ? " durch Person ausserhalb des Prozesses" : "") + ": " + (e.value === "stufe" ? "Stufe abgeschlossen" : e.value === "weiter" ? "abgegeben, Prüfung läuft weiter" : "freigegeben"), "übersteuert", [c.vertretung ? "in Vertretung von " + c.vertretung : "", "Grund: " + (c.grund || ""), c.bemerkung ? "«" + c.bemerkung + "»" : "", (c.informiert || []).length ? "zur Kenntnis an: " + c.informiert.join(", ") : "", (c.uebersprungen || []).length ? "übersprungen: " + c.uebersprungen.map(u => u.stufe + (u.offen.length ? " (" + u.offen.join(", ") + ")" : "")).join("; ") : ""].filter(Boolean).join(" · "), null];
     if (e.type === "copy") return ["Bereitgestellt" + (c.fuer ? " für «" + c.fuer + "»" : "") + " (in den Zielordner kopiert)", "", c.zielPfad || "", null];
@@ -833,7 +846,7 @@ async function fillTodos(manual) {
     if (n > 10 || manual) {
       if (!manual && (!S.can.verwalten || S.todoAsked)) return; S.todoAsked = true;
       const pers = new Set(list.flatMap(x => x.users)).size;
-      if (!await confirmDlg("Fehlende Aufgaben erstellen?", "Für <b>" + list.length + " Dokument(e)</b> in laufender Prüfung fehlen <b>" + n + " Aufgaben (ToDos)</b> in Trimble Connect, verteilt auf " + pers + " Person(en).<br><br>Trimble Connect benachrichtigt die Personen über jede neue Aufgabe. Später möglich unter «Einstellungen › Allgemein».", "Jetzt erstellen")) return;
+      if (!await confirmDlg("Fehlende Aufgaben erstellen?", "Für <b>" + list.length + " Dokument(e)</b> in laufender Prüfung fehlen <b>" + n + " Aufgaben</b> in Trimble Connect, verteilt auf " + pers + " Person(en).<br><br>Trimble Connect benachrichtigt die Personen über jede neue Aufgabe. Später möglich unter «Einstellungen › Allgemein».", "Jetzt erstellen")) return;
     }
     const r = await PROC.createTodos(S.cfg, list);
     if (r.sent) { toast(r.sent + " Aufgabe(n) in Trimble Connect erstellt." + (r.errors.length ? " " + r.errors.length + " fehlgeschlagen." : "")); renderPlan(); }
@@ -847,7 +860,7 @@ function renderSetNav() {
   if (!setChapters().some(c => c[0] === S.setCh)) S.setCh = setChapters()[0][0];
   const i = setChapters().findIndex(c => c[0] === S.setCh);
   $("setNav").innerHTML = setChapters().map((c, n) => { let st = [false, ""]; try { st = c[2](); } catch (e) { /* Kapitel noch nicht bereit */ }
-    return '<button class="card' + (n === i ? " on" : "") + '" data-ch="' + c[0] + '" aria-current="' + (n === i) + '"><span class="num' + (n === i ? " cur" : st[0] ? " ok" : "") + '">' + (st[0] && n !== i ? "✓" : n + 1) + '</span><span><b>' + esc(c[1]) + '</b><br><span class="mut small">' + esc(st[1]) + '</span></span><span class="mut">›</span></button>'; }).join("");
+    return '<button class="card' + (n === i ? " on" : "") + '" data-ch="' + c[0] + '" aria-current="' + (n === i) + '"><span class="num' + (st[0] ? " ok" : n === i ? " cur" : "") + '">' + (st[0] ? "✓" : n + 1) + '</span><span><b>' + esc(c[1]) + '</b><br><span class="mut small">' + esc(st[1]) + '</span></span><span class="mut">›</span></button>'; }).join("");
   for (const d of document.querySelectorAll("#setBody .sc")) d.hidden = !window.SET_ALL && d.dataset.c !== S.setCh; // SET_ALL: nur für automatische Tests
   $("bSave").disabled = !S.can.einstellungen; updDirty(); applyCards();
 }
@@ -971,7 +984,7 @@ $("tPlan").addEventListener("click", e => {
   setTimeout(() => document.addEventListener("mousedown", close, true), 0);
   m.onclick = ev => { const o = ev.target.closest("button[data-op]"); if (!o) return; S.cf[id] = Object.assign(S.cf[id] || {}, { op: o.dataset.op }); close(); renderHead(); renderBody(); const inp = document.querySelector('#tPlan input[data-cf="' + CSS.escape(id) + '"]'); if (inp && !inp.disabled) inp.focus(); };
 });
-/* Alle Personen erinnern, deren Prüfung überfällig ist (Kommentar ins bestehende ToDo) */
+/* Alle Personen erinnern, deren Prüfung überfällig ist (Kommentar in die bestehende Aufgabe) */
 const openPersons = r => { const p = r.proc; if (!r.file || r.mit || !p || p.status !== "running") return null; const st = p.stages[p.index], l = st.persons.filter(u => !st.votes[u] && !PROC.isTest(u)); return l.length ? l : null; };
 function remindDlg() {
   return new Promise(res => {
@@ -979,7 +992,7 @@ function remindDlg() {
     for (const r of S.rows) { const l = openPersons(r); if (!l) continue; const late = PROC.isLate(r); for (const u of l) { const x = per.get(u) || { u, open: 0, late: 0 }; x.open++; if (late) x.late++; per.set(u, x); } }
     const list = [...per.values()].sort((a, b) => b.late - a.late || b.open - a.open || nameOf(a.u).localeCompare(nameOf(b.u), "de")), anyLate = list.some(x => x.late);
     const d = document.createElement("dialog");
-    d.innerHTML = '<h2 style="margin-top:0">Prüfende erinnern</h2><p class="mut small">Die gewählten Personen bekommen je Dokument einen Kommentar in ihr bestehendes ToDo. Es wird kein neues ToDo angelegt.</p>' +
+    d.innerHTML = '<h2 style="margin-top:0">Prüfende erinnern</h2><p class="mut small">Die gewählten Personen bekommen je Dokument einen Kommentar in ihre bestehende Aufgabe. Es wird keine neue Aufgabe angelegt.</p>' +
       '<div class="form" style="margin-top:0"><label><input type="radio" name="rmWhat" value="late"' + (anyLate ? " checked" : " disabled") + '> nur überfällige Prüfungen</label><label><input type="radio" name="rmWhat" value="all"' + (anyLate ? "" : " checked") + '> alle offenen Prüfungen</label></div>' +
       '<div class="tblwrap" style="min-height:0;max-height:46vh"><table style="min-width:0"><tr><th style="width:34px"><input type="checkbox" id="rmAll" checked aria-label="Alle wählen"></th><th>Person</th><th>verspätet</th><th>offen gesamt</th></tr>' +
       list.map(x => '<tr data-late="' + x.late + '"><td><input type="checkbox" class="rmP" value="' + esc(x.u) + '" checked aria-label="' + esc(nameOf(x.u)) + '"></td><td>' + esc(nameOf(x.u)) + '</td><td>' + (x.late ? '<span class="pill p-bad">' + x.late + '</span>' : "–") + '</td><td>' + x.open + '</td></tr>').join("") + '</table></div>' +
@@ -1019,7 +1032,7 @@ $("bCols").onclick = async () => {
   const sel = await pickItems("Spalten wählen", cols.map(c => ({ id: c.id, label: (c.grp ? c.grp + " › " : "") + c.title.replace(" ●", "") })), cols.filter(c => !colHidden(c)).map(c => c.id));
   if (!sel) return;
   S.hide = new Set(cols.filter(c => !sel.includes(c.id)).map(c => c.id).concat(cols.filter(c => c.aus && sel.includes(c.id)).map(c => "+" + c.id)));
-  try { localStorage.setItem(colKey(), JSON.stringify([...S.hide])); } catch (e) { /* ohne Speicher gilt die Wahl nur für diese Sitzung */ }
+  try { localStorage.setItem(colKey(), JSON.stringify([...S.hide])); } catch (e) { /* ohne Speicher gilt die Wahl nur für diese Sitzung */ } viewSave();
   renderHead(); renderBody();
 };
 
@@ -1195,13 +1208,15 @@ async function abGo(id, ns) {
     '<ul class="small" style="max-height:30vh;overflow:auto">' + list.map(x => '<li>' + esc(x.r.datei) + ' · ' + abVer(x.r, x.a.pin.f) + '</li>').join("") + '</ul>' + lkWarn + '<p class="small mut">Die abgegebenen Versionen sind danach gesperrt und lassen sich nicht mehr tauschen.</p>', "Abgeben")) return;
   let ok = 0, dup = 0; const errs = [];
   /* Stand neu lesen: hat inzwischen jemand anderes abgegeben oder anders vorgemerkt, gilt das (nichts doppelt kopieren) */
-  $("sub").textContent = "Prüfe den aktuellen Stand…"; try { await PROC.load(); } catch (e) { console.warn(e); }
+  $("sub").textContent = "Prüfe den aktuellen Stand…"; let gesperrt = [];
+  try { const sp = await PROC.abgSperre(list); gesperrt = sp.besetzt; list.length = 0; list.push(...sp.frei); } catch (e) { console.warn("Sperre beim Abgeben", e); try { await PROC.load(); } catch (e2) { console.warn(e2); } }
   for (const x of list) { $("sub").textContent = "Gebe ab… " + (ok + dup + errs.length + 1) + " von " + list.length;
     const a = ((PROC.abgInfo(S.cfg, x.r) || {}).list || []).find(y => y.key === x.a.key);
     if (!a || a.done || a.skip || !a.pin) { dup++; continue; }
     try { await PROC.abgeben(S.cfg, x.r, a); ok++; } catch (e) { errs.push(x.r.datei + ": " + e.message); } }
   $("sub").textContent = ok ? "Schreibe die Abgabeliste…" : ""; const lt = ok ? await abListe([p.zielOrdnerId]) : "";
   $("sub").textContent = ""; abRefresh();
+  if (gesperrt.length) dup += gesperrt.length;
   let nl = ""; if (ok && PROC.linkOn(S.cfg)) { try { const m = await PROC.linksMoeglich(S.cfg, S.rows); if (m.length) nl = " Bei " + m.length + (m.length === 1 ? " abgegebenen Modell" : " abgegebenen Modellen") + " lassen sich jetzt Links nachliefern (Filter «Abgabe: Links unvollständig»)."; } catch (e) { console.warn(e); } }
   const dt = lt + nl + (dup ? " " + dup + " waren inzwischen schon abgegeben oder geändert und wurden übersprungen." : ""), dtAlt = dup ? " " + dup + " waren inzwischen schon abgegeben oder geändert und wurden übersprungen." : "";
   if (errs.length) { const g = new Map(); for (const e of errs) { const i = e.indexOf(": "), f = e.slice(0, i), m = e.slice(i + 2); g.has(m) ? g.get(m).push(f) : g.set(m, [f]); }
@@ -1254,7 +1269,7 @@ $("abBar").addEventListener("click", async e => { const t = e.target.closest("bu
   try { if (t.id === "abGoAll") await abGo(p.id); else if (t.id === "abGoSel") await abGo(p.id, [...S.abSel].filter(k => k.startsWith(p.id + "#")).map(k => +k.slice(p.id.length + 1))); } catch (err) { fail(err); } });
 $("abDue").onclick = () => { S.abgF = $("abDue").dataset.id || ""; renderAbg(); renderPlan(); };
 $("fAbg").onchange = () => { S.abgF = $("fAbg").value; renderAbg(); renderPlan(); };
-$("fVer").value = S.verF; $("fVer").onchange = () => { S.verF = $("fVer").value; try { localStorage.setItem("pf.verF", S.verF); } catch (e) { /* gilt dann nur für diese Sitzung */ } renderBody(); };
+$("fVer").value = S.verF; $("fVer").onchange = () => { S.verF = $("fVer").value; try { localStorage.setItem("pf.verF", S.verF); } catch (e) { /* gilt dann nur für diese Sitzung */ } viewSave(); renderBody(); };
 /* Einstellungen › Abgaben */
 function renderLinkSet() {
   const L = PROC.linkCfg(S.cfg), dis = !S.can.einstellungen, set = (k, v) => { S.cfg.links = Object.assign({}, PROC.linkCfg(S.cfg), { [k]: v }); updDirty(); renderLinkSet(); };
@@ -1385,8 +1400,9 @@ function show() {
   if (!S.started) { S.started = true; if (S.mineN) showTab("mine"); }
   $("bCopy").hidden = true; // Bereitstellung abgelöst: kopiert wird nur noch beim Abgeben (Reiter «Abgaben»)
   if (S.cfg.tags && S.can.verwalten && !TC.isPopout) PROC.syncTags(S.cfg, S.rows).then(t => { if (t) fail(new Error(t.trim())); });
-  { const open = S.rows.filter(openPersons), late = open.filter(r => PROC.isLate(r)).length; $("bRemind").hidden = !(S.can.verwalten && open.length); $("bRemind").textContent = "Prüfende erinnern" + (late ? " (" + late + " überfällig)" : "") + " …"; $("bRemind").classList.toggle("warnb", late > 0); }
+  { const open = S.rows.filter(r => (openPersons(r) || []).some(u => u !== myId())), late = open.filter(r => PROC.isLate(r)).length; $("bRemind").hidden = !(S.can.verwalten && open.length); $("bRemind").textContent = "Prüfende erinnern" + (late ? " (" + late + " überfällig)" : "") + " …"; $("bRemind").classList.toggle("warnb", late > 0); }
   if (!TC.isPopout) fillTodos(false).catch(e => console.warn(e));
+  viewLoad();
   if (!TC.isPopout && abgOn()) PROC.wahlTodos(S.cfg, S.rows).then(r => { if (r.sent) toast(r.sent + " Aufgabe(n) «Abgabe wählen» in Trimble Connect erstellt."); if (r.errors.length) console.warn("ToDo «Abgabe wählen»", r.errors); }).catch(e => console.warn(e));
   if (!TC.isPopout) PROC.closeOldTodos(S.rows, S.can.verwalten).then(r => { if (r.errors.length) console.warn("ToDos nicht geschlossen", r.errors); }).catch(e => console.warn(e));
   $("sub").textContent = "Modellplan abgeglichen: " + fmtTime(Date.now());
@@ -1446,19 +1462,20 @@ async function renderDetail(msg) {
   await Promise.all(p.stages.flatMap(st => Object.values(st.votes).map(v => PROC.content(v))));
   const iAm = p.status === "running" && cur.persons.includes(me), mineV = iAm ? cur.votes[me] : null, nSt = p.stages.length;
   const openBtn = row.art === "Modell" ? '<button class="' + (iAm && !mineV ? "pri" : "") + '" id="d3d">' + (iAm && !mineV ? "Im 3D-Viewer prüfen ›" : "Im 3D-Viewer öffnen ›") + '</button>' : isPdf(row) ? '<button class="' + (iAm && !mineV ? "pri" : "") + '" id="dCmp" title="Plan ansehen, mit einer älteren Version vergleichen und prüfen (eigenes Fenster)">' + (iAm && !mineV ? "Plan prüfen ›" : "Plan-Vergleich öffnen ›") + '</button>' : '<button id="d3d">Datei öffnen ›</button>';
+  const open2d = row.art !== "Modell" && /\.(pdf|dwg|dxf|png|jpe?g)$/i.test(row.file.name) ? '<button id="d2d" title="Die Datei im 2D-Viewer von Trimble Connect öffnen (neues Fenster)">Im 2D-Viewer öffnen ›</button>' : '';
   let h = '<div class="top"><h2 style="margin:0">' + esc(row.datei) + '</h2><button class="sm" id="dClose">✕ Schliessen</button></div>' +
     '<p class="mut small" style="margin:2px 0 0">' + esc([row.objekt, row.modell, row.bauteil].filter(Boolean).join(" · ")) + ' · Version ' + row.rev + ' vom ' + fmtDate(row.file.modifiedOn) + (typeof row.file.revision === "number" ? "" : ' <span title="Trimble Connect liefert für diese Datei keine Versionsnummer. Die Extension zählt selbst; die Zahl kann vom Explorer abweichen.">ⓘ</span>') + ' · Ordner ' + esc(row.file.path || "/") + (row.begleit && row.begleit.length ? ' · Begleitdateien: ' + esc(row.begleit.map(f => f.name).join(", ")) : '') + '</p>';
   /* Balken: worauf wartet das Dokument, und was kann ich tun? */
   const canRemind = S.can.verwalten && p.status === "running" && cur.persons.some(u => !cur.votes[u]);
-  const remindBtn = canRemind ? '<button data-remind="1" title="Schreibt eine Erinnerung als Kommentar in das bestehende ToDo der Personen, die noch nicht geprüft haben. Es wird kein neues ToDo angelegt.">Prüfende erinnern</button>' : '';
+  const remindBtn = canRemind ? '<button data-remind="1" title="Schreibt eine Erinnerung als Kommentar in die bestehende Aufgabe der Personen, die noch nicht geprüft haben. Es wird keine neue Aufgabe angelegt.">Prüfende erinnern</button>' : '';
   if (p.choose) { const pv = p.choose.prev, can = canChoose(row);
     h += '<div class="dban"><div><b>Für welche Abgabe ist Version ' + row.rev + '?</b><br><span class="small">Für ' + pv.map(a => '«' + esc(a.name) + '» ist ' + esc(abVer(row, a.pin.f))).join(", ") + ' vorgemerkt, aber noch nicht abgegeben. Die Prüfung von Version ' + row.rev + ' beginnt erst nach der Wahl.</span>' +
       (can ? '<div class="abfor">' + p.choose.opts.map(a => '<button data-abfor="' + esc(a.key) + '"><b>' + esc(a.name) + '</b> · Termin ' + fmtDate(a.termin) + '<br><span class="small">' + (a.pin ? 'Version ' + row.rev + ' wird für «' + esc(a.name) + '» geprüft und ersetzt nach der Freigabe ' + esc(abVer(row, a.pin.f)) + '. Bis dahin wird nichts abgegeben.' : esc(pv.map(x => abVer(row, x.pin.f) + ' bleibt für «' + x.name + '» vorgemerkt').join(", ")) + '; Version ' + row.rev + ' läuft für «' + esc(a.name) + '».') + '</span></button>').join("") + '</div>' : '<br><span class="small">Wählen kann, wer in der ersten Stufe prüft oder die Berechtigung «Abgaben» hat.</span>') + '</div></div>'; }
   else if (p.status === "running") { const open = cur.persons.filter(u => !cur.votes[u]).map(u => u === me ? "du" : nameOf(u)), d = PROC.stageDue(row);
-    h += '<div class="dban"><div><b>' + (iAm && !mineV ? "Du bist dran: " : "Wartet auf ") + esc(cur.name) + '</b> (Stufe ' + (p.index + 1) + ' von ' + nSt + ')<br><span class="small">offen: ' + esc(open.join(", ")) + (d ? ' · fällig bis ' + fmtDate(d) + ' ' + dueTxt(row) : '') + '</span></div><span class="sp"></span><div class="btns">' + openBtn + remindBtn + '</div></div>'; }
-  else if (p.status === "released") h += '<div class="dban ok"><div>' + relBan(row, p) + '</div><span class="sp"></span><div class="btns">' + openBtn + '</div></div>';
-  else if (p.status === "rejected") h += '<div class="dban bad"><div><b>Zurückgewiesen in «' + esc(cur.name) + '».</b><br><span class="small">Die Prüfung beginnt wieder bei der ersten Stufe, sobald eine neue Version hochgeladen ist.</span></div><span class="sp"></span><div class="btns">' + openBtn + '</div></div>';
-  else if (p.status === "unassigned") h += '<div class="dban"><div><b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b><br><span class="small">' + (S.can.verwalten ? "Unter «Verwalten» Personen zuweisen oder die Kürzel in den Einstellungen zuordnen." : "Bitte an die Projektadministration wenden.") + '</span></div><span class="sp"></span><div class="btns">' + openBtn + '</div></div>';
+    h += '<div class="dban"><div><b>' + (iAm && !mineV ? "Du bist dran: " : "Wartet auf ") + esc(cur.name) + '</b> (Stufe ' + (p.index + 1) + ' von ' + nSt + ')<br><span class="small">offen: ' + esc(open.join(", ")) + (d ? ' · fällig bis ' + fmtDate(d) + ' ' + dueTxt(row) : '') + '</span></div><span class="sp"></span><div class="btns">' + openBtn + open2d + remindBtn + '</div></div>'; }
+  else if (p.status === "released") h += '<div class="dban ok"><div>' + relBan(row, p) + '</div><span class="sp"></span><div class="btns">' + openBtn + open2d + '</div></div>';
+  else if (p.status === "rejected") h += '<div class="dban bad"><div><b>Zurückgewiesen in «' + esc(cur.name) + '».</b><br><span class="small">Die Prüfung beginnt wieder bei der ersten Stufe, sobald eine neue Version hochgeladen ist.</span></div><span class="sp"></span><div class="btns">' + openBtn + open2d + '</div></div>';
+  else if (p.status === "unassigned") h += '<div class="dban"><div><b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b><br><span class="small">' + (S.can.verwalten ? "Unter «Verwalten» Personen zuweisen oder die Kürzel in den Einstellungen zuordnen." : "Bitte an die Projektadministration wenden.") + '</span></div><span class="sp"></span><div class="btns">' + openBtn + open2d + '</div></div>';
   if (msg) h += '<div class="hint">' + esc(msg) + '</div>';
   { const of = ovrFall(row); if (of && !p.choose && p.status !== "none" && (p.status !== "released" || false)) h += '<p class="small ovrp"><button class="sm" data-ovr="' + of + '" title="Bewusste Ausnahme: das Dokument ohne vollständige Prüfung freigeben oder abgeben. Wird mit Grund und Bemerkung im Verlauf festgehalten.">Übersteuern …</button> <span class="mut">' + (of === 1 ? "Ausnahme: ohne vollständige Prüfung freigeben oder abgeben." : "Als Vertretung: Du bist an diesem Dokument nicht beteiligt.") + '</span></p>'; }
   h += abDetail(row);
@@ -1573,6 +1590,7 @@ $("dlg").addEventListener("click", async e => {
     }
     if (t.id === "dCmp") { e.preventDefault(); return openCmp(row); }
     if (t.id === "d3d") { e.preventDefault(); $("dlg").close(); return open3d(row.file); }
+    if (t.id === "d2d") { e.preventDefault(); const v = encodeURIComponent(row.file.versionId || ""); window.open("https://web.connect.trimble.com/projects/" + encodeURIComponent(TC.project.id) + "/viewer/2D?id=" + encodeURIComponent(row.file.id) + (v ? "&version=" + v + "&type=revisions&etag=" + v : ""), "_blank", "noopener"); return; }
     if (t.id === "dVote") {
       const val = ($("dlg").querySelector("input[name=vote]:checked") || {}).value, com = $("dComment").value.trim(), msg = $("dMsg");
       if (!val) { msg.textContent = "Bitte ein Ergebnis wählen."; return; }
