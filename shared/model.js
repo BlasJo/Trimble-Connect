@@ -57,13 +57,15 @@ const MODEL = {
   },
   /* Eine zweite IFC-Datei vollständig lesen (Bauteile mit allen Merkmalen), ohne das geladene Modell zu verlieren – für den Revisionsvergleich */
   STATE: ["modelID", "elements", "schema", "containers", "byGuid", "byId", "_own", "_type", "_typeSets", "_pset", "_mat", "_cls", "_parent"],
-  async snapshot(bytes, onStep) {
+  async snapshot(bytes, onStep, withModel) {
     const keep = {}; for (const k of this.STATE) keep[k] = this[k];
     this.modelID = null; // sonst würde read() das geladene Modell schliessen
     try {
       await this.read(bytes, onStep);
       const out = new Map(); let n = 0;
-      for (const el of this.elements) { out.set(el.guid, { guid: el.guid, cls: el.cls, name: el.name, props: this.flat(el) }); if (++n % 2000 === 0) await new Promise(r => setTimeout(r, 0)); }
+      for (const el of this.elements) { out.set(el.guid, { id: el.id, rep: el.rep, guid: el.guid, cls: el.cls, name: el.name, props: this.flat(el) }); if (++n % 2000 === 0) await new Promise(r => setTimeout(r, 0)); }
+      /* Solange die zweite Datei noch offen ist: z. B. ihre Geometrie lesen (Geometrievergleich). Das geladene Modell ist unter keep.modelID weiter offen. */
+      if (withModel) { const second = this.modelID; for (const k of this.STATE) if (k !== "modelID") this[k] = keep[k]; this.modelID = keep.modelID; try { await withModel(out, this.api, second); } finally { this.modelID = second; } }
       return out;
     } finally {
       if (this.modelID !== null && this.modelID !== keep.modelID) { try { this.api.CloseModel(this.modelID); } catch (e) { /* egal */ } }
@@ -89,7 +91,7 @@ const MODEL = {
         if (k === "expressID" || k === "type") continue;
         const w = this.val(line[k]); if (w && w.v !== "" && w.v !== null) attrs[k] = w.v;
       }
-      const el = { i: this.elements.length, id: ids[i], guid, cls: String(a.GetNameFromTypeCode(line.type) || "").toUpperCase(), name: attrs.Name || "", attrs, _p: null };
+      const el = { i: this.elements.length, id: ids[i], guid, cls: String(a.GetNameFromTypeCode(line.type) || "").toUpperCase(), name: attrs.Name || "", attrs, rep: !!(line.Representation && line.Representation.value) /* hat eine Geometrie-Darstellung */, _p: null };
       this.elements.push(el); this.byGuid.set(guid, el); this.byId.set(el.id, el);
       if (i % 4000 === 3999) await step("Bauteile werden gelesen… " + (i + 1) + " / " + ids.length);
     }
