@@ -77,6 +77,7 @@ function zielCell(r, z) {
   return '<span class="un old" title="Diese Revision wurde für «' + nm + '» nie bereitgestellt.">' + ICO_UN + (cp ? "hat " + revTxt(cp.rev) : "nicht bereitgestellt") + '</span>';
 }
 function procPill(p, row) {
+  if (p.choose) return '<span class="pill p-wait" title="Für eine frühere Abgabe ist noch eine ältere Version vorgemerkt. Bevor die Prüfung beginnt, muss gewählt werden, für welche Abgabe diese Version gilt.">Abgabe wählen</span>';
   if (p.status === "none") return "";
   const dots = '<span class="dots">' + p.stages.map((s, i) => '<i class="d ' + PROC.stageKind(s, i === p.index) + '" title="' + esc(s.name) + '"></i>').join("") + '</span> ';
   const cur = p.stages[p.index];
@@ -105,7 +106,7 @@ function renderFilters() {
 }
 /* Phasen eines Modells für die Übersicht oben rechts */
 function phaseOf(r) {
-  const p = r.proc, out = []; if (!r.file || p.status === "none") return out;
+  const p = r.proc, out = []; if (r.file && p.choose) return ["choose"]; if (!r.file || p.status === "none") return out;
   if (p.status === "running") out.push("s:" + p.stages[p.index].key); else out.push(p.status);
   if (PROC.isLate(r)) out.push("late");
   return out;
@@ -162,7 +163,9 @@ function verCell(c, r, l) {
   if (c.id === "lief") return '<span class="pill p-n">' + (l.rev ? "Version " + l.rev : "frühere Version") + (l.date ? " · " + fmtDate(l.date).slice(0, 6) : "") + '</span>';
   if (c.id === "frei") { if (!l.known) return '<span class="mut small" title="Diese Version wurde ersetzt, bevor jemand sie geprüft hat">nicht geprüft</span>'; const ra = ((abgOn() && PROC.abgInfo(S.cfg, r)) || { list: [] }).list.filter(a => a.rels.some(e => e.versionId === l.f)); if (ra.length) return ra.map(a => abChip(a)).join(" ") + ' <span class="pill p-ok">freigegeben</span>';
     const st = PROC.state(S.cfg, r, l.f).status; return st === "released" ? '<span class="pill p-ok">freigegeben</span>' : st === "rejected" ? '<span class="pill p-bad">zurückgewiesen</span>' : '<span class="pill p-n" title="Durch eine neuere Version ersetzt, bevor die Prüfung abgeschlossen war">überholt</span>'; }
-  return abgOn() ? abs() : "";
+  if (!abgOn()) return "";
+  if (!l.abs.length) { const rp = ((PROC.abgInfo(S.cfg, r) || {}).list || []).find(a => a.rels.some(e => e.versionId === l.f) && (a.ersetzt || (a.pin && a.pin.f !== l.f) || (a.done && a.done.versionId !== l.f))); if (rp) return '<span class="mut small" title="Für «' + esc(rp.name) + '» gilt inzwischen eine neuere Version">für «' + esc(rp.name) + '» ersetzt</span>'; }
+  return abs();
 }
 const visCols = () => planCols().filter(c => c.fix || !S.hide.has(c.id));
 function cfMatch(col, r, f) {
@@ -218,7 +221,7 @@ function renderPlan() {
   /* Oben der Ablauf als Kette (Stufen in ihrer Reihenfolge bis «freigegeben»), darunter was aus dem Ablauf herausfällt */
   const tile = (k, label, col, cls) => { const n = pc(k), on = S.phase === k; return '<button class="kpi kb' + (cls ? " " + cls : "") + (on ? " on" : "") + '" data-phase="' + esc(k) + '" aria-pressed="' + on + '"' + (n ? "" : " data-zero") + ' title="Liste nach «' + esc(label) + '» filtern"><b' + (col && n ? ' style="color:var(--' + col + ')"' : '') + '>' + n + '</b><span>' + esc(label) + '</span></button>'; };
   $("phases").innerHTML = '<span class="phl">In Prüfung</span><div class="pipe">' + stages.map(s => tile("s:" + s.key, s.name, "")).join('<i aria-hidden="true">›</i>') + '<i aria-hidden="true">›</i>' + tile("released", "freigegeben", "ok", "end") + '</div>' +
-    '<span class="phl att1">Achtung</span><div class="att">' + tile("unassigned", "niemand zugewiesen", "wait") + tile("rejected", "zurückgewiesen", "bad") + tile("late", "verspätet", "bad") + '</div>';
+    '<span class="phl att1">Achtung</span><div class="att">' + (pc("choose") ? tile("choose", "Abgabe wählen", "wait") : "") + tile("unassigned", "niemand zugewiesen", "wait") + tile("rejected", "zurückgewiesen", "bad") + tile("late", "verspätet", "bad") + '</div>';
   S.planRows = rows; renderHead(); renderBody();
   $("bPick").hidden = !S.pick; if (S.pick) $("bPick").textContent = "Auswahl: " + S.pick.label + "  ✕";
   renderModes();
@@ -232,8 +235,9 @@ function dueTxt(r) {
 }
 const goLabel = r => r.art === "Modell" ? "Im 3D-Viewer prüfen ›" : isPdf(r) ? "Plan prüfen ›" : "Prüfen";
 function renderMine() {
-  const mine = S.rows.filter(waitsForMe).sort((a, b) => (PROC.stageDue(a) || 9e15) - (PROC.stageDue(b) || 9e15));
-  badge("nMine", mine.length); S.mineN = mine.length;
+  const mine = S.rows.filter(waitsForMe).sort((a, b) => (PROC.stageDue(a) || 9e15) - (PROC.stageDue(b) || 9e15)), wahl = S.rows.filter(needsMyChoice);
+  badge("nMine", mine.length + wahl.length); S.mineN = mine.length + wahl.length;
+  $("mineWahl").hidden = !wahl.length; $("mineWahl").innerHTML = wahl.length ? '<b>' + wahl.length + (wahl.length === 1 ? " neue Version wartet" : " neue Versionen warten") + ' auf die Wahl der Abgabe.</b> <span class="small">Für eine frühere Abgabe ist noch eine ältere Version vorgemerkt.</span>' + wahl.map(r => '<div class="mw"><span><b>' + esc(r.datei) + '</b> · Version ' + r.rev + '</span><button class="sm pri det" data-n="' + r.n + '">Abgabe wählen …</button></div>').join("") : "";
   $("mineLead").innerHTML = mine.length ? '<b>' + mine.length + (mine.length === 1 ? " Dokument wartet" : " Dokumente warten") + ' auf deine Prüfung.</b> <span class="mut">Das dringendste steht zuoberst.</span>' : '<b>Alles erledigt.</b> <span class="mut">Sobald ein Dokument auf deine Prüfung wartet, erscheint es hier – und du erhältst eine Aufgabe (ToDo) in Trimble Connect.</span>';
   $("tMine").hidden = !mine.length; $("tMine").parentNode.hidden = !mine.length;
   $("tMine").innerHTML = '<tr><th>Dokument</th><th>Deine Aufgabe</th><th>Fällig</th><th>Bereits geprüft von</th><th></th></tr>' + mine.map(r => { const p = r.proc, st = p.stages[p.index], done = Object.keys(st.votes).map(u => shortName(u) + " · " + PROC.VOTES[st.votes[u].value]);
@@ -996,14 +1000,18 @@ const abName = key => (PROC.abgaben(S.cfg).find(a => a.key === key) || {}).name 
 function abActive(r, a) {
   if (a.done || a.pin) return true;
   const ab = PROC.abgInfo(S.cfg, r); if (!ab) return true;
-  if (r.file && ab.cur && ab.cur.key === a.key) return true;
+  if (r.file && !ab.choose && ab.cur && ab.cur.key === a.key) return true;
   return ab.list.slice(0, ab.list.findIndex(x => x.key === a.key)).every(x => x.done || x.skip);
 }
-const abRunning = (r, a) => { const ab = PROC.abgInfo(S.cfg, r); return !!(r.file && ab && ab.cur && ab.cur.key === a.key && !a.done && !a.pin && !a.skip); };
+const abRunning = (r, a) => { const ab = PROC.abgInfo(S.cfg, r); return !!(r.file && ab && !ab.choose && ab.cur && ab.cur.key === a.key && !a.done && !a.pin && !a.skip); };
+/* Wer wählt, für welche Abgabe eine neue Version gilt: wer in der ersten Stufe prüft oder die Berechtigung «Abgaben» hat */
+function canChoose(r) { if (S.can.kopieren) return true; const st = PROC.stages(S.cfg).find(s => !s.arten || !s.arten.length || s.arten.includes(r.art || "Modell")); return !!st && PROC.persons(S.cfg, r, st).includes(myId()); }
+const needsMyChoice = r => !r.mit && !!r.file && !!(r.proc && r.proc.choose) && canChoose(r);
 function abLine(r, a) {
   if (a.done) return abZiel(r, a.done) + ' · <span class="abok">abgegeben ' + fmtDate(a.done.ts) + '</span>';
   if (a.skip) return '<span class="mut">ausgelassen</span>';
   if (a.pin) return abVer(r, a.pin.f) + ' · vorgemerkt für ' + fmtDate(a.termin);
+  if (a.ersetzt && abRunning(r, a)) return 'in Prüfung · ersetzt ' + abVer(r, a.ersetzt.f) + ' · Termin ' + fmtDate(a.termin);
   if (abRunning(r, a)) { const st = r.proc.status; return (st === "rejected" ? '<span class="abbad">zurückgewiesen</span>' : st === "released" ? 'freigegeben' : st === "unassigned" ? '<span class="abw">niemand zugewiesen</span>' : 'in Prüfung') + ' · Termin ' + fmtDate(a.termin); }
   if (!abActive(r, a)) { const ab = PROC.abgInfo(S.cfg, r), prev = ab.list.slice(0, ab.list.findIndex(x => x.key === a.key)).filter(x => !x.done && !x.skip).pop(); return '<span class="mut" title="Das Dokument kommt erst in dieses Paket, wenn «' + esc(prev ? prev.name : "") + '» abgegeben ist">folgt nach «' + esc(prev ? prev.name : "") + '» · Termin ' + fmtDate(a.termin) + '</span>'; }
   return '<span class="mut">offen · Termin ' + fmtDate(a.termin) + '</span>';
@@ -1285,7 +1293,10 @@ async function renderDetail(msg) {
   /* Balken: worauf wartet das Dokument, und was kann ich tun? */
   const canRemind = S.can.verwalten && p.status === "running" && cur.persons.some(u => !cur.votes[u]);
   const remindBtn = canRemind ? '<button data-remind="1" title="Schreibt eine Erinnerung als Kommentar in das bestehende ToDo der Personen, die noch nicht geprüft haben. Es wird kein neues ToDo angelegt.">Prüfende erinnern</button>' : '';
-  if (p.status === "running") { const open = cur.persons.filter(u => !cur.votes[u]).map(u => u === me ? "du" : nameOf(u)), d = PROC.stageDue(row);
+  if (p.choose) { const pv = p.choose.prev, can = canChoose(row);
+    h += '<div class="dban"><div><b>Für welche Abgabe ist Version ' + row.rev + '?</b><br><span class="small">Für ' + pv.map(a => '«' + esc(a.name) + '» ist ' + esc(abVer(row, a.pin.f))).join(", ") + ' vorgemerkt, aber noch nicht abgegeben. Die Prüfung von Version ' + row.rev + ' beginnt erst nach der Wahl.</span>' +
+      (can ? '<div class="abfor">' + p.choose.opts.map(a => '<button data-abfor="' + esc(a.key) + '"><b>' + esc(a.name) + '</b> · Termin ' + fmtDate(a.termin) + '<br><span class="small">' + (a.pin ? 'Version ' + row.rev + ' wird für «' + esc(a.name) + '» geprüft und ersetzt nach der Freigabe ' + esc(abVer(row, a.pin.f)) + '. Bis dahin wird nichts abgegeben.' : esc(pv.map(x => abVer(row, x.pin.f) + ' bleibt für «' + x.name + '» vorgemerkt').join(", ")) + '; Version ' + row.rev + ' läuft für «' + esc(a.name) + '».') + '</span></button>').join("") + '</div>' : '<br><span class="small">Wählen kann, wer in der ersten Stufe prüft oder die Berechtigung «Abgaben» hat.</span>') + '</div></div>'; }
+  else if (p.status === "running") { const open = cur.persons.filter(u => !cur.votes[u]).map(u => u === me ? "du" : nameOf(u)), d = PROC.stageDue(row);
     h += '<div class="dban"><div><b>' + (iAm && !mineV ? "Du bist dran: " : "Wartet auf ") + esc(cur.name) + '</b> (Stufe ' + (p.index + 1) + ' von ' + nSt + ')<br><span class="small">offen: ' + esc(open.join(", ")) + (d ? ' · fällig bis ' + fmtDate(d) + ' ' + dueTxt(row) : '') + '</span></div><span class="sp"></span><div class="btns">' + openBtn + remindBtn + '</div></div>'; }
   else if (p.status === "released") h += '<div class="dban ok"><div><b>Freigegeben.</b> Alle Stufen sind für diese Version abgeschlossen.</div><span class="sp"></span><div class="btns">' + openBtn + '</div></div>';
   else if (p.status === "rejected") h += '<div class="dban bad"><div><b>Zurückgewiesen in «' + esc(cur.name) + '».</b><br><span class="small">Die Prüfung beginnt wieder bei der ersten Stufe, sobald eine neue Version hochgeladen ist.</span></div><span class="sp"></span><div class="btns">' + openBtn + '</div></div>';
@@ -1361,6 +1372,7 @@ $("dlg").addEventListener("click", async e => {
   try {
     if (t.id === "dClose") return $("dlg").close();
     if (t.dataset.abpin) { if (await abPinFlow(row, t.dataset.abpin)) await renderDetail("Vormerkung geändert."); return; }
+    if (t.dataset.abfor) { const nm = abName(t.dataset.abfor); await PROC.abgFor(row, t.dataset.abfor); await afterChange("Version " + row.rev + " läuft für «" + nm + "»."); renderAbg(); return; }
     if (t.dataset.abskip) { const on = t.dataset.on === "1", nm = abName(t.dataset.abskip);
       if (on && !await confirmDlg("Aus Paket nehmen?", "<p>«" + esc(row.datei) + "» wird für «" + esc(nm) + "» ausgelassen: Es zählt im Paket nicht mit, und neue Versionen laufen direkt für die nächste Abgabe. Das lässt sich mit «Wieder aufnehmen» rückgängig machen.</p>", "Aus Paket nehmen")) return;
       await PROC.abgSkip(row, t.dataset.abskip, on); abRefresh(); await renderDetail(on ? "Aus dem Paket genommen." : "Wieder im Paket."); return; }

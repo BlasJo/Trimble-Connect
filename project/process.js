@@ -211,7 +211,7 @@ const PROC = {
   state(cfg, row, fassung, opt) {
     const res = { status: "none", index: -1, stages: [], versionId: fassung, abg: null };
     if (!row.file) return res;
-    if (!opt && !fassung) { const ab = this.abgInfo(cfg, row); if (ab && ab.cur) opt = { since: ab.cur.since, stufen: ab.cur.stufen, abg: ab.cur }; }
+    if (!opt && !fassung) { const ab = this.abgInfo(cfg, row); if (ab && ab.choose) { res.choose = ab.choose; return res; } if (ab && ab.cur) opt = { since: ab.cur.since, stufen: ab.cur.stufen, abg: ab.cur }; }
     const set = fassung ? [fassung] : row.fassungen;
     res.versionId = fassung || row.fassung; res.abg = (opt && opt.abg) || null;
     let evs = this.eventsOf(row).filter(e => set.includes(e.versionId));
@@ -253,7 +253,7 @@ const PROC = {
     const done = v => { row._ab = v; row._abN = this.events.length; row._abC = cfg; return v; };
     const list = all.filter(a => (row.dates || {})[a.col] != null).map(a => ({ key: a.key, name: a.name || "Abgabe", termin: row.dates[a.col], stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" }));
     if (!list.length) return done(null);
-    const cur = row.fassungen || [], isCur = f => cur.includes(f), evs = this.eventsOf(row).filter(e => /^a(rel|sub|pin|skip|done)$/.test(e.type));
+    const cur = row.fassungen || [], isCur = f => cur.includes(f), evs = this.eventsOf(row).filter(e => /^a(rel|sub|pin|skip|done|for)$/.test(e.type));
     const subsOf = f => evs.filter(e => e.type === "asub" && (isCur(f) ? isCur(e.versionId) : e.versionId === f));
     const win = (f, ts) => { const s = subsOf(f), st = s.filter(x => x.ts <= ts).pop(), en = s.find(x => x.ts > ts); return { since: st ? st.ts : 0, until: en ? en.ts : Infinity }; };
     for (const a of list) {
@@ -264,24 +264,31 @@ const PROC = {
     const allRel = list.flatMap(a => a.rels).sort((x, y) => x.ts - y.ts);
     /* Von Hand vormerken lässt sich nur, was für diese oder eine spätere Abgabe freigegeben wurde – nie eine Version, die erst für eine frühere Abgabe (z. B. Vorabzug) geprüft ist */
     const ord = k => list.findIndex(x => x.key === k);
+    /* afor = «diese Version ist für Abgabe X» (ausdrückliche Wahl); je Version gilt die letzte Wahl */
+    const aforBy = new Map(); for (const e of evs) if (e.type === "afor" && list.some(a => a.key === e.stage)) aforBy.set(isCur(e.versionId) ? "cur" : e.versionId, e);
+    const afors = [...aforBy.values()], forCur = aforBy.get("cur") || null;
     for (const a of list) {
       a.cands = allRel.filter(r => ord(r.stage) >= ord(a.key));
-      const man = evs.filter(e => e.type === "apin" && e.stage === a.key).pop(), mr = man && a.cands.filter(r => r.versionId === man.versionId || (isCur(r.versionId) && isCur(man.versionId))).pop();
-      a.pin = mr ? { f: mr.versionId, ts: mr.ts, ev: mr, manual: true } : a.rels[0] ? { f: a.rels[0].versionId, ts: a.rels[0].ts, ev: a.rels[0] } : null;
+      const man = evs.filter(e => (e.type === "apin" || afors.includes(e)) && e.stage === a.key).pop(), mr = man && a.cands.filter(r => r.versionId === man.versionId || (isCur(r.versionId) && isCur(man.versionId))).pop();
+      a.pin = mr ? { f: mr.versionId, ts: mr.ts, ev: mr, manual: man.type === "apin", gewaehlt: man.type === "afor" } : a.rels[0] ? { f: a.rels[0].versionId, ts: a.rels[0].ts, ev: a.rels[0] } : null;
+      /* Die aktuelle Version wurde ausdrücklich für diese Abgabe gewählt und ist noch in Prüfung: die ältere Vormerkung ruht, damit kein veralteter Stand abgegeben wird */
+      if (forCur && forCur.stage === a.key && a.pin && !isCur(a.pin.f) && !a.done) { a.ersetzt = a.pin; a.pin = null; }
 
     }
-    let c = null, next = null;
+    let c = null, next = null, choose = null;
     if (row.file) {
-      const sub = evs.filter(e => e.type === "asub" && isCur(e.versionId) && list.some(a => a.key === e.stage)).pop();
+      const sub = evs.filter(e => (e.type === "asub" || e === forCur) && isCur(e.versionId) && list.some(a => a.key === e.stage)).pop();
       if (sub) c = Object.assign({}, list.find(a => a.key === sub.stage), { since: sub.ts });
       else {
         const own = evs.find(e => e.type === "arel" && isCur(e.versionId) && list.some(a => a.key === e.stage));
         const a = own ? list.find(x => x.key === own.stage) : (list.find(x => !x.skip && !x.pin && !x.done) || list.filter(x => !x.skip).pop() || list[list.length - 1]);
         c = Object.assign({}, a, { since: 0 });
+        /* Neue Version, während für eine frühere Abgabe noch eine ältere vorgemerkt ist: nicht stillschweigend zuordnen, sondern fragen */
+        if (!own) { const prev = list.filter(x => x.pin && !x.done && !x.skip && !isCur(x.pin.f)), nxt = list.find(x => !x.skip && !x.pin && !x.done); if (prev.length && nxt) choose = { opts: prev.concat([nxt]), prev }; }
       }
       const i = list.findIndex(a => a.key === c.key); next = list.slice(i + 1).find(x => !x.skip && !x.pin && !x.done) || null;
     }
-    return done({ list, cur: c, next });
+    return done({ list, cur: c, next, choose, forCur });
   },
   /* Ist die aktuelle Version für ihre Abgabe freigegeben, wird das festgehalten (damit die Zuordnung Version → Abgabe bleibt) */
   async markRel(cfg, row) {
@@ -293,6 +300,7 @@ const PROC = {
   async syncReleases(cfg, rows) { let n = 0; if (!this.abgaben(cfg).length) return 0; for (const r of rows) { try { if (await this.markRel(cfg, r)) n++; } catch (e) { console.warn("Abgabe", e); } } return n; },
   abgSubmit(row, key) { return this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "asub" }, { datei: row.datei }); },
   abgPin(row, key, fassung) { return this.write({ fileId: row.key, versionId: fassung, stage: key, type: "apin" }, { datei: row.datei }); },
+  abgFor(row, key) { return this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "afor" }, { datei: row.datei }); },
   abgSkip(row, key, on) { return this.write({ fileId: row.key, versionId: row.fassung || "x", stage: key, type: "askip", value: on ? "1" : "0" }, { datei: row.datei }); },
   /* Ein Dokument eines Pakets abgeben: vorgemerkte Version in den Zielordner der Abgabe kopieren (wenn einer gewählt ist) und festhalten */
   async abgeben(cfg, row, a) {
