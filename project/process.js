@@ -330,14 +330,16 @@ const PROC = {
   /* Ein Dokument eines Pakets abgeben: vorgemerkte Version in den Zielordner der Abgabe kopieren (wenn einer gewählt ist) und festhalten */
   async abgeben(cfg, row, a) {
     const pin = a.pin; if (!pin) throw new Error("Keine Version vorgemerkt.");
-    const c = pin.ev ? await this.content(pin.ev) : {}, cur = row.fassungen.includes(pin.f), ver = cur ? row.file.versionId : c.tcVersionId; let zielPfad = "", ziel = null;
+    const c = pin.ev ? await this.content(pin.ev) : {}, cur = row.fassungen.includes(pin.f), ver = cur ? row.file.versionId : c.tcVersionId; let zielPfad = "", ziel = null, links = null;
     if (a.zielOrdnerId) {
       if (!ver) throw new Error("Die vorgemerkte Version ist in Trimble Connect nicht mehr auffindbar.");
       const z = { zielOrdnerId: a.zielOrdnerId, quellOrdnerId: "", zielMap: {} }, t = this.copyTarget(z, row.file.parentId, row.file.path); if (!t) throw new Error("Der Zielordner der Abgabe wurde nicht gefunden.");
       if (row.file.parentId === t.id) throw new Error("Quelle und Ziel sind derselbe Ordner.");
       if (!await this.zielRecht(a.zielOrdnerId)) throw new Error(this.NO_WRITE(t.path));
       const fid = t.id || await this.ensureFolder(z, t.path); let res;
-      try { res = await TC.rest("files", { method: "POST", body: { parentId: fid, parentType: "FOLDER", fromFileVersionId: ver, mergeExisting: true } }); }
+      /* IFC mit Dokumentnamen: Links eintragen und das angepasste Modell hochladen; sonst die Version unverändert kopieren */
+      if (this.linkOn(cfg) && /\.ifc$/i.test(row.file.name)) { const lc = await this.linkCopy(cfg, row, a.zielOrdnerId, fid, ver); if (lc) { links = lc.links; if (lc.up) res = { id: lc.up.fileId || (lc.up.file && lc.up.file.id) || null }; } }
+      try { if (!res) res = await TC.rest("files", { method: "POST", body: { parentId: fid, parentType: "FOLDER", fromFileVersionId: ver, mergeExisting: true } }); }
       catch (e) { if (/^HTTP 403/.test(e.message)) { this._zr[a.zielOrdnerId] = { ok: false, ts: Date.now() }; throw new Error(this.NO_WRITE(t.path)); } throw e; }
       zielPfad = t.path; ziel = await this.zielDatei(fid, row.file.name, res);
     }
@@ -345,7 +347,7 @@ const PROC = {
     if (cfg.tags) { try { const andere = this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a.name);
       if (ziel && ziel.id) { await this.tagSet(a.name, ziel.id); await this.tagUnset(andere.concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), ziel.id); }
       await this.tagSet(this.TAG_ABG + a.name, row.file.id); await this.tagUnset(andere.map(n => this.TAG_ABG + n), row.file.id); } catch (e) { console.warn("Kennung der Abgabe nicht gesetzt", e); } }
-    return this.write({ fileId: row.key, versionId: pin.f, stage: a.key, type: "adone", value: "d" + this.dayStamp(a.termin) + (ziel && ziel.rev ? "v" + ziel.rev : "") }, { datei: row.datei, abgabe: a.name, termin: a.termin, zielPfad, zielOrdnerId: ziel ? ziel.ordnerId : null, zielFileId: ziel ? ziel.id : null, zielVersionId: ziel ? ziel.versionId : null, zielRevision: ziel ? ziel.rev : null, tcVersionId: ver || null, revision: c.revision ?? (cur && typeof row.file.revision === "number" ? row.file.revision : null), ohneTermin: !!a.frei });
+    return this.write({ fileId: row.key, versionId: pin.f, stage: a.key, type: "adone", value: "d" + this.dayStamp(a.termin) + (ziel && ziel.rev ? "v" + ziel.rev : "") + (links && links.fehlend.length ? "l" + links.fehlend.length : "") }, { datei: row.datei, abgabe: a.name, termin: a.termin, zielPfad, links, linkText: this.linkText(links), zielOrdnerId: ziel ? ziel.ordnerId : null, zielFileId: ziel ? ziel.id : null, zielVersionId: ziel ? ziel.versionId : null, zielRevision: ziel ? ziel.rev : null, tcVersionId: ver || null, revision: c.revision ?? (cur && typeof row.file.revision === "number" ? row.file.revision : null), ohneTermin: !!a.frei });
   },
   /* ---- Übersteuern (Direkt freigeben): bewusste Ausnahme, immer mit Grund und Bemerkung im Protokoll ----
      Ereignis ovr (Stufe = Abgabe oder «all»), Wert: stufe = nur die laufende Stufe abgeschlossen · schluss = alle Stufen abgeschlossen · weiter = abgegeben, Prüfung läuft weiter */
@@ -394,16 +396,90 @@ const PROC = {
     return { ordnerId: folderId, id: (o && o.id) || null, versionId: (o && o.versionId) || null, rev: this.revNum(o) };
   },
   /* Version beim Empfänger aus dem Ereignis (steht im Dateinamen des Protokolls, darum ohne Nachladen lesbar) */
-  zielRev(e) { const m = /v(\d+)$/.exec(String((e && e.value) || "")); return m ? +m[1] : null; },
+  zielRev(e) { const m = /v(\d+)/.exec(String((e && e.value) || "")); return m ? +m[1] : null; },
+  /* Letzter Stand einer Abgabe beim Empfänger: die Abgabe selbst oder ein späterer «Nachtrag Links» (alink) */
+  zielStand(row, done) { if (!done) return null; return this.eventsOf(row).filter(e => e.type === "alink" && e.stage === done.stage && e.versionId === done.versionId && e.ts > done.ts).pop() || done; },
+  linkFehl(row, done) { const m = /l(\d+)$/.exec(String((this.zielStand(row, done) || {}).value || "")); return m ? +m[1] : 0; },
+
+  /* ---- Links im Modell: beim Abgeben eines IFC die Verweise auf Dokumente eintragen (PropertySet mit Name und Link je Dokument) ---- */
+  LINK_STD: { an: false, pset: "CH_04_Dokumente", name: "Dokument_{n}_Name", link: "Dokument_{n}_Link", form: "https://web.connect.trimble.com/projects/{projekt}/viewer/2D?id={datei}" },
+  linkCfg(cfg) { return Object.assign({}, this.LINK_STD, cfg.links || {}); },
+  linkOn(cfg) { return !!this.linkCfg(cfg).an && typeof IFCLINKS !== "undefined"; },
+  async bytes(fileId, versionId) { const r = await fetch(await TC.downloadUrl(fileId, versionId)); if (!r.ok) throw new Error("Datei nicht lesbar (HTTP " + r.status + ")"); return new Uint8Array(await r.arrayBuffer()); },
+  /* IFC verlustfrei lesen und gleich wieder schreiben: UTF-8, sonst Byte für Byte (latin1) */
+  ifcText(b) { try { return { text: new TextDecoder("utf-8", { fatal: true }).decode(b), enc: "utf8" }; } catch (e) { let s = ""; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768)); return { text: s, enc: "latin1" }; } },
+  ifcBytes(text, enc) { if (enc === "utf8") return new TextEncoder().encode(text); const b = new Uint8Array(text.length); for (let i = 0; i < text.length; i++) b[i] = text.charCodeAt(i) & 255; return b; },
+  /* Wo liegt ein Dokument beim Empfänger? Der Name führt zur Zeile im Modellplan, der Link zeigt auf die abgegebene Kopie im selben Zielordner */
+  async linkLookup(cfg, zielOrdnerId, names) {
+    const L = this.linkCfg(cfg), keys = this.abgaben(cfg).filter(a => a.zielOrdnerId === zielOrdnerId).map(a => a.key), out = new Map(), by = new Map();
+    for (const r of this.planRows || []) for (const n of [r.datei].concat(r.namen || [])) if (n && !by.has(n.toLowerCase())) by.set(n.toLowerCase(), r.mit || r);
+    for (const n of names) { const r = by.get(String(n).toLowerCase()); if (!r) { out.set(n, { fehlt: "unbekannt" }); continue; }
+      let id = null, ver = null;
+      for (const e of this.eventsOf(r).filter(e => (e.type === "adone" || e.type === "alink") && keys.includes(e.stage)).reverse()) { const c = await this.content(e); if (c.zielFileId) { id = c.zielFileId; ver = c.zielVersionId; break; } }
+      out.set(n, id ? { link: L.form.split("{projekt}").join(TC.project.id).split("{datei}").join(id).split("{version}").join(ver || "") } : { fehlt: "nichtAbgegeben" }); }
+    return out;
+  },
+  linkText(b, nach) { if (!b) return ""; const f = b.fehlend.length; return (nach ? "Nachtrag Links: " : "Links eingetragen: ") + b.gesetzt + (b.ergaenzt ? " (davon " + b.ergaenzt + " Merkmal" + (b.ergaenzt === 1 ? "" : "e") + " ergänzt)" : "") + (f ? ", " + f + (f === 1 ? " fehlt" : " fehlen") : ""); },
+  /* Modell mit eingetragenen Links in den Zielordner schreiben. Gibt null zurück, wenn im Modell keine Dokumentnamen stehen oder kein Link einzutragen ist (dann wird wie üblich kopiert). */
+  async linkCopy(cfg, row, zielOrdnerId, folderId, versionId) {
+    const L = this.linkCfg(cfg), t = this.ifcText(await this.bytes(row.file.id, versionId)), sc = IFCLINKS.scan(t.text, L);
+    if (!sc.namen.length) return null;
+    const lk = await this.linkLookup(cfg, zielOrdnerId, sc.namen), res = IFCLINKS.apply(t.text, L, n => lk.get(n)), b = res.bericht;
+    const links = { gesetzt: b.gesetzt, ersetzt: b.ersetzt, ergaenzt: b.ergaenzt, fehlend: b.fehlend.map(f => ({ name: f.name, grund: f.grund })) };
+    if (!b.gesetzt) return { links, up: null };
+    const v = IFCLINKS.verify(t.text, res.text, L);
+    if (!v.ok) throw new Error("Die Kontrolle nach dem Eintragen der Links ist fehlgeschlagen (ausser den Links hätte sich etwas geändert). Es wurde nichts abgegeben.");
+    return { links, up: await TC.uploadText(folderId, row.file.name, this.ifcBytes(res.text, t.enc)) };
+  },
+  /* Links nachliefern: dieselbe abgegebene Version nochmals mit den heute bekannten Links schreiben – neue Version beim Empfänger, unsere Version bleibt */
+  async linksNach(cfg, row, a) {
+    const done = a.done; if (!done) throw new Error("Noch nicht abgegeben.");
+    const st = this.zielStand(row, done), c = await this.content(st), c0 = await this.content(done), ver = row.fassungen.includes(done.versionId) ? row.file.versionId : c0.tcVersionId;
+    if (!ver || !c.zielOrdnerId) throw new Error("Die abgegebene Version oder ihr Zielordner ist nicht mehr auffindbar.");
+    if (!await this.zielRecht(a.zielOrdnerId)) throw new Error(this.NO_WRITE(c.zielPfad || ""));
+    const r = await this.linkCopy(cfg, row, a.zielOrdnerId, c.zielOrdnerId, ver);
+    if (!r || !r.up) return { nichts: true, links: r && r.links };
+    const ziel = await this.zielDatei(c.zielOrdnerId, row.file.name, { id: r.up && (r.up.fileId || (r.up.file && r.up.file.id)) });
+    if (!ziel.versionId) ziel.id = c.zielFileId || ziel.id; /* Version nicht ermittelbar: bei der bekannten Datei bleiben */
+    await this.write({ fileId: row.key, versionId: done.versionId, stage: a.key, type: "alink", value: (ziel.rev ? "v" + ziel.rev : "") + (r.links.fehlend.length ? "l" + r.links.fehlend.length : "") || "x" }, { datei: row.datei, abgabe: a.name, zielPfad: c.zielPfad, zielOrdnerId: c.zielOrdnerId, zielFileId: ziel.id || c.zielFileId, zielVersionId: ziel.versionId, zielRevision: ziel.rev, revision: c0.revision ?? null, links: r.links, linkText: this.linkText(r.links, true) });
+    return { links: r.links };
+  },
+  /* Welche abgegebenen Modelle warten auf einen Link zu einem Dokument, das inzwischen beim Empfänger liegt? */
+  async linksMoeglich(cfg, rows) {
+    const out = [];
+    for (const row of rows) { if (row.mit || !row.file) continue; const ab = this.abgInfo(cfg, row);
+      for (const a of (ab ? ab.list : [])) { if (!a.done || !this.linkFehl(row, a.done)) continue;
+        const c = await this.content(this.zielStand(row, a.done)), miss = ((c.links || {}).fehlend || []).map(f => f.name); if (!miss.length) continue;
+        const lk = await this.linkLookup(cfg, a.zielOrdnerId, miss); if ([...lk.values()].some(v => v.link)) out.push({ row, a }); } }
+    return out;
+  },
   /* Alle Abgaben eines Dokuments mit Nachweis, neuste zuerst; prüft zusätzlich, ob beim Empfänger inzwischen eine Version ohne Abgabe liegt */
   async nachweis(row) {
-    const evs = this.eventsOf(row).filter(e => e.type === "adone").sort((x, y) => y.ts - x.ts), out = [];
+    const evs = this.eventsOf(row).filter(e => e.type === "adone" || e.type === "alink").sort((x, y) => y.ts - x.ts), out = [];
     for (const e of evs) { const c = await this.content(e); out.push({ ev: e, c, rev: this.zielRev(e) || c.zielRevision || null }); }
     const seen = new Set();
     for (const n of out) { const id = n.c.zielFileId; if (!id || seen.has(id)) continue; seen.add(id);
       try { const f = await TC.rest("files/" + encodeURIComponent(id)); n.jetzt = this.revNum(f); n.fremd = !!(f && f.versionId && n.c.zielVersionId && f.versionId !== n.c.zielVersionId); }
       catch (e) { n.fehlt = /^HTTP 404/.test(e.message); } }
     return out;
+  },
+  /* ---- Abgabeliste.pdf: liegt zuoberst im Zielordner des Empfängers und wird nach jeder Abgabe als neue Version derselben Datei geschrieben ---- */
+  LISTE: "Abgabeliste.pdf",
+  async abgabelisteDaten(cfg, rows, zielOrdnerId) {
+    const root = (TC.folders || []).find(f => f.id === zielOrdnerId), keys = this.abgaben(cfg).filter(a => a.zielOrdnerId === zielOrdnerId).map(a => a.key), name = k => (this.abgaben(cfg).find(a => a.key === k) || {}).name || "Abgabe", all = [];
+    for (const row of rows) { if (row.mit) continue;
+      for (const e of this.eventsOf(row)) { if ((e.type !== "adone" && e.type !== "alink") || !keys.includes(e.stage)) continue; const c = await this.content(e); if (!c.zielPfad) continue;
+        all.push({ am: e.ts, datei: c.datei || row.datei, art: row.art || "Modell", abgabe: c.abgabe || name(e.stage), version: (this.zielRev(e) || c.zielRevision) ? "V" + (this.zielRev(e) || c.zielRevision) : "–", standPlaner: c.revision ? "Version " + c.revision : row.revOf && row.revOf(e.versionId) ? "Version " + row.revOf(e.versionId) : "", ordner: root && c.zielPfad.startsWith(root.path) ? c.zielPfad.slice(root.path.length) || "/" : c.zielPfad, bemerkung: c.linkText || "", k: c.zielPfad + "|" + (c.datei || row.datei) }); } }
+    all.sort((x, y) => y.am - x.am);
+    /* Bemerkung «ersetzt V1 (Vorabzug)»: die nächstältere Abgabe derselben Datei */
+    for (let i = 0; i < all.length; i++) { const prev = all.slice(i + 1).find(x => x.k === all[i].k); if (prev && prev.version !== all[i].version) all[i].bemerkung = ["ersetzt " + prev.version + (prev.abgabe !== all[i].abgabe ? " (" + prev.abgabe + ")" : ""), all[i].bemerkung].filter(Boolean).join("; "); }
+    const seen = new Set(), aktuell = all.filter(x => !seen.has(x.k) && seen.add(x.k)).sort((x, y) => x.ordner.localeCompare(y.ordner, "de") || x.datei.localeCompare(y.datei, "de"));
+    return { projekt: (TC.project && TC.project.name) || "", empfaenger: root ? root.path.replace(/\/$/, "") : "", stand: Date.now(), aktuell, verlauf: all };
+  },
+  async abgabeliste(cfg, rows, zielOrdnerId, logo) {
+    const d = await this.abgabelisteDaten(cfg, rows, zielOrdnerId); d.logo = logo || null;
+    if (!d.verlauf.length) return null;
+    await TC.uploadText(zielOrdnerId, this.LISTE, ABGLISTE.build(d)); return d;
   },
   /* Frühere Versionen mit Ereignissen */
   otherVersions(row) {

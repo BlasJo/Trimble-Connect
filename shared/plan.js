@@ -71,7 +71,10 @@ const PLAN = {
   match(plan, files, cfg) {
     /* Abgeglichen werden alle Dateitypen, die im Plan vorkommen (IFC immer) */
     const exts = new Set(["ifc"].concat(...plan.items.map(it => (it.namen || [it.datei]).map(n => this.ext(n)))));
-    const ifc = files.filter(f => exts.has(this.ext(f.name)) && !TC.inData(f.path) && f.id !== cfg.planFileId), byName = new Map();
+    /* Dateien in den Zielordnern der Abgaben sind Kopien beim Empfänger: Sie zählen nicht als Lieferung, Doppelablage oder andere Fassung (ihre Kennungen werden aber weiter gepflegt) */
+    const zp = typeof PROC !== "undefined" && PROC.zielPfade ? PROC.zielPfade(cfg) : [], inZ = f => zp.some(p => (f.path || "").startsWith(p)), zielBy = new Map();
+    const pool = files.filter(f => exts.has(this.ext(f.name)) && !TC.inData(f.path) && f.id !== cfg.planFileId), ifc = pool.filter(f => !inZ(f)), byName = new Map();
+    for (const f of pool) if (inZ(f)) { const k = f.name.toLowerCase(); zielBy.has(k) ? zielBy.get(k).push(f) : zielBy.set(k, [f]); }
     for (const f of ifc) { const k = f.name.toLowerCase(); byName.has(k) ? byName.get(k).push(f) : byName.set(k, [f]); }
     const planned = new Set(), today = new Date().setHours(0, 0, 0, 0), due = cfg.dueCol;
     const rows = plan.items.map(it => {
@@ -84,7 +87,7 @@ const PLAN = {
       let status = "offen";
       if (f) status = "geliefert"; else if (t !== null && t < today) status = "ueberfaellig"; else if (t !== null && t - today <= this.SOON_DAYS * this.DAY) status = "bald";
       return Object.assign({}, it, { due: t, file: f, copies: hits.length, identical: Math.max(0, same.length - 1), others: other.length, status,
-        key, keys: [key].concat(hits.map(h => h.id)), sameIds: same.map(h => h.id), fassung, fassungen: f ? [...new Set([fassung].concat(same.map(h => h.versionId)))] : [] });
+        key, keys: [key].concat(hits.map(h => h.id), (zielBy.get(k) || []).map(h => h.id)), sameIds: same.map(h => h.id), fassung, fassungen: f ? [...new Set([fassung].concat(same.map(h => h.versionId)))] : [] });
     });
     /* Gleicher Plan in mehreren Formaten: geprüft wird eine Datei (PDF vor allen anderen), die übrigen sind Begleitdateien */
     const byBase = new Map();

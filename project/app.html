@@ -83,6 +83,12 @@
   <div class="tblwrap" style="min-height:0"><table class="abt" id="tAbg"></table></div>
   <div class="btns"><button id="bAddAbg" class="sm">+ Abgabe hinzufügen</button></div>
 </div></div>
+<div class="sc scard" data-c="abgaben" data-k="links"><header><span class="num">2</span><b>Links im Modell</b><span class="mut small">Verweise auf Dokumente beim Abgeben eintragen</span><span class="st" id="stLink"></span></header><div class="sbody">
+  <p class="small" style="margin:0 0 8px">Steht in einem Modell (IFC) je Dokument der Dateiname in einem Merkmal, trägt die Extension beim Abgeben den Link auf die Kopie des Dokuments beim Empfänger ein. Ein vorhandener Link wird ersetzt; fehlt das Link-Merkmal, wird es ergänzt. Sonst bleibt das Modell unverändert. Dokumente müssen im Modellplan stehen und beim selben Empfänger abgegeben sein; was fehlt, wird vermerkt und lässt sich nachliefern.</p>
+  <div class="chk"><input type="checkbox" id="sLinkAn"><label for="sLinkAn">Links beim Abgeben eines Modells eintragen</label></div>
+  <div class="lkset"><label>PropertySet<input type="text" id="sLinkPset"></label><label>Merkmal mit dem Dateinamen<input type="text" id="sLinkName"></label><label>Merkmal für den Link<input type="text" id="sLinkLink"></label><label class="w">Form des Links<input type="text" id="sLinkForm"></label></div>
+  <p class="mut small" style="margin:6px 0 0"><code>{n}</code> steht für die Nummer des Dokuments (1, 2, 3 …). In der Form des Links steht <code>{projekt}</code> für das Projekt, <code>{datei}</code> für die Datei beim Empfänger und <code>{version}</code> für deren Version. Ohne <code>{version}</code> soll der Link immer den neusten Stand öffnen.</p>
+</div></div>
 <div class="sc" data-c="bereit" hidden>
   <p class="small" style="margin-bottom:2px">Freigegebene Dokumente werden je Empfänger in einen Zielordner kopiert.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Lege fest, für wen freigegebene Dokumente bereitgestellt werden – z. B. getrennt für «Unternehmer» und «Bauleitung», wenn beide im gleichen Projekt in eigenen Bereichen arbeiten. Jede Bereitstellung hat einen eigenen Zielordner und erscheint in der Übersicht als eigene Spalte «Bereitgestellt: …» neben «Freigegebener Stand». Mit «Bereitstellen…» in der Übersicht werden freigegebene Dokumente in den Zielordner kopiert – in dieselbe Unterordner-Struktur wie am Ausgangsort. Beispiel: Ausgangsordner «Planer/», Zielordner «Unternehmer/»: «Planer/Tragwerk/Modell.ifc» wird nach «Unternehmer/Tragwerk/» kopiert. Liegt dort schon eine Datei mit gleichem Namen, entsteht eine neue Version. Wann für wen bereitgestellt wird, entscheidest du beim Bereitstellen je Empfänger.</p></details>
   <div id="zielBox"></div>
@@ -111,7 +117,7 @@
 </div>
   <div class="savebar" id="saveBar" hidden><b>● Ungespeicherte Änderungen</b><span class="small" id="saveMsg"></span><span class="sp"></span><button id="bDiscard">Verwerfen</button><button id="bSave" class="pri">Speichern</button></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_BS-Extensions/Prüfung und Freigabe/Einstellungen/config.json». Der Modellplan kann an beliebiger Stelle im Projekt liegen. Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 95 · 10.12.2026 09:19</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 96 · 10.12.2026 09:31</span></p>
 </div></div>
 </section>
 </main>
@@ -119,5 +125,5 @@
 <dialog id="pick"><form method="dialog"><h2 id="pickTitle" style="margin-top:0"></h2><div id="pickList" class="box" style="max-height:50vh"></div><div class="btns"><button value="ok" class="pri">Übernehmen</button><button value="cancel">Abbrechen</button></div></form></dialog>
 <script src="../vendor/trimbleconnect.workspace.api.js"></script>
 <script src="../vendor/xlsx.full.min.js"></script>
-<script>document.write('<script src="../shared/tc.js?v=' + V + '"><\/script><script src="../shared/bcf.js?v=' + V + '"><\/script><script src="../shared/bcfui.js?v=' + V + '"><\/script><script src="../shared/plan.js?v=' + V + '"><\/script><script src="process.js?v=' + V + '"><\/script><script src="pdfcmp.js?v=' + V + '"><\/script><script src="editor.js?v=' + V + '"><\/script><script src="app.js?v=' + V + '"><\/script>');</script>
+<script>document.write('<script src="../shared/tc.js?v=' + V + '"><\/script><script src="../shared/bcf.js?v=' + V + '"><\/script><script src="../shared/bcfui.js?v=' + V + '"><\/script><script src="../shared/plan.js?v=' + V + '"><\/script><script src="process.js?v=' + V + '"><\/script><script src="abgabeliste.js?v=' + V + '"><\/script><script src="../shared/ifclinks.js?v=' + V + '"><\/script><script src="pdfcmp.js?v=' + V + '"><\/script><script src="editor.js?v=' + V + '"><\/script><script src="app.js?v=' + V + '"><\/script>');</script>
 </body></html>
