@@ -341,3 +341,4 @@ table.abt{width:100%}table.abt td.act{text-align:right;white-space:nowrap}table.
 tr.clk:hover td{background:#F3F3F7}#tPlan tbody tr.clk:hover td:nth-child(even){background:#EFEFF3}
 #tPlan th .rz{position:absolute;top:0;right:-4px;width:9px;height:100%;cursor:col-resize;z-index:3}#tPlan th .rz:hover,body.colrz #tPlan th .rz:hover{background:linear-gradient(90deg,transparent 3px,var(--red) 3px,var(--red) 6px,transparent 6px)}
 body.colrz{cursor:col-resize;user-select:none}#tPlan th.cf input{min-width:0;width:100%}
+.abz{color:#1c4f86;font-weight:600;white-space:nowrap}.abn td,.abn th{font-size:13px}.abwarn{border-left:5px solid #E6A23C;margin:6px 0}

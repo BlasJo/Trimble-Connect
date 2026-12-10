@@ -244,7 +244,7 @@ const PROC = {
   /* ---- Abgaben: Prüfen und Abgeben sind getrennt. Eine freigegebene Version ist für ihre Abgabe vorgemerkt;
      abgegeben wird als Paket (gleiche Abgabe, gleicher Termin im Modellplan).
      Ereignisse (Stufe = Schlüssel der Abgabe): arel = Version für die Abgabe freigegeben · asub = Version für eine weitere Abgabe eingereicht ·
-     apin = andere Version vorgemerkt · askip = aus dem Paket genommen (Wert 1/0) · adone = abgegeben (Wert d<JJJJMMTT> = Stichtag) ---- */
+     apin = andere Version vorgemerkt · askip = aus dem Paket genommen (Wert 1/0) · adone = abgegeben (Wert d<JJJJMMTT> = Stichtag, seit V88 gefolgt von v<n> = Version der Kopie beim Empfänger) ---- */
   abgaben(cfg) { return (cfg.abgaben || []).filter(a => a && a.key && a.col); },
   dayStamp(t) { const d = new Date(t); return isNaN(d) ? "0" : d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); },
   abgInfo(cfg, row) {
@@ -294,14 +294,48 @@ const PROC = {
   /* Ein Dokument eines Pakets abgeben: vorgemerkte Version in den Zielordner der Abgabe kopieren (wenn einer gewählt ist) und festhalten */
   async abgeben(cfg, row, a) {
     const pin = a.pin; if (!pin) throw new Error("Keine Version vorgemerkt.");
-    const c = pin.ev ? await this.content(pin.ev) : {}, cur = row.fassungen.includes(pin.f), ver = cur ? row.file.versionId : c.tcVersionId; let zielPfad = "";
+    const c = pin.ev ? await this.content(pin.ev) : {}, cur = row.fassungen.includes(pin.f), ver = cur ? row.file.versionId : c.tcVersionId; let zielPfad = "", ziel = null;
     if (a.zielOrdnerId) {
       if (!ver) throw new Error("Die vorgemerkte Version ist in Trimble Connect nicht mehr auffindbar.");
       const z = { zielOrdnerId: a.zielOrdnerId, quellOrdnerId: "", zielMap: {} }, t = this.copyTarget(z, row.file.parentId, row.file.path); if (!t) throw new Error("Der Zielordner der Abgabe wurde nicht gefunden.");
       if (row.file.parentId === t.id) throw new Error("Quelle und Ziel sind derselbe Ordner.");
-      await TC.rest("files", { method: "POST", body: { parentId: t.id || await this.ensureFolder(z, t.path), parentType: "FOLDER", fromFileVersionId: ver, mergeExisting: true } }); zielPfad = t.path;
+      if (!await this.zielRecht(a.zielOrdnerId)) throw new Error(this.NO_WRITE(t.path));
+      const fid = t.id || await this.ensureFolder(z, t.path); let res;
+      try { res = await TC.rest("files", { method: "POST", body: { parentId: fid, parentType: "FOLDER", fromFileVersionId: ver, mergeExisting: true } }); }
+      catch (e) { if (/^HTTP 403/.test(e.message)) { this._zr[a.zielOrdnerId] = { ok: false, ts: Date.now() }; throw new Error(this.NO_WRITE(t.path)); } throw e; }
+      zielPfad = t.path; ziel = await this.zielDatei(fid, row.file.name, res);
     }
-    return this.write({ fileId: row.key, versionId: pin.f, stage: a.key, type: "adone", value: "d" + this.dayStamp(a.termin) }, { datei: row.datei, abgabe: a.name, termin: a.termin, zielPfad, tcVersionId: ver || null, revision: c.revision ?? (cur && typeof row.file.revision === "number" ? row.file.revision : null), ohneTermin: !!a.frei });
+    return this.write({ fileId: row.key, versionId: pin.f, stage: a.key, type: "adone", value: "d" + this.dayStamp(a.termin) + (ziel && ziel.rev ? "v" + ziel.rev : "") }, { datei: row.datei, abgabe: a.name, termin: a.termin, zielPfad, zielOrdnerId: ziel ? ziel.ordnerId : null, zielFileId: ziel ? ziel.id : null, zielVersionId: ziel ? ziel.versionId : null, zielRevision: ziel ? ziel.rev : null, tcVersionId: ver || null, revision: c.revision ?? (cur && typeof row.file.revision === "number" ? row.file.revision : null), ohneTermin: !!a.frei });
+  },
+  /* ---- Abgabe-Nachweis: welche Datei und Version ist beim Empfänger entstanden? ---- */
+  NO_WRITE: p => "Kein Schreibrecht im Zielordner «" + p + "». Es wurde nichts kopiert. Bitte das Schreibrecht in Trimble Connect durch die Projektadministration einrichten lassen.",
+  _zr: {},
+  /* Schreibrecht im Zielordner, soweit Trimble Connect es am Ordner ausweist (2 Minuten gemerkt). Unbekannt gilt als erlaubt; ein «403» beim Kopieren wird zusätzlich abgefangen. */
+  async zielRecht(folderId) {
+    const c = this._zr[folderId]; if (c && Date.now() - c.ts < 120000) return c.ok;
+    let ok = true;
+    try { const f = await TC.rest("folders/" + encodeURIComponent(folderId)), p = String((f && (f.permission || f.access || f.accessLevel)) || "").toUpperCase(); if (p && !/WRITE|FULL|EDIT|ADMIN|OWNER/.test(p)) ok = false; }
+    catch (e) { if (/^HTTP 403/.test(e.message)) ok = false; }
+    this._zr[folderId] = { ok, ts: Date.now() }; return ok;
+  },
+  revNum(o) { const n = o && (typeof o.revision === "number" ? o.revision : parseInt(o.revision, 10)); return n > 0 ? n : null; },
+  /* Die Kopie im Zielordner: aus der Antwort von Trimble Connect, sonst über den Dateinamen im Ordner. Scheitert das, bleibt der Nachweis ohne Versionsnummer – die Abgabe gilt trotzdem. */
+  async zielDatei(folderId, name, res) {
+    let o = Array.isArray(res) ? res[0] : res; if (o && o.file) o = o.file;
+    try { if (!(o && o.id && o.versionId && this.revNum(o))) { const it = (await TC.items(folderId) || []).find(i => i.type === "FILE" && i.name === name); if (it) o = it; } } catch (e) { console.warn("Abgabe-Nachweis", e); }
+    return { ordnerId: folderId, id: (o && o.id) || null, versionId: (o && o.versionId) || null, rev: this.revNum(o) };
+  },
+  /* Version beim Empfänger aus dem Ereignis (steht im Dateinamen des Protokolls, darum ohne Nachladen lesbar) */
+  zielRev(e) { const m = /v(\d+)$/.exec(String((e && e.value) || "")); return m ? +m[1] : null; },
+  /* Alle Abgaben eines Dokuments mit Nachweis, neuste zuerst; prüft zusätzlich, ob beim Empfänger inzwischen eine Version ohne Abgabe liegt */
+  async nachweis(row) {
+    const evs = this.eventsOf(row).filter(e => e.type === "adone").sort((x, y) => y.ts - x.ts), out = [];
+    for (const e of evs) { const c = await this.content(e); out.push({ ev: e, c, rev: this.zielRev(e) || c.zielRevision || null }); }
+    const seen = new Set();
+    for (const n of out) { const id = n.c.zielFileId; if (!id || seen.has(id)) continue; seen.add(id);
+      try { const f = await TC.rest("files/" + encodeURIComponent(id)); n.jetzt = this.revNum(f); n.fremd = !!(f && f.versionId && n.c.zielVersionId && f.versionId !== n.c.zielVersionId); }
+      catch (e) { n.fehlt = /^HTTP 404/.test(e.message); } }
+    return out;
   },
   /* Frühere Versionen mit Ereignissen */
   otherVersions(row) {
@@ -472,6 +506,16 @@ const PROC = {
     if (p.status === "rejected") return "Abgelehnt";
     return (p.stages[p.index] || {}).name || null;
   },
+  /* Kennung an Dateien setzen oder entfernen. Dateien, die es in Trimble Connect nicht mehr gibt (gelöscht und z. B. neu hochgeladen), werden übersprungen und gemerkt, statt den ganzen Abgleich scheitern zu lassen. */
+  _tagDead: new Set(),
+  async tagObjs(tid, method, ids) {
+    ids = ids.filter(id => !this._tagDead.has(id)); if (!ids.length) return 0;
+    const send = l => TC.rest("tags/" + encodeURIComponent(tid) + "/objects", { method, body: l.map(id => ({ id, objectType: "FILE" })) }), gone = e => /^HTTP 404/.test(e.message) || /FILE_DELETED|already been deleted/i.test(e.message);
+    try { await send(ids); return ids.length; } catch (e) { if (!gone(e)) throw e; }
+    let n = 0;
+    for (const id of ids) { try { await send([id]); n++; } catch (e) { if (!gone(e)) throw e; this._tagDead.add(id); } }
+    return n;
+  },
   /* Gleicht die Kennungen der übergebenen Modelle ab. Gibt einen kurzen Hinweistext zurück (leer, wenn alles in Ordnung oder ausgeschaltet). */
   async syncTags(cfg, rows) {
     if (!cfg.tags) return "";
@@ -491,7 +535,7 @@ const PROC = {
           if (mine.length && !(has.get(id) || []).some(t => mine.includes(t.label))) (add.get(text) || add.set(text, []).get(text)).push(id);
         }
       }
-      for (const [tid, ids] of del) { await TC.rest("tags/" + encodeURIComponent(tid) + "/objects", { method: "DELETE", body: ids.map(id => ({ id, objectType: "FILE" })) }); n += ids.length; }
+      for (const [tid, ids] of del) n += await this.tagObjs(tid, "DELETE", ids);
       for (const [text, ids] of add) {
         const vars = this.tagVariants(text); let t = all.find(x => vars.includes(x.label)), err = null;
         for (let i = Math.min(this.tagStyle, vars.length - 1); !t && i < vars.length; i++) {
@@ -499,7 +543,7 @@ const PROC = {
           catch (e) { err = e; t = null; }
         }
         if (!t) throw err || new Error("Kennung konnte nicht angelegt werden");
-        await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects", { method: "POST", body: ids.map(id => ({ id, objectType: "FILE" })) }); n += ids.length;
+        n += await this.tagObjs(t.id, "POST", ids);
       }
       for (const t of all) if (!live.includes(String(t.label))) { try { /* frühere Bezeichnungen (z. B. «Stufe 1» oder umbenannte Stufen) aufräumen */ await TC.rest("tags/" + encodeURIComponent(t.id), { method: "DELETE" }); } catch (e) { /* alte lange Kennung bleibt ungenutzt stehen */ } }
       this.tagChanges = n;

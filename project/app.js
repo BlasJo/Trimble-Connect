@@ -949,7 +949,9 @@ $("bCols").onclick = async () => {
 const abgOn = () => PROC.abgaben(S.cfg).length > 0;
 const abIdx = key => Math.max(0, PROC.abgaben(S.cfg).findIndex(a => a.key === key)) % 4;
 const abChip = a => '<span class="ab ab' + abIdx(a.key) + '">' + esc(a.name) + '</span>';
-const abDay = a => a.done ? String(a.done.value || "").slice(1) : PROC.dayStamp(a.termin);
+const abDay = a => a.done ? String(a.done.value || "").slice(1, 9) : PROC.dayStamp(a.termin);
+/* «Version 7 → V1»: unsere Version und die Version der Kopie beim Empfänger */
+const abZiel = (r, e) => { const z = PROC.zielRev(e); return abVer(r, e.versionId) + (z ? ' <span class="abz" title="Unsere ' + esc(abVer(r, e.versionId)) + ' liegt beim Empfänger als Version ' + z + '">→ V' + z + '</span>' : ""); };
 const dayDate = d => new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)).getTime();
 const abVer = (r, f) => revTxt(r.revOf ? r.revOf(f) : null);
 const isCurF = (r, f) => (r.fassungen || []).includes(f);
@@ -959,13 +961,13 @@ const pinTs = (r, a) => isCurF(r, a.pin.f) && r.rel && r.rel.cur && !PROC.events
 function abCands(r, a) { const m = new Map(), okFor = e => e.stage === a.key || PROC.state(S.cfg, r, isCurF(r, e.versionId) ? null : e.versionId, { stufen: a.stufen }).status === "released"; for (const e of a.cands) if (okFor(e)) m.set(isCurF(r, e.versionId) ? "cur" : e.versionId, e); return [...m.values()].sort((x, y) => y.ts - x.ts); }
 const abName = key => (PROC.abgaben(S.cfg).find(a => a.key === key) || {}).name || "Abgabe";
 function abLine(r, a) {
-  if (a.done) return abVer(r, a.done.versionId) + ' · <span class="abok">abgegeben ' + fmtDate(a.done.ts) + '</span>';
+  if (a.done) return abZiel(r, a.done) + ' · <span class="abok">abgegeben ' + fmtDate(a.done.ts) + '</span>';
   if (a.skip) return '<span class="mut">ausgelassen</span>';
   if (a.pin) return abVer(r, a.pin.f) + ' · vorgemerkt für ' + fmtDate(a.termin);
   return '<span class="mut">offen · Termin ' + fmtDate(a.termin) + '</span>';
 }
 function abCell(r) {
-  const ab = PROC.abgInfo(S.cfg, r); if (!ab) return abFree(r).map(e => '<div class="abl">' + abChip({ key: e.stage, name: abName(e.stage) }) + ' ' + abVer(r, e.versionId) + ' · <span class="abok">abgegeben ' + fmtDate(e.ts) + '</span></div>').join("") || '<span class="mut">–</span>';
+  const ab = PROC.abgInfo(S.cfg, r); if (!ab) return abFree(r).map(e => '<div class="abl">' + abChip({ key: e.stage, name: abName(e.stage) }) + ' ' + abZiel(r, e) + ' · <span class="abok">abgegeben ' + fmtDate(e.ts) + '</span></div>').join("") || '<span class="mut">–</span>';
   return ab.list.map(a => '<div class="abl">' + abChip(a) + ' ' + abLine(r, a) + '</div>').join("");
 }
 const abPre = r => abgOn() && r.proc && r.proc.abg && r.proc.status !== "none" ? abChip(r.proc.abg) + ' ' : '';
@@ -1156,8 +1158,20 @@ function abDetail(row) {
   const ab = abgOn() && PROC.abgInfo(S.cfg, row); if (!ab) return "";
   const p = row.proc, can = S.can.kopieren || S.can.verwalten;
   let h = '<h2>Abgaben</h2>' + ab.list.map(a => '<div class="vote"><span>' + abChip(a) + ' <span class="mut small">Termin ' + fmtDate(a.termin) + '</span></span><span>' + abLine(row, a) + '</span>' + (S.can.kopieren && !a.done && abCands(row, a).length > (a.pin ? 1 : 0) ? '<button class="sm" data-abpin="' + esc(a.key) + '">Andere Version vormerken …</button>' : '') + '</div>').join("");
+  if (PROC.eventsOf(row).some(e => e.type === "adone")) h += '<div id="abNach" data-row="' + row.n + '"><p class="small mut">Abgabe-Nachweis wird geladen …</p></div>';
   if (p.status === "released" && ab.next) h += '<p class="small" style="margin:6px 0 0">Version ' + row.rev + ' ist für «' + esc(ab.cur.name) + '» freigegeben. Soll dieselbe Version auch für «' + esc(ab.next.name) + '» gelten, muss sie dafür nochmals durch die Prüfung.' + (can ? ' <button class="sm" data-absub="' + esc(ab.next.key) + '">Version ' + row.rev + ' für «' + esc(ab.next.name) + '» einreichen …</button>' : '') + '</p>';
   return h;
+}
+
+/* Tabelle «Versionen und Abgaben» im Detailfenster: unsere Version ↔ Datei und Version beim Empfänger */
+async function fillNachweis(row) {
+  const box = $("abNach"); if (!box) return;
+  let list; try { list = await PROC.nachweis(row); } catch (e) { box.innerHTML = '<p class="small mut">Abgabe-Nachweis nicht lesbar: ' + esc(e.message) + '</p>'; return; }
+  if ($("abNach") !== box || box.dataset.row !== String(row.n)) return;
+  const warn = list.filter(n => n.fremd || n.fehlt).map(n => '<div class="hint abwarn"><b>' + (n.fehlt ? "Kopie nicht mehr vorhanden" : "Version ohne Abgabe") + ':</b> ' + (n.fehlt ? 'Die abgegebene Datei in «' + esc(n.c.zielPfad || "") + '» wurde beim Empfänger nicht mehr gefunden.' : 'In «' + esc(n.c.zielPfad || "") + '» liegt inzwischen ' + (n.jetzt ? "Version " + n.jetzt : "eine neuere Version") + ', zu der es keine Abgabe gibt (abgegeben wurde zuletzt V' + (n.rev || "?") + '). Sie wurde von Hand hochgeladen oder ersetzt.') + '</div>').join("");
+  box.innerHTML = '<h3 style="margin:10px 0 4px">Versionen und Abgaben</h3>' + warn + '<table class="plain abn"><tr><th>Unsere Version</th><th>Abgabe</th><th>Abgegeben</th><th>Beim Empfänger</th></tr>' +
+    list.map(n => '<tr><td class="nw">' + esc(n.c.revision ? "Version " + n.c.revision : abVer(row, n.ev.versionId)) + '</td><td>' + abChip({ key: n.ev.stage, name: n.c.abgabe || abName(n.ev.stage) }) + '</td><td class="nw">' + fmtTime(n.ev.ts) + ' · ' + esc(shortName(n.ev.user)) + '</td><td>' +
+      (n.c.zielPfad ? (n.rev ? '<b>V' + n.rev + '</b> · ' : '<span class="mut" title="Die Version der Kopie wurde bei dieser Abgabe noch nicht festgehalten">Version unbekannt</span> · ') + esc(n.c.zielPfad) : '<span class="mut">nur festgehalten, ohne Kopie</span>') + '</td></tr>').join("") + '</table>';
 }
 
 function show() {
@@ -1291,7 +1305,7 @@ async function renderDetail(msg) {
   if (adm) h += '<details class="fold" id="dAdm"' + (S.dAdm || p.status === "unassigned" ? " open" : "") + ' style="margin-top:14px;border-top:1px solid var(--line)"><summary>Verwalten <span class="mut small">· Prüfende ändern, zurücknehmen, überspringen</span></summary>' + adm + '</details>';
   const nLog = PROC.eventsOf(row).length, lastLog = Math.max(0, ...PROC.eventsOf(row).map(e => e.ts));
   h += '<details class="fold" id="dLog"' + (S.dLog ? " open" : "") + (adm ? "" : ' style="margin-top:14px;border-top:1px solid var(--line)"') + '><summary>Verlauf <span class="mut small">· ' + (nLog ? nLog + (nLog === 1 ? " Eintrag" : " Einträge") + ", letzter: " + fmtTime(lastLog) : "noch keine Einträge") + '</span></summary>' + await logHtml(row) + '</details>';
-  $("dlgBody").innerHTML = h;
+  $("dlgBody").innerHTML = h; fillNachweis(row);
   for (const id of ["dAdm", "dLog"]) { const el = $(id); if (el) el.ontoggle = () => { S[id] = el.open; }; }
   const w = $("dWhat"); if (w) $("dlgBody").querySelectorAll("input[name=vote]").forEach(r => r.onchange = () => { w.textContent = PROC.voteHint(p, r.value); });
 }
