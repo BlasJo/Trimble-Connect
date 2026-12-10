@@ -91,9 +91,13 @@
 <div class="sc scard" data-c="allg" data-k="status"><header><span class="num">2</span><b>Aufgaben und Status in Trimble Connect</b><span class="st" id="stStatus"></span></header><div class="sbody">
   <p style="margin:0 0 4px"><b>Aufgaben (ToDos) in Trimble Connect</b></p><p class="small" style="margin:0 0 6px">Jede Person, die in einer laufenden Stufe prüfen muss, bekommt automatisch eine Aufgabe mit Frist. Sie wird erstellt, sobald jemand «Prüfung &amp; Freigabe» öffnet, und geschlossen, sobald die Person ihre Prüfung meldet.</p>
   <div class="btns" style="margin-bottom:12px"><button id="bTodos" class="sm">Fehlende Aufgaben jetzt erstellen …</button></div><input type="checkbox" id="sFirst" hidden><span id="sFirstInfo" hidden></span>
-  <div class="chk"><input type="checkbox" id="sTags"><label for="sTags">Prüfstatus als Tag an der Modelldatei setzen (im Explorer in der Spalte «Kennungen» sichtbar, mit der Bezeichnung der laufenden Stufe, z. B. «Eigenprüfung», sowie «Freigegeben» und «Abgelehnt»)</label></div>
+  <div class="chk"><input type="checkbox" id="sTags"><label for="sTags">Prüfstatus als Tag an der Modelldatei setzen (im Explorer in der Spalte «Kennungen» sichtbar, mit der Bezeichnung der laufenden Stufe, z. B. «Eigenprüfung», sowie «Freigegeben» und «Abgelehnt». Mit Abgaben zusätzlich: «abgegeben: …» an der Datei und der Name der Abgabe an der Kopie beim Empfänger)</label></div>
   <p class="small" style="margin-bottom:2px">Nach dem Einschalten speichern; der Status wird danach laufend nachgeführt.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Einen Status erhalten nur Modelle, die im Modellplan stehen und geliefert sind. Nach dem Einschalten bitte «Speichern» klicken; danach wird der Status bei jeder Prüfung und beim Öffnen der Übersicht nachgeführt.</p></details>
   <div class="btns"><button id="bTags">Status jetzt abgleichen</button><span class="small" id="tagMsg"></span></div>
+</div></div>
+<div class="sc scard" data-c="allg" data-k="ovr"><header><span class="num">3</span><b>Übersteuern (Direkt freigeben)</b><span class="st mut2">Gründe zur Auswahl</span></header><div class="sbody">
+  <p class="small" style="margin:0 0 6px">Wer bei einem Dokument in einer Stufe prüft, kann es mit einer Warnmeldung direkt freigeben. Wer sonst im Projekt prüft, kann das als Vertretung mit zwei Nachfragen. Jede Übersteuerung braucht einen Grund und eine Bemerkung und steht im Verlauf.</p>
+  <p style="margin:0 0 4px"><b>Gründe</b> <span class="mut small">ein Grund je Zeile, in dieser Reihenfolge</span></p><textarea id="sOvr" rows="5" style="width:100%;max-width:420px;font:inherit"></textarea>
 </div></div>
 <div class="sc scard" data-c="test" data-k="test"><header><span class="num">1</span><b>Testmodus</b><span class="st" id="stTest"></span></header><div class="sbody">
   <p class="small" style="margin-bottom:2px">Ablauf ohne echte Konten ausprobieren: mit fiktiven Personen, in deren Namen ein Super Admin prüft.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Zum Ausprobieren des Ablaufs ohne echte Konten: Lege fiktive Personen an und weise sie wie Projektmitglieder den Stufen, Kürzeln oder Listen zu. Wer «Super Admin» ist, kann dann oben auf der Seite «handeln als …» wählen und in ihrem Namen prüfen. Diese Einträge sind im Verlauf als Test erkennbar. Im echten Betrieb den Testmodus ausschalten.</p></details>
@@ -107,7 +111,7 @@
 </div>
   <div class="savebar" id="saveBar" hidden><b>● Ungespeicherte Änderungen</b><span class="small" id="saveMsg"></span><span class="sp"></span><button id="bDiscard">Verwerfen</button><button id="bSave" class="pri">Speichern</button></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen in «00_BS-Extensions/Prüfung und Freigabe/Einstellungen/config.json». Der Modellplan kann an beliebiger Stelle im Projekt liegen. Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
-  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 94 · 10.12.2026 09:04</span></p>
+  <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 95 · 10.12.2026 09:19</span></p>
 </div></div>
 </section>
 </main>

@@ -253,11 +253,14 @@ const PROC = {
     const done = v => { row._ab = v; row._abN = this.events.length; row._abC = cfg; return v; };
     const list = all.filter(a => (row.dates || {})[a.col] != null).map(a => ({ key: a.key, name: a.name || "Abgabe", termin: row.dates[a.col], stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" }));
     if (!list.length) return done(null);
-    const cur = row.fassungen || [], isCur = f => cur.includes(f), evs = this.eventsOf(row).filter(e => /^a(rel|sub|pin|skip|done|for)$/.test(e.type));
+    const cur = row.fassungen || [], isCur = f => cur.includes(f), evs = this.eventsOf(row).filter(e => /^(a(rel|sub|pin|skip|done|for)|ovr)$/.test(e.type));
     const subsOf = f => evs.filter(e => (e.type === "asub" || e.type === "afor") && (isCur(f) ? isCur(e.versionId) : e.versionId === f));
     const win = (f, ts) => { const s = subsOf(f), st = s.filter(x => x.ts <= ts).pop(), en = s.find(x => x.ts > ts); return { since: st ? st.ts : 0, until: en ? en.ts : Infinity }; };
     for (const a of list) {
+      /* ovr mit Wert «weiter»: übersteuert für diese Abgabe freigegeben, die Prüfung läuft daneben weiter – zählt für die Vormerkung wie eine Freigabe */
+      const ovr = !row.file ? [] : evs.filter(e => e.type === "ovr" && e.stage === a.key && e.value === "weiter");
       a.rels = !row.file ? [] : evs.filter(e => e.type === "arel" && e.stage === a.key).filter(e => { const w = win(e.versionId, e.ts); return this.state(cfg, row, isCur(e.versionId) ? null : e.versionId, { since: w.since, until: w.until, stufen: a.stufen }).status === "released"; });
+      a.rels = a.rels.concat(ovr).sort((x, y) => x.ts - y.ts);
       a.skip = (evs.filter(e => e.type === "askip" && e.stage === a.key).pop() || {}).value === "1";
       a.done = evs.filter(e => e.type === "adone" && e.stage === a.key).pop() || null;
     }
@@ -280,7 +283,7 @@ const PROC = {
       const sub = evs.filter(e => (e.type === "asub" || e === forCur) && isCur(e.versionId) && list.some(a => a.key === e.stage)).pop();
       if (sub) c = Object.assign({}, list.find(a => a.key === sub.stage), { since: sub.ts });
       else {
-        const own = evs.find(e => e.type === "arel" && isCur(e.versionId) && list.some(a => a.key === e.stage));
+        const own = evs.find(e => (e.type === "arel" || (e.type === "ovr" && e.value === "weiter")) && isCur(e.versionId) && list.some(a => a.key === e.stage));
         const a = own ? list.find(x => x.key === own.stage) : (list.find(x => !x.skip && !x.pin && !x.done) || list.filter(x => !x.skip).pop() || list[list.length - 1]);
         c = Object.assign({}, a, { since: 0 });
         /* Neue Version, während für eine frühere Abgabe noch eine ältere vorgemerkt ist: nicht stillschweigend zuordnen, sondern fragen */
@@ -338,7 +341,39 @@ const PROC = {
       catch (e) { if (/^HTTP 403/.test(e.message)) { this._zr[a.zielOrdnerId] = { ok: false, ts: Date.now() }; throw new Error(this.NO_WRITE(t.path)); } throw e; }
       zielPfad = t.path; ziel = await this.zielDatei(fid, row.file.name, res);
     }
+    /* Kennungen sofort setzen: Abgabe an der Kopie beim Empfänger, «abgegeben: …» an unserer Datei. Frühere Kennungen räumt der nächste Abgleich auf. */
+    if (cfg.tags) { try { const andere = this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a.name);
+      if (ziel && ziel.id) { await this.tagSet(a.name, ziel.id); await this.tagUnset(andere.concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), ziel.id); }
+      await this.tagSet(this.TAG_ABG + a.name, row.file.id); await this.tagUnset(andere.map(n => this.TAG_ABG + n), row.file.id); } catch (e) { console.warn("Kennung der Abgabe nicht gesetzt", e); } }
     return this.write({ fileId: row.key, versionId: pin.f, stage: a.key, type: "adone", value: "d" + this.dayStamp(a.termin) + (ziel && ziel.rev ? "v" + ziel.rev : "") }, { datei: row.datei, abgabe: a.name, termin: a.termin, zielPfad, zielOrdnerId: ziel ? ziel.ordnerId : null, zielFileId: ziel ? ziel.id : null, zielVersionId: ziel ? ziel.versionId : null, zielRevision: ziel ? ziel.rev : null, tcVersionId: ver || null, revision: c.revision ?? (cur && typeof row.file.revision === "number" ? row.file.revision : null), ohneTermin: !!a.frei });
+  },
+  /* ---- Übersteuern (Direkt freigeben): bewusste Ausnahme, immer mit Grund und Bemerkung im Protokoll ----
+     Ereignis ovr (Stufe = Abgabe oder «all»), Wert: stufe = nur die laufende Stufe abgeschlossen · schluss = alle Stufen abgeschlossen · weiter = abgegeben, Prüfung läuft weiter */
+  OVR_GRUENDE: ["Dringlichkeit", "Abwesenheit (Ferien, Krankheit)", "Kleine Änderung", "Anderes"],
+  ovrGruende(cfg) { const l = (cfg.ovrGruende || []).map(s => String(s).trim()).filter(Boolean); return l.length ? l : this.OVR_GRUENDE; },
+  /* Steht die Person bei diesem Dokument in einer Stufe? (Z/ING aus dem Modellplan zählen nur, wenn sie dadurch einer Stufe zugewiesen sind) */
+  inDocProcess(cfg, row, user) { return this.stages(cfg).filter(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")).some(s => this.persons(cfg, row, s).includes(user)); },
+  docPersons(cfg, row) { return [...new Set(this.stages(cfg).filter(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")).flatMap(s => this.persons(cfg, row, s)))]; },
+  /* Prüft die Person irgendwo im Projekt? (Voraussetzung für «in Vertretung») */
+  inAnyProcess(cfg, rows, user) { return rows.some(r => !r.mit && this.inDocProcess(cfg, r, user)); },
+  ovrOf(row, fassung) { return this.eventsOf(row).filter(e => e.type === "ovr" && (fassung ? e.versionId === fassung : row.fassungen.includes(e.versionId))); },
+  async override(cfg, row, o) {
+    const p = this.state(cfg, row), ab = this.abgInfo(cfg, row), abg = ab && !ab.choose ? ab.cur : null, nm = id => this.nameOf(id);
+    const offen = p.status === "released" || p.index < 0 ? [] : p.stages.slice(p.index, o.umfang === "stufe" ? p.index + 1 : undefined);
+    const wert = o.umfang === "stufe" ? "stufe" : o.pruefung === "weiter" ? "weiter" : "schluss";
+    const uebersprungen = offen.map(st => ({ stufe: st.name, offen: st.persons.filter(u => !st.votes[u]).map(nm), stimmen: Object.values(st.votes).map(v => nm(v.user) + ": " + this.VOTES[v.value]) }));
+    const text = "Übersteuert durch " + nm(TC.user.id) + (o.vertretung ? " in Vertretung von " + nm(o.vertretung) : "") + " · Grund: " + o.grund + " · " + o.bemerkung;
+    for (const [i, st] of offen.entries()) {
+      const ids = (st.notifies || []).length || st.notify ? await this.stageTodos(st) : {};
+      for (const u of st.persons.filter(x => !st.votes[x])) { const id = ids[u]; if (!id) continue;
+        try { await TC.rest("comments", { method: "POST", body: { objectId: id, objectType: "TODO", description: (wert === "weiter" ? "Das Dokument wurde abgegeben, bevor die Prüfung abgeschlossen ist. Deine Prüfung bleibt offen. " : "Diese Prüfung ist nicht mehr nötig. ") + text } }); } catch (e) { console.warn("Kommentar im ToDo beim Übersteuern", e); }
+        if (wert !== "weiter") { try { await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); } catch (e) { console.warn("ToDo beim Übersteuern nicht geschlossen", e); } } }
+      if (wert === "weiter") continue;
+      /* Zurückgewiesene oder mit «nicht i.O.» belastete Stufe: zuerst zurücksetzen, sonst bliebe das Dokument zurückgewiesen */
+      if (i === 0 && (p.status === "rejected" || st.complete || Object.values(st.votes).some(v => v.value === "nok"))) await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "undo" }, { datei: row.datei, grund: "Übersteuert" });
+      await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "close" }, { datei: row.datei, grund: "Übersteuert: " + o.grund });
+    }
+    return this.write({ fileId: row.key, versionId: row.fassung, stage: abg ? abg.key : "all", type: "ovr", value: wert }, { datei: row.datei, grund: o.grund, bemerkung: o.bemerkung, fall: o.fall, vertretung: o.vertretung ? nm(o.vertretung) : null, vertretungId: o.vertretung || null, uebersprungen, standVorher: p.status, abgabe: abg ? abg.name : null, termin: abg ? abg.termin : null, tcFileId: row.file.id, tcVersionId: row.file.versionId, revision: typeof row.file.revision === "number" ? row.file.revision : null });
   },
   /* ---- Abgabe-Nachweis: welche Datei und Version ist beim Empfänger entstanden? ---- */
   NO_WRITE: p => "Kein Schreibrecht im Zielordner «" + p + "». Es wurde nichts kopiert. Bitte das Schreibrecht in Trimble Connect durch die Projektadministration einrichten lassen.",
@@ -530,14 +565,31 @@ const PROC = {
   },
   /* Kennungen, die zur Extension gehören: an der Beschreibung erkannt, sonst am Namen (Stufenbezeichnungen aus den Einstellungen) */
   tagOurs(cfg, t) {
-    const l = String(t.label), names = this.TAG_FIX.concat(this.stages(cfg).map(x => x.name)).flatMap(n => this.tagVariants(n));
+    const l = String(t.label), names = this.tagNames(cfg).flatMap(n => this.tagVariants(n));
     return t.description === this.TAG_NOTE || names.includes(l) || this.TAG_OLD.test(l);
   },
+  /* Alle Bezeichnungen, die die Extension als Kennung setzt: Status (Stufen, Freigegeben, Abgelehnt), je Abgabe ihr Name (an der Kopie beim Empfänger) und «abgegeben: …» (an unserer Datei) */
+  TAG_ABG: "abgegeben: ",
+  tagNames(cfg) { const ab = this.abgaben(cfg).map(a => a.name).filter(Boolean); return this.TAG_FIX.concat(this.stages(cfg).map(x => x.name), ab, ab.map(n => this.TAG_ABG + n)); },
+  /* Ordner der Empfänger (Zielordner der Abgaben) als Pfade */
+  zielPfade(cfg) { return this.abgaben(cfg).map(a => a.zielOrdnerId && (TC.folders || []).find(f => f.id === a.zielOrdnerId)).filter(Boolean).map(f => f.path); },
   tagText(cfg, row) {
     const p = this.state(cfg, row); if (!row.file || p.status === "none") return null;
     if (p.status === "released") return "Freigegeben";
     if (p.status === "rejected") return "Abgelehnt";
     return (p.stages[p.index] || {}).name || null;
+  },
+  /* Eine Kennung an einer Datei setzen (legt die Kennung an, wenn es sie noch nicht gibt) */
+  async tagSet(text, id) {
+    const pid = TC.project.id, all = await TC.rest("tags?projectId=" + encodeURIComponent(pid)) || [], vars = this.tagVariants(text); let t = all.find(x => vars.includes(x.label)), err = null;
+    for (let i = Math.min(this.tagStyle, vars.length - 1); !t && i < vars.length; i++) { try { t = await TC.rest("tags", { method: "POST", body: { label: vars[i], projectId: pid, description: this.TAG_NOTE } }); } catch (e) { err = e; t = null; } }
+    if (!t) throw err || new Error("Kennung konnte nicht angelegt werden");
+    return this.tagObjs(t.id, "POST", [id]);
+  },
+  /* Kennungen mit diesen Bezeichnungen von einer Datei entfernen (was nicht gesetzt ist, wird übergangen) */
+  async tagUnset(texts, id) {
+    const all = await TC.rest("tags?projectId=" + encodeURIComponent(TC.project.id)) || [], vars = texts.flatMap(t => this.tagVariants(t));
+    for (const t of all) if (vars.includes(String(t.label))) { try { await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects", { method: "DELETE", body: [{ id, objectType: "FILE" }] }); } catch (e) { /* war nicht gesetzt */ } }
   },
   /* Kennung an Dateien setzen oder entfernen. Dateien, die es in Trimble Connect nicht mehr gibt (gelöscht und z. B. neu hochgeladen), werden übersprungen und gemerkt, statt den ganzen Abgleich scheitern zu lassen. */
   _tagDead: new Set(),
@@ -555,17 +607,24 @@ const PROC = {
     this.tagChanges = 0; this.tagError = "";
     try {
       const pid = TC.project.id, all = (await TC.rest("tags?projectId=" + encodeURIComponent(pid)) || []).filter(t => this.tagOurs(cfg, t));
-      const live = this.TAG_FIX.concat(this.stages(cfg).map(x => x.name)).flatMap(x => this.tagVariants(x));
+      const live = this.tagNames(cfg).flatMap(x => this.tagVariants(x));
+      /* Kopien beim Empfänger tragen den Namen der zuletzt abgegebenen Abgabe statt des Prüfstatus; unsere Datei trägt zusätzlich «abgegeben: …» */
+      const ziel = this.zielPfade(cfg), pathOf = new Map((TC.lastFiles || []).map(f => [f.id, f.path || ""])), inZiel = id => ziel.some(p => (pathOf.get(id) || "\u0000").startsWith(p));
+      const abName = k => (this.abgaben(cfg).find(a => a.key === k) || {}).name || "";
       const has = new Map(); // Datei-ID -> [Tag]
       for (const t of all) for (const o of (await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects") || [])) { const id = o.id || (o.object && o.object.id); if (id) (has.get(id) || has.set(id, []).get(id)).push(t); }
       const add = new Map(), del = new Map(); let n = 0;
       for (const row of rows) {
         if (!row.file) continue;
-        const text = this.tagText(cfg, row), ok = text ? this.tagVariants(text) : [];
+        const text = this.tagText(cfg, row), dones = this.eventsOf(row).filter(e => e.type === "adone" && abName(e.stage)), last = dones[dones.length - 1];
         for (const id of row.keys.slice(1)) {
-          const mine = row.sameIds.includes(id) ? ok : []; // andere Fassungen tragen keinen Status
-          for (const t of has.get(id) || []) if (!mine.includes(t.label)) (del.get(t.id) || del.set(t.id, []).get(t.id)).push(id);
-          if (mine.length && !(has.get(id) || []).some(t => mine.includes(t.label))) (add.get(text) || add.set(text, []).get(text)).push(id);
+          /* Gewünschte Kennungen dieser Datei */
+          const want = [];
+          if (inZiel(id)) { const p = pathOf.get(id), d = dones.filter(e => { const a = this.abgaben(cfg).find(x => x.key === e.stage), f = a && (TC.folders || []).find(x => x.id === a.zielOrdnerId); return f && p.startsWith(f.path); }).pop(); if (d) want.push(abName(d.stage)); }
+          else { if (text && row.sameIds.includes(id)) want.push(text); /* andere Fassungen tragen keinen Status */ if (last && id === row.file.id) want.push(this.TAG_ABG + abName(last.stage)); }
+          const vars = want.map(w => this.tagVariants(w)), all2 = vars.flat();
+          for (const t of has.get(id) || []) if (!all2.includes(t.label)) (del.get(t.id) || del.set(t.id, []).get(t.id)).push(id);
+          want.forEach((w, i) => { if (!(has.get(id) || []).some(t => vars[i].includes(t.label))) (add.get(w) || add.set(w, []).get(w)).push(id); });
         }
       }
       for (const [tid, ids] of del) n += await this.tagObjs(tid, "DELETE", ids);

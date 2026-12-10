@@ -297,10 +297,20 @@ async function logHtml(row) {
     if (e.type === "remind") return [st + ": Prüfende erinnert", "", ((c.an || []).map(nameOf).join(", ")) + " (Kommentar im ToDo)", null];
     if (e.type === "cmp") return ["Versionsvergleich angesehen", c.seitenMitUnterschied ? c.seitenMitUnterschied + " von " + c.seiten + " Seiten mit Unterschieden" : "keine Unterschiede", c.verglichenMit ? "verglichen mit " + c.verglichenMit : "", null];
     if (e.type === "todos") return ["Offene ToDos geschlossen (neue Version geliefert)", "", (e.value || "").replace(/^n/, "") + " ToDo(s)", null];
+    const ag = "«" + abName(e.stage) + "»";
+    if (e.type === "notify" && e.stage === "wahl") return ["Aufgabe «Abgabe wählen» erstellt", "", Object.keys(c.todos || {}).map(nameOf).join(", "), null];
+    if (e.type === "todos" && e.stage === "wahl") return ["Aufgabe «Abgabe wählen» geschlossen", "", "", null];
+    if (e.type === "arel") return ["Für " + ag + " freigegeben", "", "", null];
+    if (e.type === "asub") return ["Für " + ag + " eingereicht (nochmals durch die Prüfung)", "", "", null];
+    if (e.type === "afor") return ["Abgabe gewählt: " + ag, "", "Diese Version läuft für " + ag, null];
+    if (e.type === "apin") return ["Von Hand vorgemerkt für " + ag, "", "", null];
+    if (e.type === "askip") return [e.value === "1" ? "Aus dem Paket " + ag + " genommen" : "Wieder im Paket " + ag, "", "", null];
+    if (e.type === "adone") return ["Abgegeben für " + ag, PROC.zielRev(e) ? "V" + PROC.zielRev(e) + " beim Empfänger" : "", c.zielPfad || "ohne Kopie", null];
+    if (e.type === "ovr") return ["Übersteuert" + (c.fall === 2 ? " durch Person ausserhalb des Prozesses" : "") + ": " + (e.value === "stufe" ? "Stufe abgeschlossen" : e.value === "weiter" ? "abgegeben, Prüfung läuft weiter" : "direkt freigegeben"), "übersteuert", [c.vertretung ? "in Vertretung von " + c.vertretung : "", "Grund: " + (c.grund || ""), c.bemerkung ? "«" + c.bemerkung + "»" : "", (c.uebersprungen || []).length ? "übersprungen: " + c.uebersprungen.map(u => u.stufe + (u.offen.length ? " (" + u.offen.join(", ") + ")" : "")).join("; ") : ""].filter(Boolean).join(" · "), null];
     if (e.type === "copy") return ["Bereitgestellt" + (c.fuer ? " für «" + c.fuer + "»" : "") + " (in den Zielordner kopiert)", "", c.zielPfad || "", null];
     return [e.type, e.value || "", "", null];
   };
-  const pill = v => (v === PROC.VOTES.ok ? "p-ok" : v === PROC.VOTES.okb ? "p-wait" : v === PROC.VOTES.nok ? "p-bad" : "p-n");
+  const pill = v => (v === "übersteuert" ? "p-wait" : v === PROC.VOTES.ok ? "p-ok" : v === PROC.VOTES.okb ? "p-wait" : v === PROC.VOTES.nok ? "p-bad" : "p-n");
   return evs.length ? '<div class="tblwrap" style="max-height:320px;min-height:0"><table><tr><th>Wann</th><th>Wer</th><th>Was</th><th>Ergebnis</th><th>Bemerkung</th><th>BCF</th></tr>' + evs.map(e => { const l = line(e), old = !row.fassungen.includes(e.versionId);
     return '<tr' + (old ? ' class="mut"' : '') + '><td class="nw">' + fmtTime(e.ts) + '</td><td class="nw">' + esc(nameOf(e.user)) + '</td><td>' + esc(l[0]) + (old ? ' <span class="pill p-n">frühere Version</span>' : '') + '</td><td class="nw">' + (l[1] ? '<span class="pill ' + pill(l[1]) + '">' + esc(l[1]) + '</span>' : '') + '</td><td style="white-space:pre-wrap">' + esc(l[2]) + '</td><td>' + (l[3] && l[3].guid ? '<button class="lk" data-bcf="' + esc(l[3].guid) + '">' + esc(l[3].titel || "BCF öffnen") + '</button>' : '') + '</td></tr>'; }).join("") + '</table></div>'
     : '<p class="mut">Für dieses Modell ist noch nichts protokolliert.</p>';
@@ -388,6 +398,7 @@ function renderSettings() {
   $("bTags").disabled = !S.can.verwalten;
   $("sFirst").checked = !!S.cfg.notifyFirst; $("sFirst").disabled = !S.can.einstellungen; $("sFirst").onchange = () => { S.cfg.notifyFirst = $("sFirst").checked ? new Date().toISOString() : ""; $("sFirstInfo").textContent = S.cfg.notifyFirst ? "Gilt für Lieferungen ab jetzt (nach dem Speichern)." : ""; };
   $("sFirstInfo").textContent = S.cfg.notifyFirst ? "Eingeschaltet seit " + fmtTime(S.cfg.notifyFirst) + " – gilt für Lieferungen ab diesem Zeitpunkt." : "";
+  $("sOvr").value = PROC.ovrGruende(S.cfg).join("\n"); $("sOvr").disabled = !S.can.einstellungen; $("sOvr").onchange = () => { S.cfg.ovrGruende = $("sOvr").value.split("\n").map(x => x.trim()).filter(Boolean); if (typeof updDirty === "function") updDirty(); };
   $("sTags").checked = !!S.cfg.tags; $("sTags").disabled = !S.can.einstellungen; $("sTags").onchange = () => { S.cfg.tags = $("sTags").checked; };
   renderProcSettings();
 }
@@ -703,7 +714,7 @@ async function saveCfg() { await TC.writeJson("config.json", cfgForSave()); S.cf
 function updDirty() { const d = !!(S.can.einstellungen && S.cfgSaved !== undefined && S.plan && cfgSnap() !== S.cfgSaved); S.dirty = d; $("saveBar").hidden = !d; if (!d) $("saveMsg").textContent = ""; }
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, sheets: S.cfg.sheets || [], dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], zuwArt: S.cfg.zuwArt, test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, colTitles: S.cfg.colTitles || {}, colZ: S.cfg.colZ || "", colIng: S.cfg.colIng || "", abgaben: (S.cfg.abgaben || []).map(a => ({ key: a.key, name: String(a.name || "").trim() || "Abgabe", col: a.col || "", stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" })), objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, sheets: S.cfg.sheets || [], dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", ovrGruende: S.cfg.ovrGruende || [], idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], zuwArt: S.cfg.zuwArt, test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, colTitles: S.cfg.colTitles || {}, colZ: S.cfg.colZ || "", colIng: S.cfg.colIng || "", abgaben: (S.cfg.abgaben || []).map(a => ({ key: a.key, name: String(a.name || "").trim() || "Abgabe", col: a.col || "", stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" })), objekt: S.cfg.objekt, modell: S.cfg.modell, geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -1007,10 +1018,11 @@ const abRunning = (r, a) => { const ab = PROC.abgInfo(S.cfg, r); return !!(r.fil
 /* Wer wählt, für welche Abgabe eine neue Version gilt: wer in der ersten Stufe prüft oder die Berechtigung «Abgaben» hat */
 function canChoose(r) { if (S.can.kopieren) return true; const st = PROC.stages(S.cfg).find(s => !s.arten || !s.arten.length || s.arten.includes(r.art || "Modell")); return !!st && PROC.persons(S.cfg, r, st).includes(myId()); }
 const needsMyChoice = r => !r.mit && !!r.file && !!(r.proc && r.proc.choose) && canChoose(r);
+const ovrPill = (r, f) => { const o = PROC.eventsOf(r).filter(e => e.type === "ovr" && (e.versionId === f || (isCurF(r, f) && isCurF(r, e.versionId)))).pop(); return o ? ' <span class="pill p-wait" title="Diese Version wurde am ' + fmtDate(o.ts) + ' von ' + esc(shortName(o.user)) + ' übersteuert (ohne vollständige Prüfung). Grund und Bemerkung stehen im Verlauf.">übersteuert</span>' : ''; };
 function abLine(r, a) {
-  if (a.done) return abZiel(r, a.done) + ' · <span class="abok">abgegeben ' + fmtDate(a.done.ts) + '</span>';
+  if (a.done) return abZiel(r, a.done) + ' · <span class="abok">abgegeben ' + fmtDate(a.done.ts) + '</span>' + ovrPill(r, a.done.versionId);
   if (a.skip) return '<span class="mut">ausgelassen</span>';
-  if (a.pin) return abVer(r, a.pin.f) + ' · vorgemerkt für ' + fmtDate(a.termin);
+  if (a.pin) return abVer(r, a.pin.f) + ' · vorgemerkt für ' + fmtDate(a.termin) + ovrPill(r, a.pin.f);
   if (a.ersetzt && abRunning(r, a)) return 'in Prüfung · ersetzt ' + abVer(r, a.ersetzt.f) + ' · Termin ' + fmtDate(a.termin);
   if (abRunning(r, a)) { const st = r.proc.status; return (st === "rejected" ? '<span class="abbad">zurückgewiesen</span>' : st === "released" ? 'freigegeben' : st === "unassigned" ? '<span class="abw">niemand zugewiesen</span>' : 'in Prüfung') + ' · Termin ' + fmtDate(a.termin); }
   if (!abActive(r, a)) { const ab = PROC.abgInfo(S.cfg, r), prev = ab.list.slice(0, ab.list.findIndex(x => x.key === a.key)).filter(x => !x.done && !x.skip).pop(); return '<span class="mut" title="Das Dokument kommt erst in dieses Paket, wenn «' + esc(prev ? prev.name : "") + '» abgegeben ist">folgt nach «' + esc(prev ? prev.name : "") + '» · Termin ' + fmtDate(a.termin) + '</span>'; }
@@ -1208,6 +1220,48 @@ function abDetail(row) {
   return h;
 }
 
+/* ---- Übersteuern: wer darf, und der Dialog dazu ----
+   Fall 1: prüft bei diesem Dokument in einer Stufe → eine Warnmeldung. Fall 2: prüft sonst irgendwo im Projekt → zwei Nachfragen, «in Vertretung von». Sonst gar nicht. */
+function ovrFall(row) { if (row.mit || !row.file) return 0; const me = myId(); return PROC.inDocProcess(S.cfg, row, me) ? 1 : PROC.inAnyProcess(S.cfg, S.rows, me) ? 2 : 0; }
+function ovrDlg(row, fall) {
+  return new Promise(res => {
+    const p = row.proc, ab = abgOn() ? PROC.abgInfo(S.cfg, row) : null, abg = ab && !ab.choose ? ab.cur : null, bad = p.status === "rejected" || p.stages.some(s => Object.values(s.votes).some(v => v.value === "nok"));
+    const offen = p.stages.slice(Math.max(0, p.index)), cur = offen[0], canAbg = !!(abg && S.can.kopieren), pers = PROC.docPersons(S.cfg, row).filter(u => u !== myId());
+    const stLine = st => esc(st.name) + ': ' + (st.persons.map(u => esc(shortName(u)) + ' ' + (st.votes[u] ? votePill(st.votes[u]) : '<span class="pill p-wait">offen</span>')).join(", ") || '<span class="mut">niemand zugewiesen</span>');
+    const d = document.createElement("dialog"); d.className = "ovr" + (fall === 2 ? " f2" : "");
+    const form = '<p class="lab">Was übersteuern?</p>' +
+      (p.status === "running" && offen.length > 1 ? '<label class="abopt"><input type="radio" name="ou" value="stufe"> <b>Nur die Stufe «' + esc(cur.name) + '» abschliessen</b> <span>· die Prüfung geht danach normal weiter</span></label>' : '') +
+      '<label class="abopt"><input type="radio" name="ou" value="alle" checked> <b>Alle offenen Stufen bis zur Freigabe</b></label>' +
+      '<div id="oP"><p class="lab">Wie geht es mit der Prüfung weiter?</p>' +
+      (abg ? '<label class="abopt"><input type="radio" name="op" value="weiter"' + (bad ? " checked" : "") + '> <b>Abgeben, Prüfung läuft weiter</b> <span>· die Aufgaben bleiben offen' + (p.status === "rejected" ? ", die Zurückweisung bleibt bestehen" : "") + '</span></label>' : '') +
+      '<label class="abopt"><input type="radio" name="op" value="schluss"' + (bad && abg ? "" : " checked") + '> <b>' + (abg ? "Abgeben und Prüfung abschliessen" : "Prüfung abschliessen") + '</b> <span>· Version ' + row.rev + ' gilt als freigegeben, offene Aufgaben werden mit Vermerk geschlossen</span></label></div>' +
+      (fall === 2 ? '<p class="lab">In Vertretung von (Pflicht)</p><select id="oV"><option value="">– bitte wählen –</option>' + pers.map(u => '<option value="' + esc(u) + '">' + esc(nameOf(u)) + '</option>').join("") + '</select>' : '') +
+      '<p class="lab">Grund</p><select id="oG">' + PROC.ovrGruende(S.cfg).map((g, i) => '<option' + ((fall === 2 ? /abwesen/i.test(g) : i === 0) ? " selected" : "") + '>' + esc(g) + '</option>').join("") + '</select>' +
+      '<p class="lab">Bemerkung (Pflicht, erscheint im Verlauf)</p><textarea id="oB" rows="3" placeholder="Warum wird die Prüfung übersteuert? (mindestens 10 Zeichen)"></textarea>' +
+      (canAbg ? '<label class="chk1" id="oAl"><input type="checkbox" id="oA" checked> Gleich abgeben für <b>' + esc(abg.name) + '</b> (Termin ' + fmtDate(abg.termin) + ')</label>' : abg ? '<p class="small mut">Abgeben kann danach, wer die Berechtigung «Abgaben» hat.</p>' : '');
+    const s1 = '<h2 style="margin-top:0">⚠ ' + (fall === 2 ? "Schritt 1 von 2 · Du bist an diesem Dokument nicht beteiligt" : "Du überspringst den Prüfprozess") + '</h2><p class="small" style="margin:0 0 8px">' + esc(row.datei) + ' · <b>Version ' + row.rev + '</b>' + (abg ? ' · ' + abChip(abg) : '') + (p.status === "rejected" ? ' · <span class="pill p-bad">zurückgewiesen</span>' : '') + '</p>' +
+      '<div class="ovrbox"><b>' + (fall === 2 ? "Zuständig sind" : "Das wird übersprungen") + '</b><br>' + (fall === 2 ? p.stages : offen).map(stLine).join("<br>") + (fall === 2 ? '<br><span class="mut">Du stehst in keiner dieser Stufen.</span>' : '') + '</div>' + form +
+      '<p class="abbad small" id="oE" hidden></p><div class="btns"><button class="pri" id="oOk">' + (fall === 2 ? "Weiter …" : "Übersteuern") + '</button><button id="oNo">Abbrechen</button><span class="mut small">Die übersprungenen Personen werden über ihre Aufgabe informiert.</span></div>';
+    d.innerHTML = s1; document.body.appendChild(d);
+    const q = s => d.querySelector(s), fin = v => { d.close(); d.remove(); res(v); };
+    const upd = () => { if (!q("#oP")) return; const st = (q("input[name=ou]:checked") || {}).value === "stufe"; q("#oP").hidden = st; if (q("#oAl")) q("#oAl").hidden = st; if (fall !== 2) q("#oOk").textContent = st ? "Stufe abschliessen" : (q("#oA") && q("#oA").checked ? "Direkt freigeben und abgeben" : (q("input[name=op]:checked") || {}).value === "weiter" ? "Übersteuern" : "Direkt freigeben"); };
+    d.addEventListener("change", upd); upd();
+    q("#oNo").onclick = () => fin(null); d.addEventListener("cancel", e => { e.preventDefault(); fin(null); });
+    q("#oOk").onclick = () => {
+      const o = { fall, umfang: q("input[name=ou]:checked").value, pruefung: (q("input[name=op]:checked") || {}).value || "schluss", grund: q("#oG").value, bemerkung: q("#oB").value.trim(), vertretung: fall === 2 ? q("#oV").value : null, abgeben: !!(q("#oA") && q("#oA").checked), abgKey: abg ? abg.key : null };
+      const err = fall === 2 && !o.vertretung ? "Bitte wählen, wen du vertrittst." : o.bemerkung.length < 10 ? "Bitte eine Bemerkung mit mindestens 10 Zeichen schreiben." : o.umfang !== "stufe" && o.pruefung === "weiter" && !o.abgeben ? "«Prüfung läuft weiter» ist nur zusammen mit dem Abgeben sinnvoll. Bitte «Gleich abgeben» ankreuzen oder «Prüfung abschliessen» wählen." : "";
+      if (err) { q("#oE").textContent = err; q("#oE").hidden = false; return; }
+      if (fall !== 2) return fin(o);
+      /* Fall 2: zweite Nachfrage mit Haken */
+      d.innerHTML = '<h2 style="margin-top:0">⚠ Schritt 2 von 2 · Wirklich übersteuern?</h2><p>Du ' + (o.umfang === "stufe" ? "schliesst eine Stufe bei einem Dokument ab" : "gibst ein Dokument frei") + ', an dem du <b>nicht beteiligt</b> bist' + (o.umfang === "stufe" ? "" : ", und überspringst <b>" + offen.length + (offen.length === 1 ? " Stufe" : " Stufen") + "</b>") + '.</p>' +
+        '<div class="ovrbox"><b>Das wird festgehalten und gemeldet</b><br>dein Name, Zeit, Version, Grund und Bemerkung<br>«in Vertretung von ' + esc(nameOf(o.vertretung)) + '»<br>Grund: ' + esc(o.grund) + ' · «' + esc(o.bemerkung) + '»</div>' +
+        '<label class="chk1"><input type="checkbox" id="oC"> Ich bestätige, dass ich dieses Dokument in Vertretung übersteuere.</label>' +
+        '<div class="btns"><button class="pri" id="oOk2" disabled>' + (o.umfang === "stufe" ? "Stufe abschliessen" : o.abgeben ? "Direkt freigeben und abgeben" : "Direkt freigeben") + '</button><button id="oNo2">Abbrechen</button></div>';
+      q("#oC").onchange = () => { q("#oOk2").disabled = !q("#oC").checked; }; q("#oNo2").onclick = () => fin(null); q("#oOk2").onclick = () => fin(o);
+    };
+    d.showModal();
+  });
+}
 /* Wahl der Abgabe nachträglich ändern */
 function wahlDlg(row, w) {
   return new Promise(res => {
@@ -1319,6 +1373,7 @@ async function renderDetail(msg) {
   else if (p.status === "rejected") h += '<div class="dban bad"><div><b>Zurückgewiesen in «' + esc(cur.name) + '».</b><br><span class="small">Die Prüfung beginnt wieder bei der ersten Stufe, sobald eine neue Version hochgeladen ist.</span></div><span class="sp"></span><div class="btns">' + openBtn + '</div></div>';
   else if (p.status === "unassigned") h += '<div class="dban"><div><b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b><br><span class="small">' + (S.can.verwalten ? "Unter «Verwalten» Personen zuweisen oder die Kürzel in den Einstellungen zuordnen." : "Bitte an die Projektadministration wenden.") + '</span></div><span class="sp"></span><div class="btns">' + openBtn + '</div></div>';
   if (msg) h += '<div class="hint">' + esc(msg) + '</div>';
+  { const of = ovrFall(row); if (of && !p.choose && p.status !== "none" && (p.status !== "released" || false)) h += '<p class="small ovrp"><button class="sm" data-ovr="' + of + '" title="Bewusste Ausnahme: das Dokument ohne vollständige Prüfung freigeben oder abgeben. Wird mit Grund und Bemerkung im Verlauf festgehalten.">Direkt freigeben …</button> <span class="mut">' + (of === 1 ? "Ausnahme: ohne vollständige Prüfung freigeben oder abgeben." : "Als Vertretung: Du bist an diesem Dokument nicht beteiligt.") + '</span></p>'; }
   h += abDetail(row);
   const checks = PROC.checksByUser(row.keys, row.fassungen);
   /* Meine Prüfung gleich unter dem Balken */
@@ -1389,6 +1444,13 @@ $("dlg").addEventListener("click", async e => {
   try {
     if (t.id === "dClose") return $("dlg").close();
     if (t.dataset.abpin) { if (await abPinFlow(row, t.dataset.abpin)) await renderDetail("Vormerkung geändert."); return; }
+    if (t.dataset.ovr) { const o = await ovrDlg(row, +t.dataset.ovr); if (!o) return;
+      await PROC.override(S.cfg, row, o); row.proc = PROC.state(S.cfg, row);
+      let txt = o.umfang === "stufe" ? "Die Stufe wurde übersteuert abgeschlossen." : o.pruefung === "weiter" ? "Übersteuert: Die Prüfung läuft weiter." : "Das Dokument wurde übersteuert freigegeben.";
+      if (o.umfang !== "stufe" && abgOn()) { try { await PROC.markRel(S.cfg, row); const a = ((PROC.abgInfo(S.cfg, row) || {}).list || []).find(x => x.key === o.abgKey);
+        if (o.abgeben && a && a.pin && !a.done && !a.skip) { await PROC.abgeben(S.cfg, row, a); txt += " Abgegeben für «" + a.name + "»."; } } catch (err) { txt += " Abgeben nicht möglich: " + err.message; } }
+      PROC.syncTags(S.cfg, [row]).then(x => { if (x) fail(new Error(x.trim())); });
+      await afterChange(txt); renderAbg(); return; }
     if (t.dataset.abwahl) { const ab = PROC.abgInfo(S.cfg, row), key = await wahlDlg(row, ab.wahl); if (!key || key === ab.wahl.key) return;
       await PROC.abgFor(row, key); await afterChange("Version " + row.rev + " läuft jetzt für «" + abName(key) + "». Die Prüfung beginnt dafür neu."); renderAbg(); return; }
     if (t.dataset.abfor) { const nm = abName(t.dataset.abfor); await PROC.abgFor(row, t.dataset.abfor); await afterChange("Version " + row.rev + " läuft für «" + nm + "»."); renderAbg(); return; }

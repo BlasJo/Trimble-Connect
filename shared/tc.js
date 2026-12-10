@@ -134,7 +134,7 @@ const TC = {
       };
       next();
     });
-    return files;
+    this.lastFiles = files; return files;
   },
 
   /* Ordner unter «00_BS-Extensions/Prüfung und Freigabe/…» suchen oder anlegen (names: Unterordner in dieser Reihenfolge) */
