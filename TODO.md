@@ -35,6 +35,8 @@ Revisionsvergleich mit Geometrie, Projektstart). Reihenfolge der Umsetzung, je P
    Wahl «nur aktuelle Stufe / bis Freigabe»; Rückfrage «Prüfung läuft weiter / abschliessen»; Gründe einstellbar
 6. Links im Modell aus dem Dokumentnamen (CH_04_Dokumente, Dokument_{n}_Name/Link), nur beim Abgeben,
    je Empfänger eigene Links, Nachliefern von Hand – braucht ein Beispielmodell
+   Fehlt das Link-Merkmal im IFC, ergänzt die Extension es im PropertySet (Entscheid 10.12.);
+   PropertySet und Namen-Merkmal legt sie nicht an
 7. Revisionsvergleich mit Geometrie (Toleranz 1 mm einstellbar; «unverändert, nur GUID neu», «geändert (Geometrie)»)
 8. Kollisionsprüfung: Rechenkern aus dem IfcEditor, Matrix mit Regeln, Ergebnisliste und Darstellung
 9. Kollisionsprüfung: Beurteilung, Pflicht-Stufe, Vorschläge, BCF je Bauteil-Gruppe, Excel-Bericht
