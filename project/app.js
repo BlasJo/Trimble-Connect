@@ -182,9 +182,27 @@ function verLines(r) {
 }
 /* Zelle in der Spalte einer Abgabe: der Stand steht auf der Zeile der Version, zu der er gehört; was zu keiner gezeigten Version gehört, auf der ersten Zeile */
 /* Knopf «Abgeben» direkt in der Spalte der Abgabe: nur bei der vorgemerkten Version und nur für Berechtigte */
-function abBtn(r, a) { return S.can.kopieren && !r.mit && a.pin && !a.done && !a.skip ? ' <button class="sm abgo" data-abone="' + r.n + '" data-abp="' + esc(a.key + "|" + abDay(a)) + '" title="Diese vorgemerkte Version für «' + esc(a.name) + '» abgeben">Abgeben</button>' : ''; }
+function abBtn(r, a) { return S.can.kopieren && !r.mit && a.pin && !a.done && !a.skip ? ' <button class="sm abgo" data-abone="' + r.n + '" data-abp="' + esc(a.key + "|" + abDay(a)) + '" title="Diese vorgemerkte Version für «' + esc(a.name) + '» abgeben">Abgeben</button>' + (abUmZiele(r, a).length ? ' <button class="lk small" data-abum="' + r.n + '" data-abk="' + esc(a.key) + '" title="Diese Version nicht für «' + esc(a.name) + '», sondern für eine spätere Abgabe abgeben">andere Abgabe …</button>' : '') : ''; }
+/* Bereite Version für eine spätere Abgabe verwenden (z. B. statt Vorabzug direkt Ausführung): nur für die aktuelle Version; mögliche Ziele sind die späteren, noch offenen Abgaben des Dokuments */
+function abUmZiele(r, a) { if (!r.file || !a.pin || !isCurF(r, a.pin.f)) return []; const l = (PROC.abgInfo(S.cfg, r) || {}).list || [], i = l.findIndex(x => x.key === a.key); return i < 0 ? [] : l.slice(i + 1).filter(x => !x.done); }
+async function abUm(r, key) {
+  const l = (PROC.abgInfo(S.cfg, r) || {}).list || [], a = l.find(x => x.key === key), ziele = a ? abUmZiele(r, a) : []; if (!ziele.length) return;
+  const frei = z => PROC.state(S.cfg, r, null, { stufen: (PROC.abgaben(S.cfg).find(x => x.key === z.key) || {}).stufen }).status === "released";
+  const ziel = await new Promise(res => { const d = document.createElement("dialog");
+    d.innerHTML = '<h2 style="margin-top:0">Für welche Abgabe?</h2><p class="mut small">' + esc(r.datei) + ' · ' + esc(revTxt(r.rev)) + ' · bisher bereit für ' + abChip(a) + '</p>' +
+      ziele.map((z, i) => '<label class="abopt"><input type="radio" name="abu" value="' + esc(z.key) + '"' + (i ? "" : " checked") + '> ' + abChip(z) + ' <span>Termin ' + fmtDate(z.termin) + ' · ' + (frei(z) ? "wird direkt vorgemerkt" : "für diese Abgabe sind noch Stufen offen – die Prüfung läuft dafür weiter") + '</span></label>').join("") +
+      '<p class="abw small">«' + esc(a.name) + '» wird für dieses Dokument ausgelassen' + (ziele.length > 1 ? ' (ebenso Abgaben, die vor der gewählten liegen)' : '') + '. Das steht im Verlauf und lässt sich im Detailfenster mit «Wieder aufnehmen» rückgängig machen.</p>' +
+      '<div class="btns"><button class="pri" id="abuOk">Ändern</button><button id="abuNo">Abbrechen</button></div>';
+    document.body.appendChild(d); const fin = v => { d.close(); d.remove(); res(v); };
+    d.querySelector("#abuOk").onclick = () => { const c = d.querySelector("input[name=abu]:checked"); fin(c ? c.value : null); }; d.querySelector("#abuNo").onclick = () => fin(null); d.addEventListener("cancel", e => { e.preventDefault(); fin(null); }); d.showModal(); });
+  if (!ziel) return;
+  const i = l.findIndex(x => x.key === key), j = l.findIndex(x => x.key === ziel), z = l[j], direkt = frei(z);
+  for (const x of l.slice(i, j)) if (!x.done && !x.skip) await PROC.abgSkip(r, x.key, true);
+  if (direkt) await PROC.abgPin(r, ziel, r.fassung);
+  abRefresh(); toast("«" + r.datei + "»: " + revTxt(r.rev) + (direkt ? " ist jetzt für «" + z.name + "» vorgemerkt." : " läuft jetzt für «" + z.name + "»; dafür sind noch Stufen offen."));
+}
 /* Dokument ohne Termin im Modellplan: freigegeben lässt es sich in der ersten Abgabe-Spalte einzeln abgeben (Abgabe wird im Fenster gewählt) */
-function abFreeBtn(q, key) { return !PROC.abgInfo(S.cfg, q) && (PROC.abgaben(S.cfg)[0] || {}).key === key && S.can.kopieren && q.file && q.proc && q.proc.status === "released" ? '<span class="mut">ohne Termin</span> <button class="sm abgo" data-abfree="' + q.n + '" title="Abgabe wählen und abgeben">Abgeben …</button>' : ""; }
+function abFreeBtn(q, key) { return !PROC.abgInfo(S.cfg, q) && (PROC.abgaben(S.cfg)[0] || {}).key === key && S.can.kopieren && q.file && q.proc && q.proc.status === "released" ? '<span class="mut">ohne Termin</span> <button class="sm abgo" data-abfree="' + q.n + '" title="Im Fenster wählen, für welche Abgabe (z. B. Vorabzug oder Ausführung) abgegeben wird">Abgeben für …</button>' : ""; }
 /* Termin der Abgabe ist vorbei und es ist noch nicht abgegeben */
 function abLate(a) { return a && !a.done && !a.skip && !a.frei && a.termin && dayDate(PROC.dayStamp(a.termin)) < abToday() ? ' <span class="pill p-bad" title="Der Termin dieser Abgabe (' + fmtDate(a.termin) + ') ist überschritten und es ist noch nicht abgegeben.">Termin überschritten</span>' : ""; }
 function abgCell(c, r, l) {
@@ -1350,8 +1368,8 @@ async function abFreeFlow(r) {
 }
 /* Abgeben aus «Alle Dokumente»: Ankreuzfelder und Knöpfe in den Zeilen, Sammelknöpfe in der Leiste */
 $("tPlan").addEventListener("change", e => { const t = e.target; if (!t.dataset.absel) return; t.checked ? S.abSel.add(t.dataset.absel) : S.abSel.delete(t.dataset.absel); renderAbBar(); });
-$("tPlan").addEventListener("click", async e => { const t = e.target.closest("button[data-abone], button[data-abfree]"); if (!t) return;
-  try { if (t.dataset.abone) await abGo(t.dataset.abp || S.abgF, [+t.dataset.abone]); else await abFreeFlow(S.rows.find(x => x.n === +t.dataset.abfree)); } catch (err) { fail(err); } });
+$("tPlan").addEventListener("click", async e => { const t = e.target.closest("button[data-abone], button[data-abfree], button[data-abum]"); if (!t) return;
+  try { if (t.dataset.abum) await abUm(S.rows.find(x => x.n === +t.dataset.abum), t.dataset.abk); else if (t.dataset.abone) await abGo(t.dataset.abp || S.abgF, [+t.dataset.abone]); else await abFreeFlow(S.rows.find(x => x.n === +t.dataset.abfree)); } catch (err) { fail(err); } });
 $("abBar").addEventListener("change", e => { if (e.target.id === "abNurBer") { S.abgF = e.target.checked ? "bereit" : ""; renderAbg(); renderPlan(); return; } if (e.target.id === "abOnly") { S.abOnly = e.target.checked; renderPlan(); return; } if (e.target.id !== "abAll") return; const p = abPack(); if (!p) return; for (const x of p.ready) e.target.checked ? S.abSel.add(p.id + "#" + x.r.n) : S.abSel.delete(p.id + "#" + x.r.n); renderAbBar(); renderBody(); });
 $("abBar").addEventListener("click", async e => { const t = e.target.closest("button"), p = abPack(); if (t && t.id === "abGoBereit") { try { await abAlle(); } catch (err) { fail(err); } return; } if (!t || !p) return;
   try { if (t.id === "abGoAll") await abGo(p.id); else if (t.id === "abGoSel") await abGo(p.id, [...S.abSel].filter(k => k.startsWith(p.id + "#")).map(k => +k.slice(p.id.length + 1))); } catch (err) { fail(err); } });
