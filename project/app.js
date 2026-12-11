@@ -1250,6 +1250,12 @@ async function abDocWarn(items, mit) {
 }
 /* Dokumente, die zu einem Modell gehören, vor dem Modell abgeben (für «Übersteuern» und «ohne Termin») */
 async function abMit(add) { let n = 0; for (const x of add) { try { const a = ((PROC.abgInfo(S.cfg, x.r) || {}).list || []).find(y => y.key === x.a.key); if (a && a.pin && !a.done && !a.skip) { await PROC.abgeben(S.cfg, x.r, a); n++; } } catch (e) { console.warn("Dokument zum Modell nicht abgegeben", x.r.datei, e); } } return n; }
+/* Offene Bemerkungen auf den Plänen (Planfenster): Hinweis vor dem Abgeben, blockiert nicht. Bemerkungen gehen nie mit. */
+async function abBemWarn(items) {
+  if (typeof PLANMARK === "undefined") return ""; const l = items.filter(x => /\.pdf$/i.test((x.r.file || {}).name || "") && x.a.pin && isCurF(x.r, x.a.pin.f)).slice(0, 40), w = [];
+  await Promise.all(l.map(async x => { try { const n = await PLANMARK.offen(x.r); if (n) w.push('<li><b>' + esc(x.r.datei) + '</b>: ' + n + (n === 1 ? ' offene Bemerkung' : ' offene Bemerkungen') + '</li>'); } catch (e) { console.warn("Bemerkungen", e); } }));
+  return w.length ? '<div class="hint abwarn"><b>Offene Bemerkungen auf dem Plan</b><ul class="small" style="margin:4px 0">' + w.sort().join("") + '</ul><span class="small">Du kannst trotzdem abgeben. Die Bemerkungen gehen nicht mit; der Empfänger erhält die unveränderte Datei.</span></div>' : "";
+}
 /* Eine Liste abgeben: Sperre gegen gleichzeitiges Abgeben, Dokumente gleichzeitig (höchstens vier aufs Mal), Modelle danach einzeln (ihre Links brauchen die schon abgegebenen Dokumente), Abgabeliste je Zielordner */
 async function abRun(list, step) {
   let ok = 0, dup = 0, gesperrt = []; const errs = [], say = t => { $("sub").textContent = t; if (step) step(t); }, ziele = new Set(list.map(x => x.a.zielOrdnerId));
@@ -1282,7 +1288,8 @@ async function abAlle() {
   try {
     /* Schritt 1: Dokumente und Beilagen */
     if (doks.length) {
-      if (!await frage(kopf(0, fertig) + '<p><b>Schritt 1 von 2:</b> ' + doks.length + (doks.length === 1 ? " Dokument wird" : " Dokumente werden") + ' abgegeben, Begleitdateien (z. B. ABS, DWG) gehen mit.' + (mods.length ? ' Danach folgen die Modelle, damit ihre Links auf die abgegebenen Dokumente zeigen.' : '') + '</p>' + liste(doks) + (frei ? '<p class="small mut">' + frei + ' freigegebene Dokumente ohne Termin sind hier nicht dabei: Sie werden einzeln über «Abgeben …» abgegeben, weil dort die Abgabe gewählt wird.</p>' : '') + '<p class="small mut">Die abgegebenen Versionen sind danach gesperrt und lassen sich nicht mehr tauschen.</p>', "Dokumente abgeben", "Abbrechen")) return;
+      const bw = await abBemWarn(doks);
+      if (!await frage(kopf(0, fertig) + '<p><b>Schritt 1 von 2:</b> ' + doks.length + (doks.length === 1 ? " Dokument wird" : " Dokumente werden") + ' abgegeben, Begleitdateien (z. B. ABS, DWG) gehen mit.' + (mods.length ? ' Danach folgen die Modelle, damit ihre Links auf die abgegebenen Dokumente zeigen.' : '') + '</p>' + liste(doks) + bw + (frei ? '<p class="small mut">' + frei + ' freigegebene Dokumente ohne Termin sind hier nicht dabei: Sie werden einzeln über «Abgeben …» abgegeben, weil dort die Abgabe gewählt wird.</p>' : '') + '<p class="small mut">Die abgegebenen Versionen sind danach gesperrt und lassen sich nicht mehr tauschen.</p>', "Dokumente abgeben", "Abbrechen")) return;
       laeuft(0, fertig, "Dokumente und Beilagen werden abgegeben …"); r1 = await abRun(doks.slice(), t => { const e = d.querySelector("#afSt"); if (e && t) e.textContent = t; }); abRefresh(); fertig.push(0);
     } else fertig.push(0);
     /* Schritt 2: Modelle */
@@ -1313,6 +1320,7 @@ async function abGo(id, ns) {
   /* Kollisionsprüfung der Modelle: offen, veraltet oder fehlend wird vor dem Abgeben gezeigt (blockiert nicht) */
   if (typeof CLASHSTATE !== "undefined" && CLASHSTATE.abgabeHinweis) { const w = []; for (const x of list.filter(isIfc)) { try { const t = CLASHSTATE.abgabeHinweis(S.cfg, x.r, { rows: S.rows, fassung: x.a.pin.f }); if (t) w.push('<li><b>' + esc(x.r.datei) + '</b>: ' + esc(t) + '</li>'); } catch (e) { console.warn("Hinweis Kollisionsprüfung", e); } }
     if (w.length) lkWarn += '<div class="hint abwarn"><b>Kollisionsprüfung</b><ul class="small" style="margin:4px 0">' + w.join("") + '</ul><span class="small">Du kannst trotzdem abgeben.</span></div>'; }
+  lkWarn += await abBemWarn(list);
   const fo = ((TC.folders || []).find(f => f.id === p.zielOrdnerId) || {}).path, part = !!ns && list.length < p.ready.length + p.miss.length, restN = p.ready.length + p.miss.length - list.length;
   if (!await confirmDlg((ns ? (list.length === 1 ? "Dokument abgeben: " : "Auswahl abgeben: ") : p.closed ? "Rest abgeben: " : "Paket abgeben: ") + p.name + " · " + fmtDate(p.ts), '<p><b>' + list.length + (list.length === 1 ? " Dokument wird" : " Dokumente werden") + ' abgegeben</b>' + (fo ? ' und in den Ordner «' + esc(fo) + '» kopiert' : ' (festgehalten, ohne Kopie in einen Ordner)') + '.</p>' +
     (ns ? (restN ? '<p class="small">Die übrigen ' + restN + ' Dokument(e) des Pakets bleiben offen.</p>' : '') : p.miss.length ? '<p class="abw">' + p.miss.length + ' Dokument(e) haben keine vorgemerkte Version. Sie bleiben offen und können später abgegeben werden.</p>' : '') +
