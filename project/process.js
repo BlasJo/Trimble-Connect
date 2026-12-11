@@ -114,7 +114,8 @@ const PROC = {
   async write(ev, content, opt) {
     const f = await this.getFolder(true), now = new Date();
     const name = [this.stamp(now), ev.fileId, ev.versionId, ev.stage, ev.type, ev.value || "x", TC.user.id, "json"].join(".");
-    const up = await TC.uploadTextFast(f.id, name, JSON.stringify(Object.assign({ zeit: now.toISOString(), von: TC.user.email }, this.realId && TC.user.id !== this.realId ? { test: true, ausgefuehrtVon: this.nameOf(this.realId) } : {}, content || {}), null, 1));
+    let up; try { up = await TC.uploadTextFast(f.id, name, JSON.stringify(Object.assign({ zeit: now.toISOString(), von: TC.user.email }, this.realId && TC.user.id !== this.realId ? { test: true, ausgefuehrtVon: this.nameOf(this.realId) } : {}, content || {}), null, 1)); }
+    catch (x) { if (/^HTTP 403/.test(String(x && x.message))) throw new Error("Kein Schreibrecht im Ordner der Extension («" + TC.DATA_PATH + "»). Es wurde nichts gespeichert. Alle, die prüfen oder abgeben, brauchen in diesem Ordner Schreibrecht; bitte in Trimble Connect durch die Projektadministration einrichten lassen."); throw x; }
     const e = { ts: now.getTime(), fileId: ev.fileId, versionId: ev.versionId, stage: ev.stage, type: ev.type, value: ev.value || "x", user: TC.user.id, itemId: null, name, content: content || {}, pending: true };
     this.events.push(e); this._pend.set(name, e);
     const fin = up.fertig.then(r => { e.itemId = (r && (r.fileId || (r.file && r.file.id))) || null; e.pending = false; },

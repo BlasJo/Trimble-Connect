@@ -183,15 +183,18 @@ function verLines(r) {
 /* Zelle in der Spalte einer Abgabe: der Stand steht auf der Zeile der Version, zu der er gehört; was zu keiner gezeigten Version gehört, auf der ersten Zeile */
 /* Knopf «Abgeben» direkt in der Spalte der Abgabe: nur bei der vorgemerkten Version und nur für Berechtigte */
 function abBtn(r, a) { return S.can.kopieren && !r.mit && a.pin && !a.done && !a.skip ? ' <button class="sm abgo" data-abone="' + r.n + '" data-abp="' + esc(a.key + "|" + abDay(a)) + '" title="Diese vorgemerkte Version für «' + esc(a.name) + '» abgeben">Abgeben</button>' : ''; }
+/* Dokument ohne Termin im Modellplan: freigegeben lässt es sich in der ersten Abgabe-Spalte einzeln abgeben (Abgabe wird im Fenster gewählt) */
+function abFreeBtn(q, key) { return !PROC.abgInfo(S.cfg, q) && (PROC.abgaben(S.cfg)[0] || {}).key === key && S.can.kopieren && q.file && q.proc && q.proc.status === "released" ? '<span class="mut">ohne Termin</span> <button class="sm abgo" data-abfree="' + q.n + '" title="Abgabe wählen und abgeben">Abgeben …</button>' : ""; }
+/* Termin der Abgabe ist vorbei und es ist noch nicht abgegeben */
+function abLate(a) { return a && !a.done && !a.skip && !a.frei && a.termin && dayDate(PROC.dayStamp(a.termin)) < abToday() ? ' <span class="pill p-bad" title="Der Termin dieser Abgabe (' + fmtDate(a.termin) + ') ist überschritten und es ist noch nicht abgegeben.">Termin überschritten</span>' : ""; }
 function abgCell(c, r, l) {
   const key = c.id.slice(4), q = r.mit || r;
-  if (l.whole || r.mit) { if (r.mit) return l.cur ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : ''; const w = ((PROC.abgInfo(S.cfg, r) || {}).list || []).find(x => x.key === key); return w ? abLine(r, w, true) : c.html(r) || '<span class="mut">–</span>'; }
+  if (l.whole || r.mit) { if (r.mit) return l.cur ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : ''; const w = ((PROC.abgInfo(S.cfg, r) || {}).list || []).find(x => x.key === key); if (w) return abLine(r, w, true) + abLate(w); const fr = abFreeBtn(r, key); if (fr) return fr; return c.html(r) || '<span class="mut">–</span>'; }
   const a = ((PROC.abgInfo(S.cfg, q) || {}).list || []).find(x => x.key === key);
   if (!a) { /* ohne Termin im Modellplan: freigegebene Dokumente lassen sich in der ersten Abgabe-Spalte einzeln abgeben */
-    const ohne = !PROC.abgInfo(S.cfg, q), erste = (PROC.abgaben(S.cfg)[0] || {}).key === key;
-    if (l.cur && ohne && erste && S.can.kopieren && q.file && q.proc.status === "released") return '<span class="mut">ohne Termin</span> <button class="sm abgo" data-abfree="' + q.n + '" title="Abgabe wählen und abgeben">Abgeben …</button>';
+    const fr = l.cur && abFreeBtn(q, key); if (fr) return fr;
     return l.cur ? '<span class="mut" title="Im Modellplan steht für diese Abgabe kein Termin">–</span>' : ''; }
-  if (l.abs && l.abs.includes(a)) return abLine(q, a, true) + abBtn(q, a);
+  if (l.abs && l.abs.includes(a)) return abLine(q, a, true) + abBtn(q, a) + abLate(a);
   if (l.cur && !(l.all || []).some(x => x.abs && x.abs.includes(a))) return abLine(q, a, !(a.done || a.pin)) + abBtn(q, a);
   if (l.f && !l.abs.length && a.rels.some(e => e.versionId === l.f) && (a.ersetzt || (a.pin && a.pin.f !== l.f) || (a.done && a.done.versionId !== l.f))) return '<span class="mut small" title="Für «' + esc(a.name) + '» gilt inzwischen eine neuere Version">ersetzt</span>';
   return '';
@@ -1151,9 +1154,10 @@ function renderAbg() {
   const okSel = new Set(packs.flatMap(p => p.ready.map(x => p.id + "#" + x.r.n))); for (const k of [...S.abSel]) if (!okSel.has(k)) S.abSel.delete(k);
   const nDone = S.rows.filter(r => !r.mit && (((PROC.abgInfo(S.cfg, r) || {}).list || []).some(a => a.done) || (!PROC.abgInfo(S.cfg, r) && abFree(r).length))).length;
   const nLink = S.rows.filter(linkOpen).length;
-  if (S.abgF && !(S.abgF === "done" ? nDone : S.abgF === "links" ? nLink : S.abgF === "frei" ? free.length : packs.some(p => p.id === S.abgF))) S.abgF = "";
+  const nBer = abBereit().length + abFreiBereit().length;
+  if (S.abgF && !(S.abgF === "bereit" ? nBer : S.abgF === "done" ? nDone : S.abgF === "links" ? nLink : S.abgF === "frei" ? free.length : packs.some(p => p.id === S.abgF))) S.abgF = "";
   const fo2 = (id, label) => '<option value="' + esc(id) + '"' + ((S.abgF || "") === id ? " selected" : "") + '>' + esc(label) + '</option>';
-  $("fAbg").hidden = false; $("fAbg").innerHTML = fo2("", "Abgabe: alle") + packs.map(p => { const rest = p.ready.length + p.miss.length; return fo2(p.id, "Abgabe: " + p.name + " · " + fmtDate(p.ts) + (rest ? " – " + p.ready.length + " von " + rest + " bereit" : " – ✓ abgegeben")); }).join("") + (free.length ? fo2("frei", "Abgabe: ohne Termin (" + free.length + ")") : "") + (nDone ? fo2("done", "Abgabe: abgegeben (" + nDone + ")") : "") + (nLink ? fo2("links", "Abgabe: Links unvollständig (" + nLink + (S.linkNach.size ? ", davon " + S.linkNach.size + " nachlieferbar" : "") + ")") : "");
+  $("fAbg").hidden = false; $("fAbg").innerHTML = fo2("", "Abgabe: alle") + (nBer ? fo2("bereit", "Abgabe: bereit zum Abgeben (" + nBer + ")") : "") + packs.map(p => { const rest = p.ready.length + p.miss.length; return fo2(p.id, "Abgabe: " + p.name + " · " + fmtDate(p.ts) + (rest ? " – " + p.ready.length + " von " + rest + " bereit" : " – ✓ abgegeben")); }).join("") + (free.length ? fo2("frei", "Abgabe: ohne Termin (" + free.length + ")") : "") + (nDone ? fo2("done", "Abgabe: abgegeben (" + nDone + ")") : "") + (nLink ? fo2("links", "Abgabe: Links unvollständig (" + nLink + (S.linkNach.size ? ", davon " + S.linkNach.size + " nachlieferbar" : "") + ")") : "");
   /* Hinweis auf fällige Pakete (früher die Zahl am Reiter «Abgaben») */
   const due = packs.filter(p => p.ready.length && p.ts <= today), b = $("abDue");
   b.hidden = !due.length || !S.can.kopieren || !!S.abgF; if (due.length) { b.textContent = due.length === 1 ? "Abgabe fällig: " + due[0].name + " · " + fmtDate(due[0].ts) : due.length + " Abgaben fällig"; b.dataset.id = due[0].id; }
@@ -1164,7 +1168,10 @@ function renderAbBar() {
   const bar = $("abBar"), p = abPack(), can = S.can.kopieren;
   if (S.abgF === "links") { bar.hidden = false; bar.innerHTML = '<b>Links unvollständig</b><span>In diesen abgegebenen Modellen fehlen noch Links auf Dokumente. Sobald die Dokumente abgegeben sind: Detailfenster öffnen und «Links nachliefern …».</span>'; return; }
   if (S.abgF === "frei") { bar.hidden = false; bar.innerHTML = '<b>Ohne Termin</b><span>Bei diesen Dokumenten steht im Modellplan für keine Abgabe ein Termin. Sie werden einzeln abgegeben' + (can ? ': Knopf «Abgeben …» in der Spalte der Abgabe.' : '.') + '</span>'; return; }
-  if (!p) { bar.hidden = true; bar.innerHTML = ""; return; }
+  if (!p) { const nb = abBereit().length, nf = abFreiBereit().length;
+    if (!(nb + nf) || (S.abgF && S.abgF !== "bereit")) { bar.hidden = true; bar.innerHTML = ""; return; }
+    bar.hidden = false; bar.innerHTML = '<b>Bereit zum Abgeben</b><span>' + (nb ? nb + (nb === 1 ? " Dokument" : " Dokumente") + ' mit vorgemerkter Version' : '') + (nb && nf ? ' · ' : '') + (nf ? nf + ' ohne Termin (einzeln über «Abgeben …»)' : '') + '</span><span class="sp"></span>' +
+      '<label title="Nur die Dokumente zeigen, die jetzt abgegeben werden können"><input type="checkbox" id="abNurBer"' + (S.abgF === "bereit" ? " checked" : "") + '> nur diese zeigen</label>' + (can && nb ? '<button class="pri" id="abGoBereit">Alle abgeben (' + nb + ') …</button>' : !can ? '<span>Abgeben kann, wer die Berechtigung «Abgaben» hat.</span>' : ''); return; }
   const today = abToday(), days = Math.round((p.ts - today) / DAY), rest = p.ready.length + p.miss.length, fin = p.closed && !rest, fo = ((TC.folders || []).find(f => f.id === p.zielOrdnerId) || {}).path;
   const when = fin ? "" : days < 0 ? 'Stichtag vor ' + (-days) + (days === -1 ? " Tag" : " Tagen") : days === 0 ? 'heute' : 'in ' + days + (days === 1 ? " Tag" : " Tagen");
   const nSel = p.ready.filter(x => S.abSel.has(p.id + "#" + x.r.n)).length, last = p.done.slice().sort((x, y) => y.a.done.ts - x.a.done.ts)[0];
@@ -1185,7 +1192,7 @@ function abRowCtl(r) {
   return { skip: a.skip && !a.done, cb: a.done ? '' : '<input type="checkbox" class="abcb" data-absel="' + esc(k) + '"' + (rdy ? (S.abSel.has(k) ? " checked" : "") : ' disabled title="' + (a.skip ? "aus dem Paket genommen" : "noch keine Version vorgemerkt") + '"') + ' aria-label="' + esc(r.datei) + ' auswählen"> ',
     btn: '' };
 }
-const abgMatch = r => { if (!S.abgF || !abgOn()) return true; const ab = PROC.abgInfo(S.cfg, r.mit || r), l = (ab || {}).list || []; return S.abgF === "done" ? l.some(a => a.done) || (!ab && abFree(r.mit || r).length > 0) : S.abgF === "links" ? linkOpen(r.mit || r) : S.abgF === "frei" ? !ab : l.some(a => a.key + "|" + abDay(a) === S.abgF && abActive(r.mit || r, a)); };
+const abgMatch = r => { if (!S.abgF || !abgOn()) return true; const ab = PROC.abgInfo(S.cfg, r.mit || r), l = (ab || {}).list || []; return S.abgF === "bereit" ? l.some(a => a.pin && !a.done && !a.skip && abActive(r.mit || r, a)) || abFreiBereit().includes(r.mit || r) : S.abgF === "done" ? l.some(a => a.done) || (!ab && abFree(r.mit || r).length > 0) : S.abgF === "links" ? linkOpen(r.mit || r) : S.abgF === "frei" ? !ab : l.some(a => a.key + "|" + abDay(a) === S.abgF && abActive(r.mit || r, a)); };
 function abRefresh() { setTimeout(linkNachScan, 50); for (const r of S.rows) { if (!r.mit) r.proc = PROC.state(S.cfg, r); } PLAN.linkProc(S.rows); for (const r of S.rows) revInfo(r); renderAbg(); renderPlan(); renderMine(); }
 /* Andere freigegebene Version für eine Abgabe vormerken (nichts wird automatisch ersetzt) */
 function pinDlg(r, a) {
@@ -1225,6 +1232,57 @@ async function abDocWarn(items, mit) {
 }
 /* Dokumente, die zu einem Modell gehören, vor dem Modell abgeben (für «Übersteuern» und «ohne Termin») */
 async function abMit(add) { let n = 0; for (const x of add) { try { const a = ((PROC.abgInfo(S.cfg, x.r) || {}).list || []).find(y => y.key === x.a.key); if (a && a.pin && !a.done && !a.skip) { await PROC.abgeben(S.cfg, x.r, a); n++; } } catch (e) { console.warn("Dokument zum Modell nicht abgegeben", x.r.datei, e); } } return n; }
+/* Eine Liste abgeben: Sperre gegen gleichzeitiges Abgeben, Dokumente gleichzeitig (höchstens vier aufs Mal), Modelle danach einzeln (ihre Links brauchen die schon abgegebenen Dokumente), Abgabeliste je Zielordner */
+async function abRun(list, step) {
+  let ok = 0, dup = 0, gesperrt = []; const errs = [], say = t => { $("sub").textContent = t; if (step) step(t); }, ziele = new Set(list.map(x => x.a.zielOrdnerId));
+  say("Prüfe den aktuellen Stand…");
+  try { const sp = await PROC.abgSperre(list); gesperrt = sp.besetzt; list = sp.frei; } catch (e) { console.warn("Sperre beim Abgeben", e); try { await PROC.load(); } catch (e2) { console.warn(e2); } }
+  const n = list.length, eins = async x => { say("Gebe ab… " + Math.min(n, ok + dup + errs.length + 1) + " von " + n);
+    const a = ((PROC.abgInfo(S.cfg, x.r) || {}).list || []).find(y => y.key === x.a.key);
+    if (!a || a.done || a.skip || !a.pin) { dup++; return; }
+    try { await PROC.abgeben(S.cfg, x.r, a); ok++; } catch (e) { errs.push(x.r.datei + ": " + e.message); } };
+  const istIfc = x => /\.ifc$/i.test((x.r.file || {}).name || x.r.datei || ""), doks = list.filter(x => !istIfc(x));
+  await Promise.all([0, 1, 2, 3].map(async () => { while (doks.length) await eins(doks.shift()); }));
+  for (const x of list.filter(istIfc)) await eins(x);
+  say(""); const lt = ok ? await abListe([...ziele]) : "";
+  return { ok, dup, errs, gesperrt, lt };
+}
+/* ---- Alles Bereite abgeben, über alle Abgaben hinweg, in zwei Schritten: zuerst Dokumente und Beilagen, dann die Modelle (damit die Links stimmen) ---- */
+const abBereit = () => { const seen = new Set(), l = []; for (const p of S.packs || []) for (const x of p.ready) { const k = x.r.n + "|" + x.a.key; if (!seen.has(k)) { seen.add(k); l.push(x); } } return l; };
+const abFreiBereit = () => S.can.kopieren ? abFreeRows().filter(r => r.file && r.proc && r.proc.status === "released" && !abFree(r).some(e => isCurF(r, e.versionId))) : [];
+async function abAlle() {
+  const isIfc = x => /\.ifc$/i.test((x.r.file || {}).name || x.r.datei || ""), alle = abBereit(); if (!alle.length) return toast("Zurzeit ist nichts bereit zum Abgeben.");
+  const doks = alle.filter(x => !isIfc(x)), mods = alle.filter(isIfc), frei = abFreiBereit().length;
+  const d = document.createElement("dialog"); d.className = "abflow"; document.body.appendChild(d);
+  const fo = id => ((TC.folders || []).find(f => f.id === id) || {}).path;
+  const kopf = (akt, fertig) => '<h2 style="margin-top:0">Alles Bereite abgeben</h2><ol class="absteps">' + [["Dokumente und Beilagen", doks.length], ["Modelle", mods.length]].map(([t, n], i) => '<li class="' + (fertig.includes(i) ? "done" : i === akt ? "on" : "") + '"><span class="nr">' + (fertig.includes(i) ? "✓" : i + 1) + '</span><b>' + t + '</b><span class="mut small">' + n + (n === 1 ? " Datei" : " Dateien") + '</span></li>').join('<li class="pf" aria-hidden="true">→</li>') + '</ol>';
+  const liste = l => '<ul class="small" style="max-height:32vh;overflow:auto;margin:6px 0">' + l.map(x => '<li>' + esc(x.r.datei) + ' · ' + esc(abVer(x.r, x.a.pin.f)) + ' · ' + abChip(x.a) + (fo(x.a.zielOrdnerId) ? ' <span class="mut">→ ' + esc(fo(x.a.zielOrdnerId)) + '</span>' : ' <span class="mut">nur festhalten</span>') + ((x.r.begleit || []).length ? ' <span class="mut">+ ' + esc(x.r.begleit.map(f => PLAN.ext(f.name).toUpperCase()).join(", ")) + '</span>' : '') + '</li>').join("") + '</ul>';
+  const frage = (html, okText, noText) => new Promise(res => { d.innerHTML = PLUR(html) + '<div class="btns">' + (okText ? '<button class="pri" id="afOk">' + esc(okText) + '</button>' : '') + '<button id="afNo">' + esc(noText) + '</button></div>'; if (!d.open) d.showModal(); const ok = d.querySelector("#afOk"); if (ok) ok.onclick = () => res(true); d.querySelector("#afNo").onclick = () => res(false); d.oncancel = e => { e.preventDefault(); res(false); }; });
+  const laeuft = (akt, fertig, was) => { d.innerHTML = kopf(akt, fertig) + '<p><b>' + esc(was) + '</b></p><p class="small mut" id="afSt">…</p>'; d.oncancel = e => e.preventDefault(); };
+  const bilanz = r => (r.ok + (r.ok === 1 ? " abgegeben" : " abgegeben")) + (r.dup + r.gesperrt.length ? ", " + (r.dup + r.gesperrt.length) + " übersprungen (inzwischen schon abgegeben oder geändert)" : "") + (r.errs.length ? '</p><div class="hint abwarn"><b>' + r.errs.length + ' nicht abgegeben</b><ul class="small" style="margin:4px 0">' + r.errs.map(e => '<li>' + esc(e) + '</li>').join("") + '</ul></div><p>' : ".");
+  const fertig = []; let r1 = null, r2 = null, text = "";
+  try {
+    /* Schritt 1: Dokumente und Beilagen */
+    if (doks.length) {
+      if (!await frage(kopf(0, fertig) + '<p><b>Schritt 1 von 2:</b> ' + doks.length + (doks.length === 1 ? " Dokument wird" : " Dokumente werden") + ' abgegeben, Begleitdateien (z. B. ABS, DWG) gehen mit.' + (mods.length ? ' Danach folgen die Modelle, damit ihre Links auf die abgegebenen Dokumente zeigen.' : '') + '</p>' + liste(doks) + (frei ? '<p class="small mut">' + frei + ' freigegebene Dokumente ohne Termin sind hier nicht dabei: Sie werden einzeln über «Abgeben …» abgegeben, weil dort die Abgabe gewählt wird.</p>' : '') + '<p class="small mut">Die abgegebenen Versionen sind danach gesperrt und lassen sich nicht mehr tauschen.</p>', "Dokumente abgeben", "Abbrechen")) return;
+      laeuft(0, fertig, "Dokumente und Beilagen werden abgegeben …"); r1 = await abRun(doks.slice(), t => { const e = d.querySelector("#afSt"); if (e && t) e.textContent = t; }); abRefresh(); fertig.push(0);
+    } else fertig.push(0);
+    /* Schritt 2: Modelle */
+    if (mods.length) {
+      const offen = abBereit().filter(isIfc), kann = mods.filter(x => offen.some(y => y.r === x.r && y.a.key === x.a.key));
+      let warn = "";
+      if (kann.length) { laeuft(1, fertig, "Prüfe die Dokumente der Modelle …"); const dw = await abDocWarn(kann.filter(x => x.a.zielOrdnerId), []); warn = dw.html.replace(/<b>\d+ Dokumente? (wird|werden) zuerst mit abgegeben<\/b>, damit die Links im Modell stimmen\. /, "");
+        if (typeof CLASHSTATE !== "undefined" && CLASHSTATE.abgabeHinweis) { const w = []; for (const x of kann) { try { const t = CLASHSTATE.abgabeHinweis(S.cfg, x.r, { rows: S.rows, fassung: x.a.pin.f }); if (t) w.push('<li><b>' + esc(x.r.datei) + '</b>: ' + esc(t) + '</li>'); } catch (e) { console.warn("Hinweis Kollisionsprüfung", e); } }
+          if (w.length) warn += '<div class="hint abwarn"><b>Kollisionsprüfung</b><ul class="small" style="margin:4px 0">' + w.join("") + '</ul><span class="small">Du kannst trotzdem abgeben.</span></div>'; } }
+      const vor = r1 ? '<p class="small">Schritt 1: ' + bilanz(r1) + '</p>' : '';
+      if (kann.length && await frage(kopf(1, fertig) + vor + '<p><b>Schritt 2 von 2:</b> ' + kann.length + (kann.length === 1 ? " Modell wird" : " Modelle werden") + ' abgegeben. Die Links auf die Dokumente werden dabei ins Modell eingetragen.</p>' + liste(kann) + warn, "Modelle abgeben", r1 ? "Modelle später abgeben" : "Abbrechen")) {
+        laeuft(1, fertig, "Modelle werden abgegeben …"); r2 = await abRun(kann.slice(), t => { const e = d.querySelector("#afSt"); if (e && t) e.textContent = t; }); abRefresh(); fertig.push(1);
+      } else if (!r1) return;
+    } else fertig.push(1);
+    text = (r1 ? '<p><b>Dokumente und Beilagen:</b> ' + bilanz(r1) + '</p>' : '') + (r2 ? '<p><b>Modelle:</b> ' + bilanz(r2) + '</p>' : mods.length ? '<p><b>Modelle:</b> noch nicht abgegeben. Sie bleiben bereit.</p>' : '') + '<p class="small mut">Die Abgabeliste im Zielordner und die Kennungen werden im Hintergrund nachgeführt.</p>';
+    await frage(kopf(-1, fertig) + text, "", "Schliessen");
+  } finally { d.close(); d.remove(); abRefresh(); }
+}
 /* ns: nur diese Zeilen (einzeln oder Auswahl); ohne ns das ganze Paket bzw. der Rest */
 async function abGo(id, ns) {
   const p = (S.packs || []).find(x => x.id === id); if (!p) return;
@@ -1241,19 +1299,7 @@ async function abGo(id, ns) {
   if (!await confirmDlg((ns ? (list.length === 1 ? "Dokument abgeben: " : "Auswahl abgeben: ") : p.closed ? "Rest abgeben: " : "Paket abgeben: ") + p.name + " · " + fmtDate(p.ts), '<p><b>' + list.length + (list.length === 1 ? " Dokument wird" : " Dokumente werden") + ' abgegeben</b>' + (fo ? ' und in den Ordner «' + esc(fo) + '» kopiert' : ' (festgehalten, ohne Kopie in einen Ordner)') + '.</p>' +
     (ns ? (restN ? '<p class="small">Die übrigen ' + restN + ' Dokument(e) des Pakets bleiben offen.</p>' : '') : p.miss.length ? '<p class="abw">' + p.miss.length + ' Dokument(e) haben keine vorgemerkte Version. Sie bleiben offen und können später abgegeben werden.</p>' : '') +
     '<ul class="small" style="max-height:30vh;overflow:auto">' + list.map(x => '<li>' + esc(x.r.datei) + ' · ' + abVer(x.r, x.a.pin.f) + (x.zumModell ? ' <span class="mut">(Dokument zum Modell, ' + esc(x.a.name) + ')</span>' : '') + '</li>').join("") + '</ul>' + lkWarn + '<p class="small mut">Die abgegebenen Versionen sind danach gesperrt und lassen sich nicht mehr tauschen.</p>', "Abgeben")) return;
-  let ok = 0, dup = 0; const errs = [];
-  /* Stand neu lesen: hat inzwischen jemand anderes abgegeben oder anders vorgemerkt, gilt das (nichts doppelt kopieren) */
-  $("sub").textContent = "Prüfe den aktuellen Stand…"; let gesperrt = [];
-  try { const sp = await PROC.abgSperre(list); gesperrt = sp.besetzt; list.length = 0; list.push(...sp.frei); } catch (e) { console.warn("Sperre beim Abgeben", e); try { await PROC.load(); } catch (e2) { console.warn(e2); } }
-  /* Dokumente gleichzeitig (höchstens vier aufs Mal), Modelle danach einzeln: Ihre Links brauchen die schon abgegebenen Dokumente */
-  const eins = async x => { $("sub").textContent = "Gebe ab… " + (ok + dup + errs.length + 1) + " von " + list.length;
-    const a = ((PROC.abgInfo(S.cfg, x.r) || {}).list || []).find(y => y.key === x.a.key);
-    if (!a || a.done || a.skip || !a.pin) { dup++; return; }
-    try { await PROC.abgeben(S.cfg, x.r, a); ok++; } catch (e) { errs.push(x.r.datei + ": " + e.message); } };
-  const istIfc = x => /\.ifc$/i.test((x.r.file || {}).name || x.r.datei || ""), doks = list.filter(x => !istIfc(x));
-  await Promise.all([0, 1, 2, 3].map(async () => { while (doks.length) await eins(doks.shift()); }));
-  for (const x of list.filter(istIfc)) await eins(x);
-  $("sub").textContent = ""; const lt = ok ? await abListe([p.zielOrdnerId]) : "";
+  const res = await abRun(list); let ok = res.ok, dup = res.dup; const errs = res.errs, gesperrt = res.gesperrt, lt = res.lt;
   $("sub").textContent = ""; abRefresh();
   if (gesperrt.length) dup += gesperrt.length;
   let nl = ""; if (ok && PROC.linkOn(S.cfg)) { try { const m = await PROC.linksMoeglich(S.cfg, S.rows); if (m.length) nl = " Bei " + m.length + (m.length === 1 ? " abgegebenen Modell" : " abgegebenen Modellen") + " lassen sich jetzt Links nachliefern (Filter «Abgabe: Links unvollständig»)."; } catch (e) { console.warn(e); } }
@@ -1306,8 +1352,8 @@ async function abFreeFlow(r) {
 $("tPlan").addEventListener("change", e => { const t = e.target; if (!t.dataset.absel) return; t.checked ? S.abSel.add(t.dataset.absel) : S.abSel.delete(t.dataset.absel); renderAbBar(); });
 $("tPlan").addEventListener("click", async e => { const t = e.target.closest("button[data-abone], button[data-abfree]"); if (!t) return;
   try { if (t.dataset.abone) await abGo(t.dataset.abp || S.abgF, [+t.dataset.abone]); else await abFreeFlow(S.rows.find(x => x.n === +t.dataset.abfree)); } catch (err) { fail(err); } });
-$("abBar").addEventListener("change", e => { if (e.target.id === "abOnly") { S.abOnly = e.target.checked; renderPlan(); return; } if (e.target.id !== "abAll") return; const p = abPack(); if (!p) return; for (const x of p.ready) e.target.checked ? S.abSel.add(p.id + "#" + x.r.n) : S.abSel.delete(p.id + "#" + x.r.n); renderAbBar(); renderBody(); });
-$("abBar").addEventListener("click", async e => { const t = e.target.closest("button"), p = abPack(); if (!t || !p) return;
+$("abBar").addEventListener("change", e => { if (e.target.id === "abNurBer") { S.abgF = e.target.checked ? "bereit" : ""; renderAbg(); renderPlan(); return; } if (e.target.id === "abOnly") { S.abOnly = e.target.checked; renderPlan(); return; } if (e.target.id !== "abAll") return; const p = abPack(); if (!p) return; for (const x of p.ready) e.target.checked ? S.abSel.add(p.id + "#" + x.r.n) : S.abSel.delete(p.id + "#" + x.r.n); renderAbBar(); renderBody(); });
+$("abBar").addEventListener("click", async e => { const t = e.target.closest("button"), p = abPack(); if (t && t.id === "abGoBereit") { try { await abAlle(); } catch (err) { fail(err); } return; } if (!t || !p) return;
   try { if (t.id === "abGoAll") await abGo(p.id); else if (t.id === "abGoSel") await abGo(p.id, [...S.abSel].filter(k => k.startsWith(p.id + "#")).map(k => +k.slice(p.id.length + 1))); } catch (err) { fail(err); } });
 $("abDue").onclick = () => { S.abgF = $("abDue").dataset.id || ""; renderAbg(); renderPlan(); };
 $("fAbg").onchange = () => { S.abgF = $("fAbg").value; renderAbg(); renderPlan(); };
@@ -1544,7 +1590,7 @@ async function renderDetail(msg) {
     const pill = st.complete ? '<span class="pill ' + (kindTxt[k] || ["", "p-n"])[1] + '">' + (kindTxt[k] || ["abgeschlossen"])[0] + '</span>' + (st.doneTs ? ' <span class="mut small">' + fmtDate(st.doneTs) + '</span>' : '') : i === p.index ? (st.persons.length ? '<span class="pill p-wait">läuft · ' + n + ' von ' + st.persons.length + '</span>' : '<span class="pill p-wait">niemand zugewiesen</span>') : '';
     let b = '<div class="dst' + (fut ? " fut" : "") + '"><span class="ci ' + k + '">' + (sym[k] || (i + 1)) + '</span><div><b>' + (i + 1) + ' ' + esc(st.name) + '</b> ' + pill + (st.closedEarly && k !== "w" ? ' <span class="pill p-wait">vorzeitig abgeschlossen</span>' : '') + (st.closedBy ? ' <span class="mut small">' + (n ? "abgeschlossen" : "übersteuert") + ' von ' + esc(shortName(st.closedBy)) + '</span>' : '');
     if (fut) b += '<div class="pl">' + (esc(st.persons.map(shortName).join(", ")) || "niemand zugewiesen") + '</div>';
-    else b += st.persons.map(u => { const v = st.votes[u], c = v && v.content ? v.content : {}, ck = checks.find(x => x.user === u);
+    else b += st.persons.map(u => { const v = st.votes[u], c = v && v.content ? v.content : {}, ck = v || (i === p.index && p.status === "running") ? checks.find(x => x.user === u) : null;
       return '<div class="pl"><span><b>' + esc(nameOf(u)) + '</b></span>' + votePill(v) + (v ? '<span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + (c.bcf && c.bcf.guid ? '<button class="lk" data-bcf="' + esc(c.bcf.guid) + '" title="' + esc("BCF-Thema öffnen: " + (c.bcf.titel || "")) + '">BCF-Thema öffnen</button>' : '') + (ck ? '<button class="lk" data-ids="' + ck.ts + '|' + esc(ck.user) + '" title="' + esc("IDS-Ergebnis im 3D-Viewer ansehen: " + ck.pass + " erfüllt, " + ck.fail + " nicht erfüllt") + '">IDS-Ergebnis</button>' : '') +
         (c.kommentar ? '<span class="c">«' + esc(c.kommentar) + '»</span>' : '') + (c.ohne && c.ohne.length ? '<span class="c">Gemeldet ohne ' + esc(c.ohne.join(" und ")) + '</span>' : '') + (CLASHSTATE.meldeVermerk(c) ? '<span class="c">' + esc(CLASHSTATE.meldeVermerk(c)) + '</span>' : '') + '</div>'; }).join("") || '<div class="pl mut">Niemand zugewiesen.</div>';
     return b + '</div></div>';
@@ -1615,6 +1661,8 @@ $("dlg").addEventListener("click", async e => {
       if (r.nichts) { await renderDetail("Es gibt noch keinen neuen Link einzutragen: Die fehlenden Dokumente sind noch nicht abgegeben oder stehen nicht im Modellplan."); return; }
       const lt = await abListe([a.zielOrdnerId]); abRefresh(); await renderDetail(PROC.linkText(r.links, true) + "." + lt); return; }
     if (t.dataset.ovr) { const o = await ovrDlg(row, +t.dataset.ovr); if (!o) return;
+      if (o.abgeben) { const ag = PROC.abgaben(S.cfg).find(x => x.key === o.abgKey) || {}, fo = ((TC.folders || []).find(f => f.id === ag.zielOrdnerId) || {}).path;
+        if (!await confirmDlg("Übersteuern und direkt abgeben?", '<div class="hint abwarn"><b>Das Dokument wird sofort abgegeben.</b><br>«' + esc(row.datei) + '» · ' + esc(revTxt(row.rev)) + ' geht ohne abgeschlossene Prüfung für «' + esc(ag.name || "Abgabe") + '» an den Empfänger' + (fo ? ' und wird in den Ordner «' + esc(fo) + '» kopiert' : '') + '.</div><p class="small">Die abgegebene Version ist danach gesperrt und lässt sich nicht mehr tauschen. Übersteuerung und Abgabe stehen mit deinem Namen im Verlauf und in der Auswertung.</p><p class="small mut">Mit «Abbrechen» geschieht nichts: weder übersteuert noch abgegeben.</p>', "Übersteuern und abgeben")) return; }
       await PROC.override(S.cfg, row, o); row.proc = PROC.state(S.cfg, row);
       let txt = o.umfang === "stufe" ? "Übersteuert: Die Stufe ist abgeschlossen." : o.pruefung === "weiter" ? "Übersteuert: Die Prüfung läuft weiter." : "Übersteuert: Das Dokument ist freigegeben.";
       if (o.umfang !== "stufe" && abgOn()) { try { await PROC.markRel(S.cfg, row); const a = ((PROC.abgInfo(S.cfg, row) || {}).list || []).find(x => x.key === o.abgKey);
