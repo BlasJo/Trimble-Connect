@@ -443,3 +443,6 @@ dialog.abflow{max-width:min(760px,94vw)}.absteps{list-style:none;display:flex;ga
 .pdfwin dialog.bcfdlg input[type=text]{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:5px}
 .pdfwin .pc-top{flex-wrap:wrap}.pdfwin .pc-top .seg,.pdfwin .pc-top .pc-nav{flex:none}
 .pdfwin .pc-pg .pc-nr{left:auto;right:0}.pdfwin .pc-scroll:focus-visible{box-shadow:inset 0 0 0 2px rgba(28,28,30,.4)}
+
+/* Meine Aufgaben: zurückgewiesene Dokumente (orange) */
+.minerej{border:1.5px solid #E6A23C;border-radius:8px;background:#FFF4E0;margin:0 0 12px;overflow:hidden}.minerej .mrh{padding:9px 12px;background:#FCE3B4;font-size:14px}.minerej .mr{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:10px 12px;border-top:1px solid #F0D29A;flex-wrap:wrap}.minerej .mr>div:first-child{flex:1;min-width:260px}.minerej .mrb{font-size:13px;margin-top:4px;white-space:pre-wrap}.minerej .mrt{margin-top:6px}.minerej .act{white-space:nowrap}
