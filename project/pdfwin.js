@@ -201,8 +201,8 @@ async function loadOld() {
 }
 function setMode(m) { W.mode = m; for (const x of $("pcMode").children) x.classList.toggle("on", x.dataset.m === m); $("pcTintL").hidden = mode() !== "side"; }
 function changeMode(m) { const side = mode() === "side"; setMode(m); toolsUi(); if (side !== (mode() === "side")) fit(); else { layout(); view(); } }
-/* Bild des sichtbaren Ausschnitts (für das BCF-Thema) */
-function snapshot() {
+/* Bild des sichtbaren Ausschnitts (für das BCF-Thema); mit = Bemerkungen einzeichnen, so wie sie auf dem Plan zu sehen sind */
+function snapshot(mit) {
   const st = $("pcStage").getBoundingClientRect(), k = Math.min(W.dpr, 1600 / st.width), c = document.createElement("canvas"); c.width = Math.round(st.width * k); c.height = Math.round(st.height * k);
   const g = c.getContext("2d"); g.scale(k, k); g.fillStyle = "#dfe0e4"; g.fillRect(0, 0, st.width, st.height);
   for (const p of panes()) {
@@ -212,6 +212,12 @@ function snapshot() {
       const d = p.pg[i]; if (!d || d.classList.contains("none")) continue; const q = d.getBoundingClientRect();
       g.fillStyle = "#fff"; g.fillRect(q.left - st.left, q.top - st.top, q.width, q.height);
       for (const cv of d.querySelectorAll("canvas")) { const cr = cv.getBoundingClientRect(); if (cv.width && cv.height) g.drawImage(cv, cr.left - st.left, cr.top - st.top, cr.width, cr.height); }
+      if (mit && p.el === B() && p.kind !== "alt" && M.data) {
+        const col = PLANMARK.farben(M.data); g.save(); g.translate(q.left - st.left, q.top - st.top);
+        if (M.alte) for (const o of alteOffen()) if (o.m.seite === i && !o.fehlt) markCv(g, o.m, q.width, q.height, PLANMARK.farben(o.e.data)[o.m.user] || PLANMARK.FARBEN[0], 1, true);
+        for (const m of marks()) if (m.seite === i) markCv(g, m, q.width, q.height, col[m.user] || PLANMARK.FARBEN[0], 1);
+        g.restore();
+      }
     }
     g.font = "600 11px sans-serif"; const tw = g.measureText(p.label).width;
     g.fillStyle = "rgba(28,28,30,.72)"; g.fillRect(px + 8, py + 8, tw + 14, 20); g.fillStyle = "#fff"; g.textBaseline = "middle"; g.fillText(p.label, px + 15, py + 18);
@@ -221,7 +227,7 @@ function snapshot() {
 }
 
 /* ---------- Bemerkungen auf dem Plan: liegen getrennt vom Plan (PLANMARK), gezeichnet als SVG-Ebene über jeder Seite ---------- */
-const M = { data: null, on: true, tool: "sel", sel: null, pulse: null, pt: 0, fOpen: false, fMine: false, can: false, rw: false, first: [], draft: null, why: "Lade Bemerkungen…", note: "", err: "" };
+const M = { alt: [], alte: true, entw: {}, vorschlag: "", retry: null, data: null, on: true, tool: "sel", sel: null, pulse: null, pt: 0, fOpen: false, fMine: false, can: false, rw: false, first: [], draft: null, why: "Lade Bemerkungen…", note: "", err: "" };
 const TYP = { punkt: "Bemerkung", wolke: "Wolke", pfeil: "Pfeil", text: "Text", mass: "Mass" };
 const me = () => TC.user && TC.user.id;
 const marks = () => PLANMARK.liste(M.data);
@@ -229,6 +235,31 @@ const markById = id => marks().find(m => m.id === id);
 /* Rechte: ändern und löschen nur die eigene Bemerkung; «erledigt» setzt, wer sie geschrieben hat oder in der ersten Stufe prüft */
 const mayEdit = m => M.rw && m.user === me();
 const mayDone = m => M.rw && m.typ !== "mass" && (m.user === me() || M.first.includes(me()));
+/* Antworten darf, wer die Extension benutzen darf – auch wer nicht prüft (z. B. die Zeichnerin). Fehlt das Schreibrecht im Datenordner, meldet das Speichern den Fehler. */
+const mayReply = () => M.rw && PROC.can.nutzen !== false;
+/* ---------- Bemerkungen früherer Versionen: M.alt = [{ row, data }] je frühere Fassung; Schlüssel einer solchen Bemerkung: «alt|Fassung|ID» ---------- */
+const altKey = (e, m) => "alt|" + e.row.fassung + "|" + m.id;
+function altBy(key) {
+  if (typeof key !== "string" || key.slice(0, 4) !== "alt|") return null;
+  for (const e of M.alt) { const p = "alt|" + e.row.fassung + "|"; if (key.slice(0, p.length) === p) { const m = PLANMARK.liste(e.data).find(x => x.id === key.slice(p.length)); if (m) return { e, m }; } }
+  return null;
+}
+/* Versionsnummer einer früheren Fassung: aus der Bemerkungsdatei, sonst aus der Versionsliste von Trimble Connect (Prüfsumme oder Versionskennung); null = unbekannt */
+function verNr(e) {
+  if (e.data && e.data.revision) return e.data.revision;
+  const c = PLANMARK.sauber, f = c(e.row.fassung), v = W.versions && W.versions.older.find(v => (v.hash && c(v.hash) === f) || c(v.versionId) === f || (e.data && e.data.tcVersionId && v.versionId === e.data.tcVersionId));
+  return v && v.revision ? v.revision : null;
+}
+const verText = e => verNr(e) ? "Version " + verNr(e) : "früherer Version";
+const curRev = () => (W.row && W.row.file && typeof W.row.file.revision === "number" && W.row.file.revision) || (W.versions && W.versions.cur && W.versions.cur.revision) || null;
+const seiteFehlt = m => !!W.neu && m.seite > W.neu.numPages;
+/* Offene Bemerkungen früherer Versionen, die in dieser Version noch nicht abgehakt sind (ohne solche, die schon übernommen wurden) */
+function alteOffen() {
+  if (!M.data) return [];
+  const da = new Set(M.data.marks.filter(m => m.aus).map(m => m.aus.fassung + "|" + m.aus.id)), out = [];
+  for (const e of M.alt) for (const m of PLANMARK.liste(e.data)) if (PLANMARK.istAltOffen(m) && !da.has(e.row.fassung + "|" + m.id)) out.push({ e, m, key: altKey(e, m), fehlt: seiteFehlt(m) });
+  return out.sort((a, b) => (verNr(a.e) || 0) - (verNr(b.e) || 0) || a.m.nr - b.m.nr);
+}
 /* Bemerkungen gehören zur aktuellen Version: Sie liegen auf dem rechten bzw. einzigen Teil, ausser dort ist nur die alte Version zu sehen */
 const markPane = () => { const p = panes().find(q => q.el === B()); return p && p.kind !== "alt" ? p : null; };
 const whoOf = m => PROC.members.some(x => x.id === m.user) ? PROC.shortName(m.user) : (m.name || "Unbekannt");
@@ -236,7 +267,8 @@ function massText(m) { const p = W.P[m.seite], l = p ? PLANMARK.laenge(m, p.w, p
 const toolWhy = () => M.why || (!M.on ? "Die Bemerkungen sind ausgeblendet." : !markPane() ? "Bemerkungen gehören zur aktuellen Version. In der Ansicht «Nur alt» sind sie ausgeblendet." : !M.can ? "Bemerkungen anbringen können die Prüfenden dieses Dokuments und wer verwalten darf. Du kannst sie lesen." : "");
 
 /* Eine Bemerkung als SVG; w, h = Seitengrösse in Bildpunkten. Punkte und Strichstärken bleiben beim Zoomen gleich gross. */
-function markSvg(m, w, h, col, draft) {
+function markSvg(m, w, h, col, o) {
+  const draft = !!(o && o.draft), alt = o && o.alt, key = alt ? alt.key : m.id;
   const f = v => v.toFixed(1), X = m.x * w, Y = m.y * h, X2 = (m.x2 === undefined ? m.x : m.x2) * w, Y2 = (m.y2 === undefined ? m.y : m.y2) * h;
   const c = draft ? "#1C1C1E" : m.stand === "erledigt" ? PLANMARK.OK : col, ln = (a, b, d, e, cls) => '<line x1="' + f(a) + '" y1="' + f(b) + '" x2="' + f(d) + '" y2="' + f(e) + '" class="' + cls + '"' + (cls === "hit" ? "" : ' stroke="' + c + '"') + '/>';
   let s = "", px = X, py = Y;
@@ -257,17 +289,19 @@ function markSvg(m, w, h, col, draft) {
   if (!draft && m.typ !== "mass") s += '<circle class="pin" cx="' + f(px) + '" cy="' + f(py) + '" r="11" fill="' + c + '"/><text class="pn" x="' + f(px) + '" y="' + f(py) + '" dy=".35em" text-anchor="middle">' + m.nr + '</text>';
   else if (draft && (m.typ === "punkt" || m.typ === "text")) s += '<circle class="pin" cx="' + f(X) + '" cy="' + f(Y) + '" r="11" fill="' + c + '" opacity=".6"/>';
   if (draft) return '<g class="mk draft">' + s + '</g>';
-  return '<g class="mk mk-' + m.typ + (m.id === M.sel ? " sel" : "") + (m.id === M.pulse ? " pulse" : "") + '" data-id="' + esc(m.id) + '"><title>' + esc(m.nr + " · " + whoOf(m) + (m.typ === "mass" ? ": " + massText(m) : m.text ? ": " + m.text : "")) + '</title>' + s + '</g>';
+  return '<g class="mk mk-' + m.typ + (alt ? " alt" : "") + (key === M.sel ? " sel" : "") + (key === M.pulse ? " pulse" : "") + '" data-id="' + esc(key) + '"><title>' + esc(m.nr + " · " + whoOf(m) + (alt ? " · aus " + verText(alt.e) : "") + (m.typ === "mass" ? ": " + massText(m) : m.text ? ": " + m.text : "")) + '</title>' + s + '</g>';
 }
 function drawMarks() {
   for (const v of $("pcStage").querySelectorAll("svg.pc-svg")) v.remove();
   if (!markPane() || !M.on || !M.data) return;
-  const by = {}, col = PLANMARK.farben(M.data);
+  const by = {}, col = PLANMARK.farben(M.data), opt = new Map();
+  /* zuunterst und blass: offene Bemerkungen früherer Versionen an derselben Stelle */
+  if (M.alte) for (const o of alteOffen()) if (!o.fehlt) { (by[o.m.seite] = by[o.m.seite] || []).push(o.m); opt.set(o.m, { alt: o, col: PLANMARK.farben(o.e.data)[o.m.user] }); }
   for (const m of marks()) (by[m.seite] = by[m.seite] || []).push(m);
-  if (M.draft) (by[M.draft.seite] = by[M.draft.seite] || []).push(M.draft);
+  if (M.draft) { (by[M.draft.seite] = by[M.draft.seite] || []).push(M.draft); opt.set(M.draft, { draft: true }); }
   for (const n of Object.keys(by)) {
     const d = W.pgB[n], p = W.P[n]; if (!d || !p || d.classList.contains("none")) continue; const w = p.w * W.z, h = p.h * W.z;
-    d.insertAdjacentHTML("beforeend", '<svg class="pc-svg" xmlns="http://www.w3.org/2000/svg">' + by[n].map(m => markSvg(m, w, h, col[m.user] || PLANMARK.FARBEN[0], m === M.draft)).join("") + '</svg>');
+    d.insertAdjacentHTML("beforeend", '<svg class="pc-svg" xmlns="http://www.w3.org/2000/svg">' + by[n].map(m => { const o = opt.get(m); return markSvg(m, w, h, (o && o.alt ? o.col : col[m.user]) || PLANMARK.FARBEN[0], o); }).join("") + '</svg>');
   }
 }
 function toolsUi() {
@@ -312,11 +346,48 @@ async function setTool(t) {
 /* Nach jeder Änderung: neu zeichnen und nach etwa einer Sekunde speichern (vorher wird der gespeicherte Stand gelesen und zusammengeführt) */
 function changed() {
   const row = W.row; M.note = "Speichere…"; M.err = ""; drawMarks(); renderList(); toolsUi();
+  if (row.file && row.file.versionId) { M.data.tcVersionId = row.file.versionId; if (curRev()) M.data.revision = curRev(); } // für den Vermerk «aus Version n» in späteren Versionen
   PLANMARK.speichernBald(row, () => M.data, (e, d) => {
-    if (e) { console.warn(e); M.err = "Nicht gespeichert: " + e.message; M.note = ""; }
-    else { M.data = PLANMARK.merge(M.data, d); if (!PLANMARK.ungespeichert(row)) M.note = "Gespeichert um " + new Date().toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" }) + "."; drawMarks(); }
+    if (e) { console.warn(e); M.err = "Nicht gespeichert: " + e.message; M.note = ""; M.retry = changed; }
+    else { M.data = PLANMARK.merge(M.data, d); if (!offenesSpeichern()) M.note = savedNote(); drawMarks(); }
     renderList(); toolsUi();
   });
+}
+const savedNote = () => "Gespeichert um " + new Date().toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" }) + ".";
+const offenesSpeichern = () => !!W.row && (PLANMARK.ungespeichert(W.row) || M.alt.some(e => PLANMARK.ungespeichert(e.row)));
+/* Änderung an einer Bemerkung einer früheren Version: gespeichert wird in der Datei jener Fassung */
+function changedAlt(e) {
+  M.note = "Speichere…"; M.err = ""; drawMarks(); renderList();
+  PLANMARK.speichernBald(e.row, () => e.data, (err, d) => {
+    if (err) { console.warn(err); M.err = "Nicht gespeichert: " + err.message; M.note = ""; M.retry = () => changedAlt(e); }
+    else { e.data = PLANMARK.merge(e.data, d); if (!offenesSpeichern()) M.note = savedNote(); drawMarks(); }
+    renderList();
+  }, 300);
+}
+/* Frühere Bemerkung abhaken: «fix» = in dieser Version behoben, «take» = als neue Bemerkung in diese Version übernehmen */
+function altAction(a, key) {
+  const x = altBy(key); if (!x || !M.can || !PLANMARK.istAltOffen(x.m)) return;
+  const m = x.m, now = Date.now(), ver = curRev();
+  if (a === "fix") { m.stand = "erledigt"; m.erledigtVon = me(); m.erledigtAm = now; m.behobenIn = { fassung: W.row.fassung, version: ver }; M.sel = null; }
+  else if (a === "take" && !seiteFehlt(m)) {
+    const n = { id: PLANMARK.neueId(me()), nr: Math.max(0, ...M.data.marks.map(q => q.nr || 0)) + 1, typ: m.typ, seite: m.seite, x: m.x, y: m.y };
+    for (const k of ["x2", "y2", "g"]) if (m[k] !== undefined) n[k] = m[k];
+    Object.assign(n, { text: m.text || "", user: me(), name: PROC.nameOf(me()), ts: now, mod: now, stand: "offen", aus: { fassung: x.e.row.fassung, id: m.id, nr: m.nr, version: verNr(x.e), user: m.user, name: whoOf(m) } });
+    if (PLANMARK.antworten(m).length) n.antworten = PLANMARK.antworten(m).map(q => Object.assign({}, q));
+    M.data.marks.push(n); m.uebernommen = { fassung: W.row.fassung, id: n.id, von: me(), am: now, version: ver }; M.sel = n.id;
+  } else return;
+  m.mod = now; changedAlt(x.e); if (a === "take") { changed(); revealRow(); }
+}
+/* Antworten: gelten für Bemerkungen dieser und früherer Versionen; gespeichert wird in der Datei der jeweiligen Fassung */
+function markCtx(key) { const x = altBy(key); if (x) return { m: x.m, save: () => changedAlt(x.e) }; const m = markById(key); return m ? { m, save: changed } : null; }
+function replyAdd(key, text) {
+  const c = markCtx(key); text = String(text || "").trim(); if (!c || !mayReply() || !text) return;
+  const now = Date.now(); (c.m.antworten = c.m.antworten || []).push({ id: PLANMARK.neueId(me()), user: me(), name: PROC.nameOf(me()), ts: now, mod: now, text: text.slice(0, 1000) });
+  delete M.entw[key]; c.save();
+}
+function replyDel(key, rid) {
+  const c = markCtx(key), l = c && c.m.antworten, i = l ? l.findIndex(a => a.id === rid) : -1; if (i < 0 || !M.rw || l[i].user !== me() || l[i].geloescht) return;
+  l[i] = { id: rid, user: l[i].user, ts: l[i].ts, mod: Date.now(), geloescht: true }; c.save();
 }
 async function addMark(d) {
   let text = "";
@@ -342,9 +413,9 @@ function showTab(t) { for (const b of $("pcTabs").children) b.classList.toggle("
 function revealRow() { const r = $("pm").querySelector(".pm-li.sel"); if (r) r.scrollIntoView({ block: "nearest" }); }
 /* Auswählen: o.scroll = im Plan zur Stelle scrollen und hervorheben, o.list = Zeile in der Liste zeigen */
 function select(id, o) {
-  o = o || {}; M.sel = id || null; const m = id && markById(id);
-  if (m && o.scroll) {
-    if (!M.on) M.on = true; if (!markPane()) changeMode("diff");
+  o = o || {}; M.sel = id || null; const alt = altBy(id), m = alt ? alt.m : id && markById(id);
+  if (m && o.scroll && !(alt && seiteFehlt(m))) {
+    if (!M.on) M.on = true; if (alt) M.alte = true; if (!markPane()) changeMode("diff");
     M.pulse = id; clearTimeout(M.pt); M.pt = setTimeout(() => { M.pulse = null; drawMarks(); }, 1800);
     const s = B(), d = W.pgB[m.seite];
     if (d) { const x = (m.x2 === undefined ? m.x : (m.x + m.x2) / 2), y = (m.y2 === undefined ? m.y : (m.y + m.y2) / 2); s.scrollTop = d.offsetTop + y * d.offsetHeight - s.clientHeight / 2; s.scrollLeft = d.offsetLeft + x * d.offsetWidth - s.clientWidth / 2; sync(s); view(); }
@@ -352,23 +423,47 @@ function select(id, o) {
   drawMarks(); renderList(); toolsUi();
   if (m && o.list) { showTab("pm"); revealRow(); }
 }
-function renderList() {
-  const box = $("pm"), all = marks(); $("pmN").textContent = all.filter(m => m.typ !== "mass").length;
-  if (!M.data) { box.innerHTML = '<div class="hint">' + esc(M.why) + '</div>'; return; }
-  const col = PLANMARK.farben(M.data), list = all.filter(m => (!M.fOpen || PLANMARK.istOffen(m)) && (!M.fMine || m.user === me())).sort((a, b) => a.nr - b.nr), fb = (k, t) => '<button class="sm' + (M[k] ? " on" : "") + '" data-f="' + k + '" aria-pressed="' + (M[k] ? "true" : "false") + '">' + t + '</button>';
-  let h = '<div class="pm-bar">' + fb("fOpen", "nur offene") + fb("fMine", "nur meine") + '<button class="sm" id="pmReload" title="Bemerkungen neu lesen – zeigt, was andere inzwischen angebracht haben">Neu lesen</button></div>';
-  if (M.err) h += '<div class="warn">' + esc(M.err) + ' <button class="lk" id="pmRetry">Nochmals speichern</button></div>'; else if (M.note) h += '<p class="mut pm-note">' + esc(M.note) + '</p>';
-  if (!M.can) h += '<p class="mut">' + esc(toolWhy()) + '</p>';
-  h += list.map(m => {
-    const done = m.stand === "erledigt", sel = m.id === M.sel, t = m.typ === "mass" ? "Mass: " + massText(m) : (m.text || TYP[m.typ] + " ohne Text"), act = [];
+/* Verlauf der Antworten unter einer Bemerkung, mit Eingabefeld */
+function threadHtml(key, m) {
+  const l = PLANMARK.antworten(m), can = mayReply();
+  if (!l.length && !can) return "";
+  return '<div class="pm-th">' + l.map(a => '<div class="pm-an"><span class="pm-aw"><strong>' + esc(a.user === me() ? "Du" : PROC.members.some(x => x.id === a.user) ? PROC.shortName(a.user) : (a.name || "Unbekannt")) + '</strong> · ' + fmtTime(a.ts) +
+    (a.user === me() && M.rw ? ' · <button class="lk" data-rd="' + esc(a.id) + '" title="Eigene Antwort löschen">löschen</button>' : '') + '</span><span class="pm-at">' + esc(a.text) + '</span></div>').join("") +
+    (can ? '<div class="pm-rf"><input type="text" class="pm-re" data-re="' + esc(key) + '" placeholder="Antworten …" aria-label="Antwort zu Bemerkung ' + m.nr + '" maxlength="1000" value="' + esc(M.entw[key] || "") + '"><button class="sm" data-rs title="Antwort speichern (Enter)">Senden</button></div>' : '') + '</div>';
+}
+function rowHtml(m, col, o) {
+  const alt = o && o.alt, key = alt ? alt.key : m.id, done = m.stand === "erledigt", sel = key === M.sel, t = m.typ === "mass" ? "Mass: " + massText(m) : (m.text || TYP[m.typ] + " ohne Text"), act = [], n = PLANMARK.antworten(m).length;
+  if (alt) { if (sel && M.can) act.push('<button class="sm" data-o="fix" title="Die Stelle ist in dieser Version in Ordnung. Die Bemerkung wird in der früheren Version als erledigt vermerkt.">Behoben</button>', '<button class="sm" data-o="take"' + (alt.fehlt ? ' disabled title="Seite ' + m.seite + ' gibt es in dieser Version nicht mehr."' : ' title="Legt die Bemerkung in dieser Version neu an (gleiche Stelle). Sie bleibt offen."') + '>In diese Version übernehmen</button>'); }
+  else {
     if (sel && mayDone(m)) act.push(done ? '<button class="sm" data-a="open">Wieder öffnen</button>' : '<button class="sm" data-a="done">Erledigt</button>');
     if (sel && mayEdit(m)) act.push(m.typ === "mass" ? "" : '<button class="sm" data-a="edit">Ändern</button>', '<button class="sm" data-a="del">Löschen</button>');
-    return '<div class="pm-li' + (sel ? " sel" : "") + '" data-id="' + esc(m.id) + '" tabindex="0" role="button" aria-pressed="' + sel + '"><span class="pm-pin" style="background:' + (done ? PLANMARK.OK : col[m.user]) + '">' + m.nr + '</span><b>' + esc(t) + '</b>' +
-      '<small>' + esc([m.typ === "punkt" || m.typ === "mass" ? "" : TYP[m.typ], "S. " + m.seite, m.user === me() ? "Du" : whoOf(m), fmtDate(m.ts)].filter(Boolean).join(" · ")) +
-      (m.typ === "mass" ? "" : ' · <span class="pill ' + (done ? "p-ok" : "p-bad") + '"' + (done && m.erledigtVon ? ' title="' + esc("Erledigt von " + PROC.nameOf(m.erledigtVon) + " am " + fmtDate(m.erledigtAm)) + '"' : "") + '>' + (done ? "erledigt" : "offen") + '</span>') + '</small>' +
-      (act.length ? '<div class="pm-act">' + act.join("") + '</div>' : "") + '</div>';
-  }).join("") || '<p class="mut">' + (all.length ? "Keine Bemerkung passt zum Filter." : M.can ? "Noch keine Bemerkungen. Links ein Werkzeug wählen und auf den Plan klicken." : "Noch keine Bemerkungen.") + '</p>';
+  }
+  return '<div class="pm-li' + (alt ? " alt" : "") + (sel ? " sel" : "") + '" data-id="' + esc(key) + '" tabindex="0" role="button" aria-pressed="' + sel + '"><span class="pm-pin" style="background:' + (done ? PLANMARK.OK : col) + '">' + m.nr + (n ? '<i class="pm-cnt" title="' + (n === 1 ? "1 Antwort" : n + " Antworten") + '">' + n + '</i>' : '') + '</span><b>' + esc(t) + '</b>' +
+    '<small>' + esc([alt ? "aus " + verText(alt.e) : "", m.typ === "punkt" || m.typ === "mass" ? "" : TYP[m.typ], "S. " + m.seite, m.user === me() ? "Du" : whoOf(m), fmtDate(m.ts)].filter(Boolean).join(" · ")) +
+    (alt || m.typ === "mass" ? "" : ' · <span class="pill ' + (done ? "p-ok" : "p-bad") + '"' + (done && m.erledigtVon ? ' title="' + esc("Erledigt von " + PROC.nameOf(m.erledigtVon) + " am " + fmtDate(m.erledigtAm)) + '"' : "") + '>' + (done ? "erledigt" : "offen") + '</span>') +
+    (alt && alt.fehlt ? ' · <span class="pill p-wait">Seite ' + m.seite + ' gibt es nicht mehr</span>' : '') +
+    (!alt && m.aus ? ' · <span class="pm-aus">übernommen aus ' + (m.aus.version ? "Version " + m.aus.version : "früherer Version") + ' (Nr. ' + m.aus.nr + ')</span>' : '') + '</small>' +
+    (act.length ? '<div class="pm-act">' + act.join("") + '</div>' : "") + threadHtml(key, m) + '</div>';
+}
+function renderList() {
+  const box = $("pm"), all = marks(); $("pmN").textContent = all.filter(m => m.typ !== "mass").length;
+  if (!M.data) { box.innerHTML = '<div class="hint">' + esc(M.why) + '</div>'; befundUi(); return; }
+  const fe = document.activeElement, fk = fe && fe.classList && fe.classList.contains("pm-re") ? fe.dataset.re : null, fp = fk ? [fe.selectionStart, fe.selectionEnd] : null; // Eingabe einer Antwort bleibt beim Neuzeichnen erhalten
+  const col = PLANMARK.farben(M.data), list = all.filter(m => (!M.fOpen || PLANMARK.istOffen(m)) && (!M.fMine || m.user === me())).sort((a, b) => a.nr - b.nr), fb = (k, t, ti) => '<button class="sm' + (M[k] ? " on" : "") + '" data-f="' + k + '" aria-pressed="' + (M[k] ? "true" : "false") + '"' + (ti ? ' title="' + ti + '"' : '') + '>' + t + '</button>';
+  const altAll = alteOffen(), altList = altAll.filter(o => !M.fMine || o.m.user === me());
+  let h = '<div class="pm-bar">' + fb("fOpen", "nur offene") + fb("fMine", "nur meine") + (altAll.length ? fb("alte", "Frühere einblenden", "Offene Bemerkungen aus früheren Versionen blass auf dem Plan und in der Liste zeigen") : "") + '<button class="sm" id="pmReload" title="Bemerkungen neu lesen – zeigt, was andere inzwischen angebracht haben">Neu lesen</button></div>';
+  if (M.err) h += '<div class="warn">' + esc(M.err) + ' <button class="lk" id="pmRetry">Nochmals speichern</button></div>'; else if (M.note) h += '<p class="mut pm-note">' + esc(M.note) + '</p>';
+  if (!M.can) h += '<p class="mut">' + esc(toolWhy()) + (mayReply() ? " Antworten kannst du trotzdem." : "") + '</p>';
+  h += list.map(m => rowHtml(m, col[m.user])).join("") || '<p class="mut">' + (all.length ? "Keine Bemerkung passt zum Filter." : M.can ? "Noch keine Bemerkungen. Links ein Werkzeug wählen und auf den Plan klicken." : "Noch keine Bemerkungen.") + '</p>';
+  if (altAll.length) {
+    h += '<h2 class="pm-gh">Aus früherer Version (' + altAll.length + ')</h2>';
+    if (!M.alte) h += '<p class="mut">' + (altAll.length === 1 ? "1 offene Bemerkung aus einer früheren Version ist" : altAll.length + " offene Bemerkungen aus früheren Versionen sind") + ' ausgeblendet.</p>';
+    else h += '<p class="mut pm-gi">Diese Bemerkungen waren in einer früheren Version noch offen. Bitte abhaken: ' + (M.can ? "«Behoben» oder «In diese Version übernehmen»." : "Das können die Prüfenden dieses Dokuments und wer verwalten darf.") + '</p>' +
+      (altList.map(o => rowHtml(o.m, PLANMARK.farben(o.e.data)[o.m.user] || PLANMARK.FARBEN[0], { alt: o })).join("") || '<p class="mut">Keine Bemerkung passt zum Filter.</p>');
+  }
   box.innerHTML = h;
+  if (fk) { const el = [...box.querySelectorAll(".pm-re")].find(x => x.dataset.re === fk); if (el) { el.focus(); try { el.setSelectionRange(fp[0], fp[1]); } catch (e) { /* ohne Bedeutung */ } } }
+  befundUi();
 }
 async function loadMarks() {
   const row = W.row; M.why = "";
@@ -381,7 +476,13 @@ async function loadMarks() {
     catch (e) { console.warn(e); if (M.data) M.err = "Neu lesen fehlgeschlagen: " + e.message; else M.why = "Die Bemerkungen konnten nicht gelesen werden (" + e.message + ")."; }
     const cfg = W.ctx.cfg, st = PROC.stages(cfg).find(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell"));
     M.first = st ? PROC.persons(cfg, row, st) : []; M.rw = !!M.data; M.can = M.rw && (PROC.docPersons(cfg, row).includes(me()) || !!PROC.can.verwalten);
+    /* Bemerkungen früherer Fassungen desselben Dokuments (geöffnet ist die massgebende Version) */
+    if (M.data) try {
+      const l = await PLANMARK.fruehere(row);
+      M.alt = l.map(n => { const o = M.alt.find(e => e.row.fassung === n.row.fassung); return o ? { row: o.row, data: PLANMARK.merge(o.data, n.data) } : n; });
+    } catch (e) { console.warn("Frühere Bemerkungen", e); }
   }
+  if (!M.data) M.alt = [];
   drawMarks(); renderList(); toolsUi();
 }
 /* Maus im Plan: Ziehen verschiebt den Ausschnitt oder die eigene Bemerkung; mit einem Werkzeug wird gezeichnet */
@@ -395,6 +496,7 @@ function wirePointer(s) {
       if (!d || d.classList.contains("none")) return;
       const p = frac(e, d); act = { kind: "draw", d, x: e.clientX, y: e.clientY }; M.draft = { typ: M.tool, seite: +d.dataset.n, x: p.x, y: p.y, x2: p.x, y2: p.y }; drawMarks();
     } else if (g) {
+      if (altBy(g.dataset.id)) return select(g.dataset.id, { list: true }); // frühere Bemerkung: nur auswählen, nicht verschieben
       const m = markById(g.dataset.id); if (!m) return; select(m.id, { list: true }); // zeichnet die Ebene neu: darum folgt kein «dblclick», der Doppelklick wird beim Loslassen erkannt
       if (!mayEdit(m)) return; act = { kind: "move", id: m.id, d, x: e.clientX, y: e.clientY, orig: { x: m.x, y: m.y, x2: m.x2, y2: m.y2 }, moved: false };
     } else { act = { kind: "pan", x: e.clientX, y: e.clientY, sl: s.scrollLeft, st: s.scrollTop, moved: false }; s.classList.add("grab"); }
@@ -463,20 +565,26 @@ function wire() {
     else if (e.key === "Escape") { if (!$("pcPageList").hidden) togglePageList(false); else if (M.tool !== "sel") setTool("sel"); else if (M.sel) select(null); }
   });
   $("pm").addEventListener("click", e => {
-    const f = e.target.closest("[data-f]"), a = e.target.closest("[data-a]"), li = e.target.closest(".pm-li");
-    if (f) { M[f.dataset.f] = !M[f.dataset.f]; renderList(); }
+    const f = e.target.closest("[data-f]"), a = e.target.closest("[data-a]"), li = e.target.closest(".pm-li"), o = e.target.closest("[data-o]"), rd = e.target.closest("[data-rd]"), rs = e.target.closest("[data-rs]");
+    if (f) { M[f.dataset.f] = !M[f.dataset.f]; if (f.dataset.f === "alte") { if (!M.alte && altBy(M.sel)) M.sel = null; drawMarks(); } renderList(); }
+    else if (rd && li) replyDel(li.dataset.id, rd.dataset.rd);
+    else if (rs && li) { const inp = li.querySelector(".pm-re"); if (inp && inp.value.trim()) replyAdd(li.dataset.id, inp.value); else if (inp) inp.focus(); }
+    else if (e.target.closest(".pm-th")) return; // Klick im Verlauf oder ins Eingabefeld: nicht zur Stelle springen
+    else if (o && li) { if (!o.disabled) altAction(o.dataset.o, li.dataset.id); }
     else if (e.target.closest("#pmReload")) { M.note = "Lese…"; renderList(); loadMarks().then(() => { M.note = "Neu gelesen."; renderList(); }); }
-    else if (e.target.closest("#pmRetry")) changed();
+    else if (e.target.closest("#pmRetry")) (M.retry || changed)();
     else if (a && li) markAction(a.dataset.a, li.dataset.id);
     else if (li) select(li.dataset.id, { scroll: true });
   });
+  $("pm").addEventListener("input", e => { if (e.target.classList.contains("pm-re")) M.entw[e.target.dataset.re] = e.target.value; });
+  $("pm").addEventListener("keydown", e => { if (e.target.classList.contains("pm-re") && e.key === "Enter") { e.preventDefault(); if (e.target.value.trim()) replyAdd(e.target.dataset.re, e.target.value); } });
   $("pm").addEventListener("keydown", e => { const li = e.target.closest(".pm-li"); if (li && e.target === li && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); select(li.dataset.id, { scroll: true }); const n = $("pm").querySelector(".pm-li.sel"); if (n) n.focus(); } });
-  window.addEventListener("beforeunload", e => { if (W.row && PLANMARK.ungespeichert(W.row)) { e.preventDefault(); e.returnValue = ""; } });
+  window.addEventListener("beforeunload", e => { if (offenesSpeichern()) { e.preventDefault(); e.returnValue = ""; } });
   /* BCF mit dem sichtbaren Bildausschnitt */
   $("pcBcf").onclick = async () => {
-    const snap = snapshot(), ol = oldLabel(), first = W.row && PROC.state(W.ctx.cfg, W.row).stages[0];
+    const snap = snapshot(), mitB = !!(markPane() && M.data && (marks().length || (M.alte && alteOffen().length))), snapB = mitB ? snapshot(true) : null, ol = oldLabel(), first = W.row && PROC.state(W.ctx.cfg, W.row).stages[0];
     const t = await BCFUI.open({ title: "Planvergleich: " + W.file.name + " (Seite " + W.n + ")", description: "Befund aus dem Versionsvergleich von «" + W.file.name + "», Seite " + W.n + "." + (ol ? "\nVerglichen mit: " + ol : "") + "\n\nIm Bild: blau = neu, orange = entfernt, grau = unverändert.\n\nBefund: ",
-      assignedTo: first && first.persons[0] ? PROC.emailOf(first.persons[0]) : "", people: PROC.people(), intro: "Das Thema bekommt den aktuell sichtbaren Bildausschnitt des Vergleichs angehängt.", view: { bild: true, attach: guid => BCF.addViewpoint(guid, { camera: null, guids: [], snapshot: snap }) } });
+      assignedTo: first && first.persons[0] ? PROC.emailOf(first.persons[0]) : "", people: PROC.people(), intro: "Das Thema bekommt den aktuell sichtbaren Bildausschnitt des Vergleichs angehängt.", view: { bild: true, wahl: mitB ? [{ key: "bem", label: "mit Bemerkungen im Bild", checked: false }] : [], attach: (guid, was) => BCF.addViewpoint(guid, { camera: null, guids: [], snapshot: was && was.wahl && was.wahl.bem && snapB ? snapB : snap }) } });
     msg(t ? "BCF-Thema erstellt" + (t.hinweis ? " (" + t.hinweis + ")" : "") + "." : "Abgebrochen – kein Thema erstellt.");
   };
 }
@@ -512,15 +620,124 @@ async function renderProc(text) {
     h += '<div class="form"><b>Meine Prüfung · ' + esc(cur.name) + '</b>' + (mine ? ' <span class="mut">(bereits gemeldet, änderbar bis alle geprüft haben)</span>' : '') + '<div style="margin-top:6px">' +
       Object.entries(PROC.VOTES).map(([k, t]) => '<label><input type="radio" name="vote" value="' + k + '"' + (mine && mine.value === k ? " checked" : "") + '> ' + t + '</label>').join("") +
       '</div><textarea id="pComment" placeholder="Bemerkungen / Befunde (Pflicht bei «mit Bemerkungen» und «nicht i.O.»)">' + esc(mine && mine.content && mine.content.kommentar || "") + '</textarea>' +
+      '<div class="pp-bem" id="pBemRow" hidden><button type="button" class="sm" id="pBem" title="Schreibt deine offenen Bemerkungen vom Plan als Zeilen in den Befund. Was schon dort steht, bleibt.">Offene Bemerkungen übernehmen</button><span class="mut" id="pBemMsg"></span></div>' +
       '<p id="pWhat" style="margin:6px 0 0">' + esc(PROC.voteHint(p, mine && mine.value)) + '</p>' +
       '<div class="btns"><button class="pri" id="pVote">Prüfung melden</button><span class="mut" id="pMsg"></span></div></div>';
   } else if (p.status === "running" && !cur.persons.includes(me)) h += '<p class="mut">Du bist in dieser Stufe nicht als prüfende Person eingetragen.</p>';
   box.innerHTML = h;
-  const w = $("pWhat"); if (w) box.querySelectorAll("input[name=vote]").forEach(r => r.onchange = () => { w.textContent = PROC.voteHint(p, r.value); });
+  const w = $("pWhat"); if (w) box.querySelectorAll("input[name=vote]").forEach(r => r.onchange = () => { w.textContent = PROC.voteHint(p, r.value); befundVorschlag(r.value); });
+  befundUi();
+}
+/* ---------- Bemerkungen im Befund und im BCF-Thema ---------- */
+const eigeneOffen = () => marks().filter(m => PLANMARK.istOffen(m) && m.user === me()).sort((a, b) => a.nr - b.nr);
+const befundZeile = m => "Nr. " + m.nr + " (S. " + m.seite + "): " + String(m.text || TYP[m.typ] + " ohne Text").replace(/\s*\n\s*/g, " / ");
+/* Knopf «Offene Bemerkungen übernehmen» zeigen, sobald es eigene offene Bemerkungen gibt */
+function befundUi() {
+  const r = $("pBemRow"); if (!r) return; const n = eigeneOffen().length; r.hidden = !n;
+  if (n && !/übernommen|stehen schon/.test($("pBemMsg").textContent)) $("pBemMsg").textContent = n === 1 ? "1 eigene offene Bemerkung auf dem Plan" : n + " eigene offene Bemerkungen auf dem Plan";
+}
+/* Bei «mit Bemerkungen» oder «nicht i.O.» und leerem Feld die eigenen offenen Bemerkungen vorschlagen; der unveränderte Vorschlag verschwindet bei «i.O.» wieder */
+function befundVorschlag(val) {
+  const t = $("pComment"); if (!t) return;
+  if (val === "ok") { if (M.vorschlag && t.value === M.vorschlag) t.value = ""; M.vorschlag = ""; return; }
+  const l = eigeneOffen(); if (t.value.trim() || !l.length) return;
+  t.value = M.vorschlag = l.map(befundZeile).join("\n");
+}
+function befundUebernehmen() {
+  const t = $("pComment"), neu = eigeneOffen().map(befundZeile).filter(z => !t.value.includes(z)); if (!t) return;
+  if (!neu.length) { $("pBemMsg").textContent = "Alle offenen Bemerkungen stehen schon im Befund."; return; }
+  const alt = t.value.replace(/\s+$/, ""); t.value = (alt ? alt + "\n" : "") + neu.join("\n"); M.vorschlag = "";
+  $("pBemMsg").textContent = (neu.length === 1 ? "1 Bemerkung" : neu.length + " Bemerkungen") + " übernommen."; t.scrollTop = t.scrollHeight;
+}
+const BCF_WO = "Bemerkungen im Plan ansehen: in Trimble Connect unter «Prüfung & Freigabe» das Dokument öffnen › «Plan ansehen» › Reiter «Bemerkungen».";
+/* Beschreibung des BCF-Themas: Befund, dann die Bemerkungen, die im Befund noch nicht stehen, dann der Hinweis, wo sie zu finden sind (höchstens 2048 Zeichen) */
+function bcfText(befund, list) {
+  let t = String(befund || ""); const rest = list.map(befundZeile).filter(z => !t.includes(z)), MAX = 2048 - BCF_WO.length - 2;
+  if (rest.length) {
+    const kopf = "\n\nBemerkungen auf dem Plan:"; let n = 0, add = "";
+    for (const z of rest) { const mehr = rest.length - n - 1, schluss = mehr ? "\n… und " + mehr + " weitere (siehe Plan)" : ""; if ((t + kopf + add + "\n" + z + schluss).length > MAX) break; add += "\n" + z; n++; }
+    if (n < rest.length) add += "\n… und " + (rest.length - n) + " weitere (siehe Plan)";
+    if ((t + kopf + add).length <= MAX) t += kopf + add;
+  }
+  return t + "\n\n" + BCF_WO;
+}
+/* Eine Bemerkung auf eine Leinwand zeichnen (wie markSvg); w, h = Seitengrösse in Bildpunkten, s = Massfaktor für Strich, Punkt und Schrift */
+function markCv(g, m, w, h, col, s, blass) {
+  const X = m.x * w, Y = m.y * h, X2 = (m.x2 === undefined ? m.x : m.x2) * w, Y2 = (m.y2 === undefined ? m.y : m.y2) * h, c = m.stand === "erledigt" ? PLANMARK.OK : col;
+  const line = (a, b, d, e) => { g.beginPath(); g.moveTo(a, b); g.lineTo(d, e); g.stroke(); }, sans = 'system-ui,"Segoe UI",Arial,sans-serif';
+  const halo = (t, x, y) => { g.lineJoin = "round"; g.strokeStyle = "#fff"; g.lineWidth = 3.5 * s; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); };
+  let px = X, py = Y;
+  g.save(); if (blass) g.globalAlpha = .5; g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 2.5 * s; g.lineCap = "round";
+  if (m.typ === "wolke") {
+    const x = Math.min(X, X2), y = Math.min(Y, Y2), rw = Math.abs(X2 - X), rh = Math.abs(Y2 - Y), r = Math.min(14 * s, rw / 4, rh / 4);
+    g.setLineDash([9 * s, 5 * s]); g.beginPath(); if (g.roundRect) g.roundRect(x, y, rw, rh, r); else g.rect(x, y, rw, rh); g.stroke(); g.setLineDash([]); px = x + rw; py = y;
+  } else if (m.typ === "pfeil") {
+    const a = Math.atan2(Y2 - Y, X2 - X), L = 13 * s, B2 = 5.5 * s, bx = X2 - L * Math.cos(a), by = Y2 - L * Math.sin(a);
+    line(X, Y, bx, by); g.beginPath(); g.moveTo(X2, Y2); g.lineTo(bx + B2 * Math.sin(a), by - B2 * Math.cos(a)); g.lineTo(bx - B2 * Math.sin(a), by + B2 * Math.cos(a)); g.closePath(); g.fill();
+  } else if (m.typ === "mass") {
+    const a = Math.atan2(Y2 - Y, X2 - X), tx = 6 * s * Math.sin(a), ty = -6 * s * Math.cos(a); g.lineWidth = 1.8 * s;
+    line(X, Y, X2, Y2); line(X - tx, Y - ty, X + tx, Y + ty); line(X2 - tx, Y2 - ty, X2 + tx, Y2 + ty);
+    g.font = "700 " + 12.5 * s + "px " + sans; g.textAlign = "center"; g.textBaseline = "alphabetic"; halo(massText(m), (X + X2) / 2, (Y + Y2) / 2 - 7 * s);
+  } else if (m.typ === "text") {
+    const fs = Math.max(5, (m.g || 0.02) * w); g.font = "600 " + fs + "px " + sans; g.textAlign = "left"; g.textBaseline = "alphabetic";
+    String(m.text || "").split("\n").forEach((t, i) => halo(t, X, Y + fs * (.9 + 1.25 * i))); px = X - 14 * s;
+  }
+  if (m.typ !== "mass") {
+    g.beginPath(); g.arc(px, py, 11 * s, 0, 2 * Math.PI); g.fillStyle = c; g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 3 * s; g.shadowOffsetY = s; g.fill();
+    g.shadowColor = "transparent"; g.strokeStyle = "#fff"; g.lineWidth = 2 * s; g.stroke();
+    g.fillStyle = "#fff"; g.font = "700 " + 12 * s + "px " + sans; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(m.nr), px, py + .5 * s);
+  }
+  g.restore();
+}
+function bildTitel(g, t, s) { g.save(); g.font = "600 " + 13 * s + "px sans-serif"; const tw = g.measureText(t).width; g.fillStyle = "rgba(28,28,30,.78)"; g.fillRect(8 * s, 8 * s, tw + 16 * s, 24 * s); g.fillStyle = "#fff"; g.textBaseline = "middle"; g.fillText(t, 16 * s, 20.5 * s); g.restore(); }
+/* Bild einer ganzen Seite der aktuellen Version mit den Bemerkungen der Liste */
+async function seitenBild(n, list) {
+  const p = W.P[n], k = Math.min(3, 1700 / Math.max(p.w, p.h)), c = await PDFCMP.region(W.neu, n, 0, 0, k, p.w * k, p.h * k), g = c.getContext("2d"), s = Math.max(1, c.width / 800), col = PLANMARK.farben(M.data), auf = list.filter(m => m.seite === n);
+  for (const m of auf) markCv(g, m, c.width, c.height, col[m.user] || PLANMARK.FARBEN[0], s);
+  bildTitel(g, W.file.name + " · Seite " + n + " · Bemerkung" + (auf.length === 1 ? "" : "en") + " Nr. " + auf.map(m => m.nr).join(", "), s);
+  return c.toDataURL("image/jpeg", .85);
+}
+/* Ausschnitt um eine Bemerkung (Seitenverhältnis 4:3); die übrigen Bemerkungen der Seite sind mit eingezeichnet */
+async function stellenBild(m, list) {
+  const p = W.P[m.seite], xs = [m.x, m.x2 === undefined ? m.x : m.x2].map(v => v * p.w), ys = [m.y, m.y2 === undefined ? m.y : m.y2].map(v => v * p.h);
+  let cw = Math.max((Math.max(...xs) - Math.min(...xs)) * 1.8, p.w * .42, (Math.max(...ys) - Math.min(...ys)) * 1.8 * 4 / 3), ch = cw * 3 / 4;
+  if (cw > p.w) { cw = p.w; ch = Math.min(p.h, cw * 3 / 4); } if (ch > p.h) { ch = p.h; cw = Math.min(p.w, ch * 4 / 3); }
+  const x0 = clamp((xs[0] + xs[1]) / 2 - cw / 2, 0, p.w - cw), y0 = clamp((ys[0] + ys[1]) / 2 - ch / 2, 0, p.h - ch), k = Math.min(5, 1200 / cw);
+  const c = await PDFCMP.region(W.neu, m.seite, x0, y0, k, cw * k, ch * k), g = c.getContext("2d"), s = Math.max(1, c.width / 800), col = PLANMARK.farben(M.data);
+  g.save(); g.translate(-x0 * k, -y0 * k);
+  for (const q of list) if (q.seite === m.seite && q !== m) markCv(g, q, p.w * k, p.h * k, col[q.user] || PLANMARK.FARBEN[0], s);
+  markCv(g, m, p.w * k, p.h * k, col[m.user] || PLANMARK.FARBEN[0], s); g.restore();
+  bildTitel(g, "Nr. " + m.nr + " · Seite " + m.seite + (m.text ? " · " + String(m.text).replace(/\s+/g, " ").slice(0, 70) : ""), s);
+  return c.toDataURL("image/jpeg", .85);
+}
+/* Bilder für das BCF-Thema der Prüfung: zuerst je betroffene Seite ein Bild der ganzen Seite mit allen Bemerkungen (höchstens 4), dann je Bemerkung ein Ausschnitt (höchstens 8) */
+const BCF_SEITEN = 4, BCF_STELLEN = 8;
+function bcfBilder(list) {
+  list = list.filter(m => W.neu && m.seite <= W.neu.numPages && W.P[m.seite]);
+  const seiten = [...new Set(list.map(m => m.seite))].sort((a, b) => a - b).slice(0, BCF_SEITEN);
+  return seiten.map(n => () => seitenBild(n, list)).concat(list.slice(0, BCF_STELLEN).map(m => () => stellenBild(m, list)));
+}
+/* Bilder nacheinander als Ansichten ans Thema hängen; gelingt nur ein Teil, steht das im Hinweis */
+async function bcfAnhaengen(guid, bilder) {
+  let ok = 0, err = null;
+  for (const b of bilder) { try { await BCF.addViewpoint(guid, { camera: null, guids: [], snapshot: await b() }); ok++; } catch (e) { err = e; console.warn("BCF-Bild", e); } }
+  if (!ok) throw err || new Error("kein Bild vorhanden");
+  return { hinweis: ok === bilder.length ? "mit " + (ok === 1 ? "1 Bild" : ok + " Bildern") : "mit " + ok + " von " + bilder.length + " Bildern" };
+}
+/* BCF-Fenster der Prüfung: Liste der eigenen offenen Bemerkungen in der Beschreibung, Bilder des Plans mit den Bemerkungen */
+function askBcfMitBemerkungen(d) {
+  const list = eigeneOffen(), o = { people: PROC.people() };
+  if (list.length) {
+    const bilder = bcfBilder(list); o.description = bcfText(d.description, list);
+    o.intro = (d.intro ? d.intro + " " : "") + "Die offenen Bemerkungen vom Plan stehen in der Beschreibung.";
+    if (bilder.length) o.view = { bild: true, label: (bilder.length === 1 ? "1 Bild" : bilder.length + " Bilder") + " des Plans mit den Bemerkungen anhängen", attach: guid => bcfAnhaengen(guid, bilder) };
+  }
+  return BCFUI.open(Object.assign(d, o));
 }
 $("pp").addEventListener("click", async e => {
   const lk = e.target.closest("[data-note]"); if (lk) { e.preventDefault(); return PROC.showNote("Bemerkung · " + (lk.dataset.who || ""), lk.dataset.note); }
-  const t = e.target.closest("button"); if (!t || t.id !== "pVote") return;
+  const t = e.target.closest("button"); if (t && t.id === "pBem") return befundUebernehmen();
+  if (!t || t.id !== "pVote") return;
   const row = W.row, val = ($("pp").querySelector("input[name=vote]:checked") || {}).value, com = $("pComment").value.trim(), m = $("pMsg");
   if (!val) { m.textContent = "Bitte ein Ergebnis wählen."; return; }
   if (val !== "ok" && !com) { m.textContent = "Bitte eine Bemerkung bzw. den Befund eintragen."; return; }
@@ -536,7 +753,7 @@ $("pp").addEventListener("click", async e => {
   if (ohne.length) extra.ohne = ohne;
   t.disabled = true; m.textContent = "Speichere…";
   try {
-    const r = await PROC.vote(W.ctx.cfg, row, val, com, { extra: Object.keys(extra).length ? extra : null, askBcf: d => BCFUI.open(Object.assign(d, { people: PROC.people() })) });
+    const r = await PROC.vote(W.ctx.cfg, row, val, com, { extra: Object.keys(extra).length ? extra : null, askBcf: askBcfMitBemerkungen });
     if (r.cancelled) { t.disabled = false; m.textContent = r.message; return; }
     await renderProc(r.message); tellOpener();
   } catch (err) { t.disabled = false; m.textContent = "Fehler: " + err.message; }
