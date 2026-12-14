@@ -706,7 +706,7 @@ const PROC = {
           title: (val === "nok" ? "Nicht i.O.: " : "Bemerkungen: ") + row.datei + " (" + st.name + ")",
           description: comment,
           assignedTo: this.emailOf(before.stages[0].persons[0]), dueDays: 7,
-          intro: (val === "nok" ? "Das Modell wird zurückgewiesen." : "Das Modell geht mit Bemerkungen weiter.") + " Die Bemerkungen gehen als BCF-Thema an die Modellierenden. Bitte prüfen und bei Bedarf ergänzen."
+          intro: (val === "nok" ? "Das Dokument wird zurückgewiesen." : "Das Dokument geht mit Bemerkungen weiter.") + " Die Bemerkungen gehen als BCF-Thema an die Modellierenden. Bitte prüfen und bei Bedarf ergänzen."
         });
         if (!t) return { saved: false, cancelled: true, message: "Abgebrochen – es wurde nichts gespeichert." };
         content.bcf = { guid: t.guid, titel: t.title };

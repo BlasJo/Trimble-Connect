@@ -446,3 +446,13 @@ dialog.abflow{max-width:min(760px,94vw)}.absteps{list-style:none;display:flex;ga
 
 /* Meine Aufgaben: zurückgewiesene Dokumente (orange) */
 .minerej{border:1.5px solid #E6A23C;border-radius:8px;background:#FFF4E0;margin:0 0 12px;overflow:hidden}.minerej .mrh{padding:9px 12px;background:#FCE3B4;font-size:14px}.minerej .mr{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:10px 12px;border-top:1px solid #F0D29A;flex-wrap:wrap}.minerej .mr>div:first-child{flex:1;min-width:260px}.minerej .mrb{font-size:13px;margin-top:4px;white-space:pre-wrap}.minerej .mrt{margin-top:6px}.minerej .act{white-space:nowrap}
+/* Planfenster, Etappe 3: Bemerkungen früherer Versionen (blass), Antworten, Befund */
+.pdfwin .pc-svg .mk.alt{opacity:.45}.pdfwin .pc-svg .mk.alt .pin{stroke-dasharray:3 2.5}.pdfwin .pc-svg .mk.alt.sel,.pdfwin .pc-svg .mk.alt:hover{opacity:.9}
+.pdfwin .pm-pin{position:relative}.pdfwin .pm-cnt{position:absolute;right:-7px;bottom:-6px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--ink);color:#fff;font:700 10px/15px system-ui,sans-serif;text-align:center;box-shadow:0 0 0 1.5px #fff}
+.pdfwin .pm-li.alt .pm-pin{opacity:.55;outline:1.5px dashed var(--mut);outline-offset:1px}.pdfwin .pm-li.alt>b{color:var(--mut)}.pdfwin .pm-li.alt.sel>b{color:inherit}
+.pdfwin .pm-gh{margin:16px 0 4px;font-size:14px}.pdfwin .pm-gi{margin:0 0 4px}.pdfwin .pm-aus{font-style:italic}
+.pdfwin .pm-th{grid-column:2;margin-top:5px;cursor:default}.pdfwin .pm-an{border-left:2px solid var(--line);padding:1px 0 1px 8px;margin:0 0 5px;display:grid}
+.pdfwin .pm-aw{color:var(--mut);font-size:12px}.pdfwin .pm-aw strong{color:var(--ink);font-weight:600}.pdfwin .pm-at{white-space:pre-wrap;overflow-wrap:anywhere}
+.pdfwin .pm-rf{display:flex;gap:6px}.pdfwin .pm-re{flex:1;min-width:0;font:inherit;font-size:12.5px;padding:3px 7px;border:1px solid var(--line);border-radius:5px;background:#fff}
+.pdfwin .pm-li:not(.sel) .pm-rf button{display:none}.pdfwin .pm-li:not(.sel) .pm-re:not(:focus){border-color:transparent;background:transparent;padding-left:0}.pdfwin .pm-li:not(.sel) .pm-rf:focus-within button{display:inline-block}
+.pdfwin .pp-bem{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}

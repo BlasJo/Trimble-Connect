@@ -1,7 +1,9 @@
 /* Fenster zum Ausarbeiten eines BCF-Themas. Es wird nie ohne Bestätigung ein Thema erstellt. */
 "use strict";
 const BCFUI = {
-  /* d: { title, description, assignedTo (E-Mail), dueDays, intro, people [{email, name}], view: { count, attach(topicGuid, mitBauteilen) } }
+  /* d: { title, description, assignedTo (E-Mail), dueDays, intro, people [{email, name}], view: { count, attach(topicGuid, was) } }
+     view.bild = true: nur ein Bild (kein 3D); view.label = eigener Text am Haken; view.wahl = [{ key, label, checked }] zusätzliche Haken – attach erhält sie als was.wahl[key].
+     Gibt attach { hinweis: "…" } zurück, steht dieser Text im Hinweis anstelle von «mit Ansicht».
      Ergebnis: erstelltes Thema ({guid, title, hinweis}) oder null bei Abbruch */
   async open(d) {
     const esc = TC.esc, dlg = document.createElement("dialog"); dlg.className = "bcfdlg";
@@ -18,7 +20,7 @@ const BCFUI = {
       '<label class="f">Typ<select id="bcTy">' + opts(ext.topic_type, type, "– Standard –") + '</select></label>' +
       '<label class="f">Priorität<select id="bcP">' + opts(ext.priority, prio, "– keine –") + '</select></label>' +
       '<label class="f">Status<select id="bcS">' + opts(ext.topic_status, stat, "– Standard –") + '</select></label></div>' +
-      (d.view && d.view.bild ? '<div class="chk small"><input type="checkbox" id="bcV" checked><label for="bcV">Bildausschnitt anhängen</label></div>' : d.view ? '<div class="chk small"><input type="checkbox" id="bcV" checked><label for="bcV">Aktuelle Ansicht mit Bild anhängen</label></div>' +
+      (d.view && d.view.bild ? '<div class="chk small"><input type="checkbox" id="bcV" checked><label for="bcV">' + esc(d.view.label || "Bildausschnitt anhängen") + '</label></div>' + (d.view.wahl || []).map((w, i) => '<div class="chk small"><input type="checkbox" id="bcW' + i + '"' + (w.checked ? " checked" : "") + '><label for="bcW' + i + '">' + esc(w.label) + '</label></div>').join("") : d.view ? '<div class="chk small"><input type="checkbox" id="bcV" checked><label for="bcV">Aktuelle Ansicht mit Bild anhängen</label></div>' +
         '<div class="chk small"><input type="checkbox" id="bcC" checked><label for="bcC">' + (d.view.count ? d.view.count + " Bauteile anhängen" : "Im Viewer ausgewählte Bauteile anhängen") + '</label></div>' : '') +
       '<div class="btns"><button type="button" class="pri" id="bcOk">BCF erstellen</button><button type="button" id="bcNo">Abbrechen</button><span class="mut small" id="bcMsg"></span></div></form>';
     document.body.appendChild(dlg);
@@ -45,7 +47,8 @@ const BCFUI = {
           const bcC = q("bcC") || { checked: false };
           if (d.view && (q("bcV").checked || bcC.checked)) {
             q("bcMsg").textContent = "Hänge Ansicht an…";
-            try { await d.view.attach(t.guid, { ansicht: q("bcV").checked, bauteile: bcC.checked }); hinweis += (hinweis ? "; " : "") + "mit Ansicht"; }
+            const wahl = {}; (d.view.wahl || []).forEach((w, i) => { const el = q("bcW" + i); wahl[w.key] = !!(el && el.checked); });
+            try { const r = await d.view.attach(t.guid, { ansicht: q("bcV").checked, bauteile: bcC.checked, wahl }); hinweis += (hinweis ? "; " : "") + (r && typeof r === "object" && typeof r.hinweis === "string" && r.hinweis ? r.hinweis : "mit Ansicht"); }
             catch (e) { hinweis += (hinweis ? "; " : "") + "ohne Ansicht: " + String(e.message).slice(0, 80); }
           }
           done({ guid: t.guid, title: t.title || title, hinweis });
