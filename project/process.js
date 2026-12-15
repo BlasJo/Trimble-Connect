@@ -81,6 +81,8 @@ const PROC = {
     if (!this._alt) { try { const o = await TC.oldFolder(), of = o && (await TC.items(o.id) || []).find(i => i.type === "FOLDER" && i.name === this.FOLDER); this._alt = of ? await TC.items(of.id) || [] : []; } catch (e) { console.warn("Altes Protokoll nicht lesbar", e); } }
     if (this._alt) items = items.concat(this._alt);
     const evs = items.map(i => this.parseName(i)).filter(Boolean), da = new Set(evs.map(e => e.name));
+    /* Schon gelesene Inhalte bleiben erhalten (ein Eintrag ändert sich nie): sonst gingen sie bei jedem Neulesen verloren, und z. B. die Kollisionsprüfung gälte danach fälschlich als «veraltet» */
+    { const alt = new Map(); for (const e of this.events) if (e.content && e.name) alt.set(e.name, e.content); if (alt.size) for (const e of evs) { const c = alt.get(e.name); if (c) e.content = c; } }
     /* Eben geschriebene Einträge, die Trimble Connect noch nicht auflistet, bleiben erhalten */
     for (const [n, e] of this._pend) { if (da.has(n) || (!e.pending && Date.now() - e.ts > 300000)) this._pend.delete(n); else evs.push(e); }
     this.events = evs.sort((a, b) => a.ts - b.ts);
@@ -97,32 +99,92 @@ const PROC = {
   bgIdle() { return this._bg.n ? new Promise(r => this._bg.wait.push(r)) : Promise.resolve(); },
   bgShow() {
     if (typeof document === "undefined" || !document.body) return; const b = this._bg;
+    /* Solange etwas läuft oder ein Fehler steht, wird die Anzeige jede Sekunde nachgeführt: Schliesst ein Fenster oder wird eines entfernt, in dem die Meldung gerade stand,
+       ginge sie sonst mit ihm verloren. */
+    if ((b.n || b.errs.length) && !this._bgTick) this._bgTick = setInterval(() => { if (!this._bg.n && !this._bg.errs.length) { clearInterval(this._bgTick); this._bgTick = null; } this.bgShow(); }, 1000);
     let el = document.getElementById("bgInfo");
     if (!el) { el = document.createElement("div"); el.id = "bgInfo"; el.setAttribute("role", "status"); el.style.cssText = "position:fixed;right:10px;bottom:10px;z-index:2147483000;max-width:min(420px,92vw);font:13px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;gap:6px;align-items:flex-end";
       (document.querySelector("dialog[open]") || document.body).appendChild(el);
       el.addEventListener("click", e => { if (e.target.closest("[data-bgx]")) { b.errs.length = 0; this.bgShow(); } });
       if (!this._bgUnload) { this._bgUnload = true; window.addEventListener("beforeunload", e => { if (this._bg.n) { e.preventDefault(); e.returnValue = ""; } }); } }
     /* über einem offenen Fenster sichtbar bleiben */
-    const top = [...document.querySelectorAll("dialog[open]")].pop() || document.body; if (el.parentNode !== top) top.appendChild(el);
+    const top = [...document.querySelectorAll("dialog[open]")].filter(d => d.isConnected).pop() || document.body; if (el.parentNode !== top) top.appendChild(el);
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-    el.innerHTML = (b.n ? '<div style="background:#1f2937;color:#fff;border-radius:6px;padding:6px 10px;box-shadow:0 2px 8px rgba(0,0,0,.25)">Wird im Hintergrund nachgeführt … (' + b.n + ')</div>' : "") +
+    const neu = (b.n ? '<div style="background:#1f2937;color:#fff;border-radius:6px;padding:6px 10px;box-shadow:0 2px 8px rgba(0,0,0,.25)">Wird im Hintergrund nachgeführt … (' + b.n + ')</div>' : "") +
       (b.errs.length ? '<div style="background:#fff;color:#7f1d1d;border:1px solid #b91c1c;border-radius:6px;padding:8px 10px;box-shadow:0 2px 8px rgba(0,0,0,.25)"><b>Im Hintergrund nicht gelungen</b><ul style="margin:4px 0;padding-left:18px">' + b.errs.map(x => "<li>" + esc(x) + "</li>").join("") + '</ul><button data-bgx="1">Schliessen</button></div>' : "");
+    if (el._h !== neu) { el.innerHTML = neu; el._h = neu; }
     el.hidden = !b.n && !b.errs.length;
   },
   /* Eintrag ins Protokoll. Standard: zurück, sobald der Inhalt übertragen ist; die Bestätigung von Trimble Connect folgt im Hintergrund.
-     opt.wait: erst zurück, wenn andere den Eintrag sehen (für die Sperre beim Abgeben). */
+     opt.wait: erst zurück, wenn andere den Eintrag sehen (für die Sperre beim Abgeben).
+     Sichere Einträge (SICHER: Abgeben, Übersteuern, Prüfung melden; oder opt.sicher): erst zurück, wenn Trimble Connect den Eintrag bestätigt hat UND die Datei im Protokollordner
+     gelistet ist. Sonst wird einmal neu geschrieben; gelingt auch das nicht, gibt es einen Fehler – der Eintrag gilt dann als nicht gespeichert und erscheint nirgends. */
+  SICHER: new Set(["adone", "alink", "arest", "ovr", "vote"]), PRUEF_PAUSEN: [0, 700, 1500, 3000],
+  /* Ist die Datei im Protokollordner gelistet? Ein paar Versuche mit kurzer Pause (Trimble Connect listet neue Dateien manchmal erst nach einem Moment). */
+  async gelistet(folderId, name, kurz) {
+    for (const p of kurz ? this.PRUEF_PAUSEN.slice(0, 2) : this.PRUEF_PAUSEN) {
+      if (p) await new Promise(r => setTimeout(r, p));
+      try { if ((await TC.items(folderId) || []).some(x => x.name === name)) return true; } catch (e) { console.warn("Protokoll prüfen", e); }
+    }
+    return false;
+  },
+  /* Bestätigung abwarten und nachsehen; wenn nötig einmal neu schreiben. Ergebnis: Antwort von Trimble Connect. Wirft, wenn der Eintrag nicht ankommt. */
+  async sichern(folderId, name, body, fertig, was) {
+    let r = null, grund = "";
+    try { r = await fertig; } catch (e) { grund = String((e && e.message) || e); }
+    /* nach einer bestätigten Übertragung geduldig nachsehen; nach einem gemeldeten Fehler nur kurz, dann gleich neu schreiben */
+    if (await this.gelistet(folderId, name, !!grund)) return r;
+    console.warn("Protokoll: «" + name + "» ist nicht gelistet" + (grund ? " (" + grund + ")" : "") + " – wird neu geschrieben");
+    try { r = await (await TC.uploadTextFast(folderId, name, body)).fertig; grund = ""; } catch (e) { grund = String((e && e.message) || e); }
+    if (await this.gelistet(folderId, name, !!grund)) return r;
+    throw new Error("Nicht gespeichert: Der Eintrag «" + was + "» ist in Trimble Connect nicht angekommen, auch nicht beim zweiten Versuch" + (grund ? " (" + grund.slice(0, 120) + ")" : " (die Datei erscheint nicht im Protokollordner)") + ". Bitte die Ansicht aktualisieren und den Schritt wiederholen.");
+  },
   async write(ev, content, opt) {
-    const f = await this.getFolder(true), now = new Date();
+    const f = await this.getFolder(true), now = new Date(), sicher = !!((opt && opt.sicher) || this.SICHER.has(ev.type));
     const name = [this.stamp(now), ev.fileId, ev.versionId, ev.stage, ev.type, ev.value || "x", TC.user.id, "json"].join(".");
-    let up; try { up = await TC.uploadTextFast(f.id, name, JSON.stringify(Object.assign({ zeit: now.toISOString(), von: TC.user.email }, this.realId && TC.user.id !== this.realId ? { test: true, ausgefuehrtVon: this.nameOf(this.realId) } : {}, content || {}), null, 1)); }
+    const body = JSON.stringify(Object.assign({ zeit: now.toISOString(), von: TC.user.email }, this.realId && TC.user.id !== this.realId ? { test: true, ausgefuehrtVon: this.nameOf(this.realId) } : {}, content || {}), null, 1), was = (content && content.datei ? content.datei + " · " : "") + (this.WAS[ev.type] || ev.type);
+    let up; try { up = await TC.uploadTextFast(f.id, name, body); }
     catch (x) { if (/^HTTP 403/.test(String(x && x.message))) throw new Error("Trimble Connect hat das Speichern im Ordner der Extension abgelehnt («" + TC.DATA_PATH + "/" + this.FOLDER + "», Ordner-ID " + f.id + ", Projekt «" + ((TC.project || {}).name || "?") + "», angemeldet als " + ((TC.user || {}).email || "?") + "). Es wurde nichts gespeichert. Meist fehlt dem Konto das Schreibrecht in diesem Ordner. Meldung von Trimble Connect: " + String(x.message).slice(0, 200)); throw x; }
     const e = { ts: now.getTime(), fileId: ev.fileId, versionId: ev.versionId, stage: ev.stage, type: ev.type, value: ev.value || "x", user: TC.user.id, itemId: null, name, content: content || {}, pending: true };
+    const idOf = r => (r && (r.fileId || (r.file && r.file.id))) || null;
+    if (sicher) {
+      /* Erst nach Bestätigung und Kontrolle gilt der Eintrag: vorher zeigt ihn die Oberfläche nicht */
+      const r = await this.sichern(f.id, name, body, up.fertig, was);
+      e.itemId = idOf(r); e.pending = false; this.events.push(e); this._pend.set(name, e);
+      return e;
+    }
     this.events.push(e); this._pend.set(name, e);
-    const fin = up.fertig.then(r => { e.itemId = (r && (r.fileId || (r.file && r.file.id))) || null; e.pending = false; },
-      err => { this._pend.delete(name); const i = this.events.indexOf(e); if (i >= 0) this.events.splice(i, 1); throw new Error("Der Eintrag «" + ((content && content.datei) || ev.type) + "» wurde von Trimble Connect nicht bestätigt (" + String((err && err.message) || err).slice(0, 120) + "). Bitte die Ansicht aktualisieren und den Schritt bei Bedarf wiederholen."); });
+    /* Schneller Eintrag: Scheitert die Bestätigung, wird im Hintergrund nachgesehen und einmal neu geschrieben; erst danach gilt er als verloren (rote Meldung unten rechts) */
+    const fin = up.fertig.then(r => { e.itemId = idOf(r); e.pending = false; this.nachsehen(f.id, { name, body, e, was }); },
+      err => this.sichern(f.id, name, body, Promise.reject(err), was).then(r => { e.itemId = idOf(r); e.pending = false; },
+        x => { this._pend.delete(name); const i = this.events.indexOf(e); if (i >= 0) this.events.splice(i, 1); throw x; }));
     if (opt && opt.wait) await fin; else this.bg("Protokoll", () => fin);
     return e;
   },
+  /* Schnelle Einträge werden nachträglich still kontrolliert: Kurz nach dem Schreiben wird der Protokollordner einmal gelesen (für alle eben geschriebenen Einträge gemeinsam).
+     Fehlt ein Eintrag, obwohl Trimble Connect ihn bestätigt hat, wird er einmal neu geschrieben; gelingt das nicht, erscheint unten rechts die rote Meldung und der Eintrag gilt nicht mehr. */
+  _chk: [], _chkT: null, PRUEF_WARTEN: 2500,
+  nachsehen(folderId, x) {
+    this._chk.push(x); if (this._chkT) return;
+    this._chkT = setTimeout(() => { this._chkT = null; const l = this._chk.splice(0); this.nachsehenLauf(folderId, l).catch(err => { console.warn("Protokoll prüfen", err); this._bg.errs.push("Protokoll: " + String((err && err.message) || err).slice(0, 400)); this.bgShow(); try { if (this.onBgIdle && !this._bg.n) this.onBgIdle(); } catch (e2) { console.warn(e2); } }); }, this.PRUEF_WARTEN);
+  },
+  async nachsehenLauf(folderId, l) {
+    let fehlt = l;
+    let gelesen = false;
+    for (const p of this.PRUEF_PAUSEN) {
+      if (!fehlt.length) break; if (p) await new Promise(r => setTimeout(r, p));
+      try { const da = new Set((await TC.items(folderId) || []).map(x => x.name)); gelesen = true; fehlt = fehlt.filter(x => !da.has(x.name)); } catch (e) { console.warn("Protokoll prüfen", e); }
+    }
+    if (!gelesen) return; /* Ordner nicht lesbar: keine Aussage */
+    const weg = [];
+    for (const x of fehlt) {
+      let ok = false; try { const r = await (await TC.uploadTextFast(folderId, x.name, x.body)).fertig; ok = await this.gelistet(folderId, x.name); if (ok && !x.e.itemId) x.e.itemId = (r && (r.fileId || (r.file && r.file.id))) || null; } catch (e) { console.warn("Protokoll neu schreiben", e); }
+      if (!ok) { this._pend.delete(x.name); const i = this.events.indexOf(x.e); if (i >= 0) this.events.splice(i, 1); weg.push(x.was); }
+    }
+    if (weg.length) throw new Error("Nicht gespeichert: " + weg.map(w => "«" + w + "»").join(", ") + (weg.length === 1 ? " ist" : " sind") + " in Trimble Connect nicht angekommen, auch nicht beim zweiten Versuch (die Datei erscheint nicht im Protokollordner). Bitte die Ansicht aktualisieren und den Schritt wiederholen.");
+  },
+  /* Bezeichnung eines Eintrags in Fehlermeldungen */
+  WAS: { adone: "Abgabe", alink: "Links nachliefern", arest: "Wiederherstellen", ovr: "Übersteuern", vote: "Prüfung melden", close: "Stufe abschliessen", undo: "Zurücksetzen", notify: "Benachrichtigung", arel: "Freigabe für die Abgabe", asub: "Einreichen", apin: "Vormerken", afor: "Abgabe wählen", askip: "Aus Paket nehmen", alock: "Abgeben beginnen", best: "Bestand", alauf: "Prüfung läuft für die Abgabe", aum: "Andere Abgabe" },
   async content(ev) {
     if (ev.content) return ev.content;
     try { const r = await fetch(await TC.downloadUrl(ev.itemId)); ev.content = r.ok ? await r.json() : {}; } catch (e) { ev.content = {}; }
@@ -285,22 +347,32 @@ const PROC = {
       if (result === "nok") { res.status = "rejected"; res.index = i; break; }
     }
     for (let i = res.stages.length; i < stages.length; i++) res.stages.push({ key: stages[i].key, name: stages[i].name, frist: stages[i].frist, persons: this.persons(cfg, row, stages[i]), votes: {}, complete: false, result: null });
-    res.rejectNotify = evs.find(e => e.stage === "rej" && e.type === "notify");
+    /* Rückweisung gemeldet? Alle Meldungen dieser Version (rejNachholen prüft damit, wer schon eine Aufgabe hat) */
+    res.rejectNotifies = evs.filter(e => e.stage === "rej" && e.type === "notify"); res.rejectNotify = res.rejectNotifies[0];
     return res;
   },
   /* ---- Abgaben: Prüfen und Abgeben sind getrennt. Eine freigegebene Version ist für ihre Abgabe vorgemerkt;
      abgegeben wird als Paket (gleiche Abgabe, gleicher Termin im Modellplan).
      Ereignisse (Stufe = Schlüssel der Abgabe): arel = Version für die Abgabe freigegeben · asub = Version für eine weitere Abgabe eingereicht ·
-     apin = andere Version vorgemerkt · askip = aus dem Paket genommen (Wert 1/0) · adone = abgegeben (Wert d<JJJJMMTT> = Stichtag, seit V88 gefolgt von v<n> = Version der Kopie beim Empfänger) ---- */
+     apin = andere Version vorgemerkt · askip = aus dem Paket genommen (Wert 1/0) · adone = abgegeben (Wert d<JJJJMMTT> = Stichtag, seit V88 gefolgt von v<n> = Version der Kopie beim Empfänger;
+     nach dem Stichtag können Merkmale stehen: o = ohne Termin abgegeben · e = Ersatz für dieselbe Abgabe · n = nachgetragen; siehe abgMerk) ·
+     alauf = die Prüfung dieser Version läuft für die Abgabe (nur Merker, damit sie sichtbar bleibt, wenn der Termin im Modellplan verschwindet) ·
+     aum = «andere Abgabe …»: die Version läuft für diese spätere Abgabe weiter, bisherige Prüfungen zählen ---- */
   abgaben(cfg) { return (cfg.abgaben || []).filter(a => a && a.key && a.col); },
   dayStamp(t) { const d = new Date(t); return isNaN(d) ? "0" : d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); },
   abgInfo(cfg, row) {
     const all = this.abgaben(cfg); if (!all.length) return null;
-    if (row._abN === this.events.length && row._abC === cfg) return row._ab;
-    const done = v => { row._ab = v; row._abN = this.events.length; row._abC = cfg; return v; };
-    const list = all.filter(a => (row.dates || {})[a.col] != null).map(a => ({ key: a.key, name: a.name || "Abgabe", termin: row.dates[a.col], stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" }));
+    if (row._abN === this.events.length && row._abC === cfg && row._abE === this.events) return row._ab;
+    const done = v => { row._ab = v; row._abN = this.events.length; row._abC = cfg; row._abE = this.events; return v; };
+    const cur = row.fassungen || [], isCur = f => cur.includes(f), evs = this.eventsOf(row).filter(e => /^(a(rel|sub|pin|skip|done|for|lauf|um)|ovr)$/.test(e.type));
+    /* Hat das Dokument für keine Abgabe einen Termin, gilt es als «ohne Termin» (einzeln abgeben). Sonst bleibt eine Abgabe auch ohne Termin sichtbar, wenn für sie
+       schon abgegeben wurde oder die Prüfung der aktuellen Version für sie läuft (Termin im Modellplan gelöscht): Merkmal terminFehlt. */
+    const hatT = a => (row.dates || {})[a.col] != null, best0 = !row.file ? [] : this.bestList(row);
+    const belegt = a => evs.some(e => e.stage === a.key && (e.type === "adone" || (isCur(e.versionId) && /^(arel|asub|afor|apin|alauf|aum|ovr)$/.test(e.type)))) || best0.some(e => e.stage === a.key && /^(abg|frei)$/.test(this.bestArt(e)));
+    if (!all.some(hatT)) return done(null);
+    const list = all.filter(a => hatT(a) || belegt(a)).map(a => hatT(a) ? { key: a.key, name: a.name || "Abgabe", termin: row.dates[a.col], stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" }
+      : { key: a.key, name: a.name || "Abgabe", termin: null, terminFehlt: true, stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" });
     if (!list.length) return done(null);
-    const cur = row.fassungen || [], isCur = f => cur.includes(f), evs = this.eventsOf(row).filter(e => /^(a(rel|sub|pin|skip|done|for)|ovr)$/.test(e.type));
     const subsOf = f => evs.filter(e => (e.type === "asub" || e.type === "afor") && (isCur(f) ? isCur(e.versionId) : e.versionId === f));
     const win = (f, ts) => { const s = subsOf(f), st = s.filter(x => x.ts <= ts).pop(), en = s.find(x => x.ts > ts); return { since: st ? st.ts : 0, until: en ? en.ts : Infinity }; };
     /* Bestand: geltende Einträge dieses Dokuments. «freigegeben» zählt für die Vormerkung wie eine Freigabe, «abgegeben» wie eine Abgabe. */
@@ -311,7 +383,9 @@ const PROC = {
       a.rels = !row.file ? [] : evs.filter(e => e.type === "arel" && e.stage === a.key).filter(e => { const w = win(e.versionId, e.ts); return this.state(cfg, row, isCur(e.versionId) ? null : e.versionId, { since: w.since, until: w.until, stufen: a.stufen }).status === "released"; });
       a.rels = a.rels.concat(ovr).sort((x, y) => x.ts - y.ts);
       a.skip = (evs.filter(e => e.type === "askip" && e.stage === a.key).pop() || {}).value === "1";
-      a.done = evs.filter(e => e.type === "adone" && e.stage === a.key).pop() || null;
+      a.dones = evs.filter(e => e.type === "adone" && e.stage === a.key); a.done = a.dones[a.dones.length - 1] || null;
+      /* Einzeln «ohne Termin» abgegeben (Wert trägt nach dem Stichtag ein «o»): Der fehlende Termin ist dann gewollt, kein Vermerk */
+      if (a.terminFehlt && a.done && /^d\d{8}[a-z]*o/.test(String(a.done.value || ""))) { a.terminFehlt = false; a.frei = true; }
       /* Bestand «abgegeben»: gilt wie abgegeben (Stichtag des Pakets = Termin im Modellplan), trägt aber das Merkmal bestand */
       const bd = bAbg.filter(e => e.stage === a.key).pop(); if (bd && (!a.done || bd.ts > a.done.ts)) a.done = Object.assign({}, bd, { value: "d" + this.dayStamp(a.termin), bestand: bd });
     }
@@ -331,14 +405,27 @@ const PROC = {
       a.pin = mr ? { f: mr.versionId, ts: mr.ts, ev: mr, manual: man.type === "apin", gewaehlt: man.type === "afor" } : a.rels[0] ? { f: a.rels[0].versionId, ts: a.rels[0].ts, ev: a.rels[0] } : null;
       /* Die aktuelle Version wurde ausdrücklich für diese Abgabe gewählt und ist noch in Prüfung: die ältere Vormerkung ruht, damit kein veralteter Stand abgegeben wird */
       if (forCur && forCur.stage === a.key && a.pin && !isCur(a.pin.f) && !a.done) { a.ersetzt = a.pin; a.pin = null; }
-
     }
+    /* Ersatz: Solange für das Dokument keine spätere Abgabe erfolgt ist, kann eine neuere freigegebene Version für dieselbe Abgabe nochmals abgegeben werden.
+       a.ersatz = { f, ts, ev, eigen } – eigen: die Version wurde für genau diese Abgabe freigegeben (sonst für eine spätere, noch nicht abgegebene) */
+    list.forEach((a, i) => {
+      a.ersatz = null; if (!row.file || !a.done || a.done.bestand || a.skip || list.slice(i + 1).some(x => x.done)) return;
+      const gleich = f => f === a.done.versionId || (isCur(f) && isCur(a.done.versionId));
+      const e = a.cands.filter(r => r.ts > a.done.ts && !gleich(r.versionId) && r.type !== "best").pop(); if (!e) return;
+      if (e.stage !== a.key && this.state(cfg, row, isCur(e.versionId) ? null : e.versionId, { stufen: a.stufen }).status !== "released") return;
+      a.ersatz = { f: e.versionId, ts: e.ts, ev: e, eigen: e.stage === a.key };
+    });
     let c = null, next = null, choose = null;
     if (row.file) {
       const sub = evs.filter(e => (e.type === "asub" || e === forCur) && isCur(e.versionId) && list.some(a => a.key === e.stage)).pop();
-      if (sub) c = Object.assign({}, list.find(a => a.key === sub.stage), { since: sub.ts });
+      /* aum = «andere Abgabe …»: Die aktuelle Version läuft für eine spätere Abgabe weiter (bisherige Prüfungen zählen). Gilt, solange diese Abgabe offen ist und nichts Neueres gewählt wurde. */
+      const um = evs.filter(e => e.type === "aum" && isCur(e.versionId)).pop(), umA = um && (!sub || um.ts > sub.ts) ? list.find(a => a.key === um.stage && !a.skip && !a.done) : null;
+      if (umA) c = Object.assign({}, umA, { since: sub ? sub.ts : 0, um: um });
+      else if (sub) c = Object.assign({}, list.find(a => a.key === sub.stage), { since: sub.ts });
       else {
-        const own = evs.find(e => (e.type === "arel" || (e.type === "ovr" && e.value === "weiter")) && isCur(e.versionId) && list.some(a => a.key === e.stage))
+        const istOwn = e => (e.type === "arel" || (e.type === "ovr" && e.value === "weiter")) && isCur(e.versionId) && list.some(a => a.key === e.stage);
+        /* nach «andere Abgabe …» bleibt die Version der dort gewählten Abgabe zugeordnet, auch wenn sie inzwischen abgegeben ist */
+        const own = (um && (evs.find(e => istOwn(e) && e.stage === um.stage) || (list.some(a => a.key === um.stage && a.done && isCur(a.done.versionId)) ? um : null))) || evs.find(istOwn)
           || bFrei.concat(bAbg).find(e => isCur(e.versionId) && list.some(a => a.key === e.stage)); /* Bestand der aktuellen Version: bleibt ihrer Abgabe zugeordnet */
         const a = own ? list.find(x => x.key === own.stage) : (list.find(x => !x.skip && !x.pin && !x.done) || list.filter(x => !x.skip).pop() || list[list.length - 1]);
         c = Object.assign({}, a, { since: 0 });
@@ -362,16 +449,27 @@ const PROC = {
     return this.write({ fileId: row.key, versionId: row.fassung, stage: ab.cur.key, type: "arel" }, { datei: row.datei, abgabe: ab.cur.name, termin: ab.cur.termin, tcFileId: row.file.id, tcVersionId: row.file.versionId, revision: typeof row.file.revision === "number" ? row.file.revision : null });
   },
   async syncReleases(cfg, rows) { let n = 0; if (!this.abgaben(cfg).length) return 0; for (const r of rows) { try { if (await this.markRel(cfg, r)) n++; } catch (e) { console.warn("Abgabe", e); } } return n; },
+  /* Festhalten, für welche Abgabe die Prüfung der aktuellen Version läuft (Ereignis alauf, einmal je Version und Abgabe). Damit bleibt die laufende Prüfung sichtbar,
+     auch wenn der Termin dieser Abgabe später aus dem Modellplan verschwindet. Ändert nichts am Ablauf. */
+  markLauf(cfg, row) {
+    try { const ab = this.abgInfo(cfg, row); if (!ab || ab.choose || !ab.cur || !row.file || row.mit) return;
+      if (this.eventsOf(row).some(e => e.stage === ab.cur.key && row.fassungen.includes(e.versionId) && /^(alauf|arel|asub|afor|aum)$/.test(e.type) && e.ts >= (ab.cur.since || 0))) return;
+      this.write({ fileId: row.key, versionId: row.fassung, stage: ab.cur.key, type: "alauf" }, { datei: row.datei, abgabe: ab.cur.name }).catch(e => console.warn("alauf", e)); } catch (e) { console.warn("alauf", e); }
+  },
+  /* «andere Abgabe …»: Die aktuelle Version läuft für eine spätere Abgabe weiter (Ereignis aum); die bisherigen Prüfungen zählen dafür mit */
+  abgUm(row, key) { return this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "aum" }, { datei: row.datei }); },
   abgSubmit(row, key) { return this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "asub" }, { datei: row.datei }); },
   abgPin(row, key, fassung) { return this.write({ fileId: row.key, versionId: fassung, stage: key, type: "apin" }, { datei: row.datei }); },
   async abgFor(row, key) { const e = await this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "afor" }, { datei: row.datei }); this.bg("Aufgabe «Abgabe wählen» schliessen", () => this.wahlClose(row)); return e; },
   /* ---- Aufgabe (ToDo) «Abgabe wählen»: für alle, die in der ersten Stufe prüfen; einmal je Version (Ereignis notify, Stufe «wahl») ---- */
   wahlPersons(cfg, row) { const st = this.stages(cfg).find(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")); return st ? this.persons(cfg, row, st).filter(u => !this.isTest(u)) : []; },
   async wahlTodos(cfg, rows) {
-    let sent = 0; const errors = [];
+    let sent = 0, frisch = false; const errors = [];
     for (const row of rows) {
-      if (!row.file || row.mit) continue; const ab = this.abgInfo(cfg, row); if (!ab || !ab.choose) continue;
+      if (!row.file || row.mit) continue; let ab = this.abgInfo(cfg, row); if (!ab || !ab.choose) continue;
       if (this.eventsOf(row).some(e => e.type === "notify" && e.stage === "wahl" && row.fassungen.includes(e.versionId))) continue;
+      /* vor dem Anlegen den neusten Stand lesen: Hat ein anderes Fenster die Aufgabe eben angelegt, entsteht keine zweite */
+      if (!frisch) { frisch = true; await this.load(); ab = this.abgInfo(cfg, row); if (!ab || !ab.choose || this.eventsOf(row).some(e => e.type === "notify" && e.stage === "wahl" && row.fassungen.includes(e.versionId))) continue; }
       const users = this.wahlPersons(cfg, row), todos = {}, pv = ab.choose.prev.map(a => "«" + a.name + "»").join(", ");
       for (const u of users) { try { const t = await this.todo("Abgabe wählen: " + row.datei, "Von «" + row.datei + "» liegt eine neue Version vor. Für " + pv + " ist noch eine ältere Version vorgemerkt, aber nicht abgegeben. Bitte in Trimble Connect unter «Prüfung & Freigabe» das Dokument öffnen und wählen, für welche Abgabe die neue Version gilt. Die Prüfung beginnt erst danach.", u, 3); todos[u] = t.id; sent++; } catch (e) { errors.push(this.nameOf(u) + " (" + row.datei + "): " + e.message); } }
       if (Object.keys(todos).length) await this.write({ fileId: row.key, versionId: row.fassung, stage: "wahl", type: "notify" }, { todos, datei: row.datei, wahl: true });
@@ -398,6 +496,7 @@ const PROC = {
   /* Ein Dokument eines Pakets abgeben: vorgemerkte Version in den Zielordner der Abgabe kopieren (wenn einer gewählt ist) und festhalten */
   async abgeben(cfg, row, a) {
     const pin = a.pin; if (!pin) throw new Error("Keine Version vorgemerkt.");
+    if (a.terminFehlt && !a.ersatzFuer) throw new Error("Für «" + a.name + "» fehlt der Termin im Modellplan. Bitte den Termin wieder eintragen; danach lässt sich abgeben.");
     const c = pin.ev ? await this.content(pin.ev) : {}, cur = row.fassungen.includes(pin.f), ver = cur ? row.file.versionId : c.tcVersionId; let zielPfad = "", ziel = null, links = null;
     if (a.zielOrdnerId) {
       if (!ver) throw new Error("Die vorgemerkte Version ist in Trimble Connect nicht mehr auffindbar.");
@@ -415,16 +514,55 @@ const PROC = {
     const begleit = [];
     if (a.zielOrdnerId && cur) for (const f of row.begleit || []) { try { const z2 = { zielOrdnerId: a.zielOrdnerId, quellOrdnerId: "", zielMap: {} }, bt = this.copyTarget(z2, f.parentId, f.path); if (!bt || f.parentId === bt.id) continue;
       const bf = bt.id || await this.ensureFolder(z2, bt.path), br = await TC.rest("files", { method: "POST", body: { parentId: bf, parentType: "FOLDER", fromFileVersionId: f.versionId, mergeExisting: true } }); begleit.push(f.name);
-      /* Die Begleitdatei trägt beim Empfänger dieselbe Kennung wie das Hauptdokument */
-      if (cfg.tags) this.bg("Kennung der Begleitdatei «" + f.name + "»", async () => { const bz = await this.zielDatei(bf, f.name, br); if (bz.id) await Promise.all([this.tagSet(a.name, bz.id), this.tagUnset(this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a.name).concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), bz.id)]); });
+      /* Die Begleitdatei trägt dieselben Kennungen wie das Hauptdokument: beim Empfänger die Abgabe, bei uns «abgegeben: …» */
+      if (cfg.tags) this.bg("Kennung der Begleitdatei «" + f.name + "»", async () => { const bz = await this.zielDatei(bf, f.name, br), andere = this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a.name);
+        await Promise.all([bz.id ? this.tagSet(a.name, bz.id) : null, bz.id ? this.tagUnset(andere.concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), bz.id) : null, this.tagSet(this.TAG_ABG + a.name, f.id), this.tagUnset(andere.map(n => this.TAG_ABG + n), f.id)]); });
       } catch (e) { console.warn("Begleitdatei nicht kopiert", f.name, e); } }
     /* Kennungen sofort setzen: Abgabe an der Kopie beim Empfänger, «abgegeben: …» an unserer Datei. Frühere Kennungen räumt der nächste Abgleich auf. */
     if (cfg.tags) { const andere = this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a.name);
       this.bg("Kennungen zu «" + row.datei + "»", () => Promise.all([
         ziel && ziel.id ? this.tagSet(a.name, ziel.id) : null, ziel && ziel.id ? this.tagUnset(andere.concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), ziel.id) : null,
         this.tagSet(this.TAG_ABG + a.name, row.file.id), this.tagUnset(andere.map(n => this.TAG_ABG + n), row.file.id)])); }
-    return this.write({ fileId: row.key, versionId: pin.f, stage: a.key, type: "adone", value: "d" + this.dayStamp(a.termin) + (ziel && ziel.rev ? "v" + ziel.rev : "") + (links && links.fehlend.length ? "l" + links.fehlend.length : "") }, { datei: row.datei, abgabe: a.name, termin: a.termin, zielPfad, begleitdateien: begleit, links, linkText: this.linkText(links), zielOrdnerId: ziel ? ziel.ordnerId : null, zielFileId: ziel ? ziel.id : null, zielVersionId: ziel ? ziel.versionId : null, zielRevision: ziel ? ziel.rev : null, tcVersionId: ver || null, revision: c.revision ?? (cur && typeof row.file.revision === "number" ? row.file.revision : null), ohneTermin: !!a.frei });
+    /* Ersatz für dieselbe Abgabe: festhalten, welche Version ersetzt wird (unsere Versionsnummer und die Version beim Empfänger) */
+    const alt = a.ersatzFuer || null, altC = alt ? await this.content(alt) : null, ersetzt = alt ? { revision: (altC && altC.revision) || (row.revOf && row.revOf(alt.versionId)) || null, zielRevision: this.zielRev(this.zielStand(row, alt)) || (altC && altC.zielRevision) || null, abgegebenAm: alt.ts } : null;
+    const rev = c.revision ?? (cur && typeof row.file.revision === "number" ? row.file.revision : null);
+    /* Wert: d<Stichtag>, danach Merkmale (o = ohne Termin, e = Ersatz), dann v<Version beim Empfänger> und l<fehlende Links> */
+    const tag = alt ? String(alt.value || "").slice(1, 9) : this.dayStamp(a.termin);
+    try {
+      return await this.write({ fileId: row.key, versionId: pin.f, stage: a.key, type: "adone", value: "d" + tag + (a.frei ? "o" : "") + (alt ? "e" : "") + (ziel && ziel.rev ? "v" + ziel.rev : "") + (links && links.fehlend.length ? "l" + links.fehlend.length : "") }, { datei: row.datei, abgabe: a.name, termin: a.termin, zielPfad, begleitdateien: begleit, links, linkText: [ersetzt ? this.ersatzText(ersetzt) : "", this.linkText(links)].filter(Boolean).join("; "), ersetzt, zielOrdnerId: ziel ? ziel.ordnerId : null, zielFileId: ziel ? ziel.id : null, zielVersionId: ziel ? ziel.versionId : null, zielRevision: ziel ? ziel.rev : null, tcVersionId: ver || null, revision: rev, ohneTermin: !!a.frei });
+    } catch (e) {
+      /* Die Kopie liegt schon beim Empfänger, der Eintrag fehlt: deutlich sagen, wie es weitergeht */
+      if (ziel && /^Nicht gespeichert/.test(String(e && e.message))) throw new Error(e.message + " Achtung: Die Datei wurde bereits in den Ordner «" + zielPfad + "» kopiert, die Abgabe ist aber NICHT festgehalten. Nach «Aktualisieren» im Detailfenster «Abgabe nachtragen …» wählen oder nochmals abgeben.");
+      throw e;
+    }
   },
+  ersatzText(x) { return "Ersatz: ersetzt Version " + VNR(x.revision || "?") + (x.zielRevision ? " (beim Empfänger V" + VNR(x.zielRevision) + ")" : ""); },
+  /* ---- Abgabe nachtragen: Die Kopie liegt beim Empfänger, im Protokoll fehlt aber der Eintrag (z. B. weil er verloren ging) ----
+     Fund: Datei mit gleichem Namen im Zielordner der Abgabe, deren Inhalt der vorgemerkten Version entspricht (gleicher Fingerabdruck). Bei Modellen mit eingetragenen Links
+     ist der Inhalt anders; dann zählt eine Datei, die nach dem Beginn des Abgebens (Ereignis alock) geschrieben wurde. Ergebnis: { datei, art: "inhalt" | "zeit" } oder null. */
+  abgNachtragFund(cfg, row, a) {
+    if (!row.file || !a || a.done || a.skip || !a.pin || !a.zielOrdnerId) return null;
+    const fo = (TC.folders || []).find(f => f.id === a.zielOrdnerId); if (!fo) return null;
+    const cur = row.fassungen.includes(a.pin.f), k = (TC.lastFiles || []).filter(f => f.name.toLowerCase() === row.file.name.toLowerCase() && (f.path || "").startsWith(fo.path) && f.id !== row.file.id).sort((x, y) => String(y.modifiedOn).localeCompare(String(x.modifiedOn)));
+    if (!k.length) return null;
+    const hit = k.find(f => f.hash && (cur ? row.fassungen.includes(f.hash) || f.hash === row.file.hash : f.hash === a.pin.f)); if (hit) return { datei: hit, art: "inhalt" };
+    /* Inhalt nicht vergleichbar (Modell mit eingetragenen Links, oder Trimble Connect liefert keinen Fingerabdruck): Dann zählt nur eine Datei, die seit dem Beginn dieses Abgebens neu geschrieben wurde */
+    const lock = this.eventsOf(row).filter(e => e.type === "alock" && e.stage === a.key && e.versionId === a.pin.f).pop();
+    if (lock && ((/\.ifc$/i.test(row.file.name) && this.linkOn(cfg)) || !row.file.hash)) { const z = k.find(f => Date.parse(f.modifiedOn) >= lock.ts - 60000); if (z) return { datei: z, art: "zeit" }; }
+    return null;
+  },
+  /* Eintrag «abgegeben» schreiben, ohne nochmals zu kopieren. Im Verlauf als «nachgetragen» erkennbar (Wert trägt ein «n»). */
+  async abgNachtrag(cfg, row, a) {
+    await this.load(); const a2 = ((this.abgInfo(cfg, row) || {}).list || []).find(x => x.key === a.key), fund = a2 && this.abgNachtragFund(cfg, row, a2);
+    if (!a2 || a2.done) throw new Error("Für «" + a.name + "» ist inzwischen eine Abgabe festgehalten.");
+    if (!fund) throw new Error("Im Ordner des Empfängers wurde keine Kopie der vorgemerkten Version gefunden.");
+    const pin = a2.pin, c = pin.ev ? await this.content(pin.ev) : {}, cur = row.fassungen.includes(pin.f), k = fund.datei, rev = this.revNum(k);
+    if (cfg.tags) { const andere = this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a2.name);
+      this.bg("Kennungen zu «" + row.datei + "»", () => Promise.all([this.tagSet(a2.name, k.id), this.tagUnset(andere.concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), k.id), this.tagSet(this.TAG_ABG + a2.name, row.file.id), this.tagUnset(andere.map(n => this.TAG_ABG + n), row.file.id)])); }
+    return this.write({ fileId: row.key, versionId: pin.f, stage: a2.key, type: "adone", value: "d" + this.dayStamp(a2.termin) + "n" + (rev ? "v" + rev : "") }, { datei: row.datei, abgabe: a2.name, termin: a2.termin, zielPfad: k.path || "", begleitdateien: [], links: null, linkText: "nachgetragen (Kopie lag schon beim Empfänger" + (fund.art === "zeit" ? ", Modell mit Links" : ", gleicher Inhalt") + ")", nachgetragen: true, zielOrdnerId: k.parentId || null, zielFileId: k.id, zielVersionId: k.versionId || null, zielRevision: rev, tcVersionId: (cur ? row.file.versionId : c.tcVersionId) || null, revision: c.revision ?? (cur && typeof row.file.revision === "number" ? row.file.revision : null), ohneTermin: false });
+  },
+  /* Merkmale im Wert einer Abgabe (nach dem Stichtag): n = nachgetragen, e = Ersatz, o = ohne Termin */
+  abgMerk(e) { const m = /^d\d{8}([a-z]*?)(?:v\d+)?(?:l\d+)?$/.exec(String((e && e.value) || "")); return m ? m[1] : ""; },
   /* ---- Einführung im laufenden Projekt: Bestand übernehmen ----
      Ereignis best (Stufe = Schlüssel der Abgabe oder «all»); Wert: abg = vor Einführung abgegeben · frei = vor Einführung freigegeben · nicht = nicht übernehmen · zur = Übernahme zurückgenommen;
      danach d<JJJJMMTT> = Stichtag und am Schluss k, wenn Kennungen gewünscht sind. Je Fassung gilt der letzte Eintrag; «zur» hebt ihn auf (gelöscht wird nichts).
@@ -462,7 +600,7 @@ const PROC = {
     for (const e of l) await this.write({ fileId: row.key, versionId: e.versionId, stage: e.stage, type: "best", value: "zur" }, { datei: row.datei, bemerkung: bemerkung || "", zurueckgenommen: this.BEST[this.bestArt(e)] });
     /* Wurden beim Übernehmen Aufgaben geschlossen und läuft die Prüfung jetzt wieder: neue Aufgaben für die laufende Stufe (im Hintergrund) */
     if (zu) { const p = this.state(cfg, row), st = p.status === "running" ? p.stages[p.index] : null, users = st ? st.persons.filter(u => !st.votes[u] && !this.isTest(u)) : [];
-      if (users.length) this.bg("Aufgaben zu «" + row.datei + "»", async () => { const r = await this.createTodos(cfg, [{ row, stage: st, users }]); if (r.errors.length) throw new Error(r.errors.join("; ")); }); }
+      if (users.length) this.bg("Aufgaben zu «" + row.datei + "»", async () => { const r = await this.createTodos(cfg, [{ row, stage: st, users }], { neu: true }); if (r.errors.length) throw new Error(r.errors.join("; ")); }); }
     return l.length;
   },
   /* Vorschlag für den Anfangsstand eines Dokuments.
@@ -539,8 +677,8 @@ const PROC = {
     for (const [i, st] of offen.entries()) {
       if (wert === "weiter") continue;
       /* Zurückgewiesene oder mit «nicht i.O.» belastete Stufe: zuerst zurücksetzen, sonst bliebe das Dokument zurückgewiesen */
-      if (i === 0 && (p.status === "rejected" || st.complete || Object.values(st.votes).some(v => v.value === "nok"))) await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "undo" }, { datei: row.datei, grund: "Übersteuert" });
-      await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "close" }, { datei: row.datei, grund: "Übersteuert: " + o.grund });
+      if (i === 0 && (p.status === "rejected" || st.complete || Object.values(st.votes).some(v => v.value === "nok"))) await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "undo" }, { datei: row.datei, grund: "Übersteuert" }, { sicher: true });
+      await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "close" }, { datei: row.datei, grund: "Übersteuert: " + o.grund }, { sicher: true });
     }
     /* Vertretung (Fall 2): die vertretene Person und die Prüfenden der ersten Stufe (in der Regel die Zeichnerin) erhalten eine Aufgabe zur Kenntnis */
     const info = {};
@@ -611,7 +749,7 @@ const PROC = {
     const L = this.linkCfg(cfg), t = await this.ifcOf(row, versionId), sc = IFCLINKS.scan(t.text, L);
     if (!sc.namen.length) return null;
     const lk = await this.linkLookup(cfg, zielOrdnerId, sc.namen), res = IFCLINKS.apply(t.text, L, n => lk.get(n)), b = res.bericht;
-    const links = { gesetzt: b.gesetzt, ersetzt: b.ersetzt, ergaenzt: b.ergaenzt, fehlend: b.fehlend.map(f => ({ name: f.name, grund: f.grund })) };
+    const links = { gesetzt: b.gesetzt, ersetzt: b.ersetzt, ergaenzt: b.ergaenzt, fehlend: b.fehlend.map(f => ({ name: f.name, grund: f.grund })), namen: sc.namen.slice(0, 400) /* alle Dokumente, die das Modell nennt (für «Link zeigt auf eine ersetzte Datei») */ };
     if (!b.gesetzt) return { links, up: null };
     const v = IFCLINKS.verify(t.text, res.text, L);
     if (!v.ok) throw new Error("Die Kontrolle nach dem Eintragen der Links ist fehlgeschlagen (ausser den Links hätte sich etwas geändert). Es wurde nichts abgegeben.");
@@ -620,6 +758,7 @@ const PROC = {
   /* Links nachliefern: dieselbe abgegebene Version nochmals mit den heute bekannten Links schreiben – neue Version beim Empfänger, unsere Version bleibt */
   async linksNach(cfg, row, a) {
     const done = a.done; if (!done) throw new Error("Noch nicht abgegeben.");
+    { const u = this.abgUeberholt(cfg, row, done); if (u) throw new Error("Diese Abgabe ist überholt durch «" + u.name + "». Links lassen sich nur bei der neusten Abgabe nachliefern – sonst läge beim Empfänger die alte Version zuoberst."); }
     const st = this.zielStand(row, done), c = await this.content(st), c0 = await this.content(done), ver = row.fassungen.includes(done.versionId) ? row.file.versionId : c0.tcVersionId;
     if (!ver || !c.zielOrdnerId) throw new Error("Die abgegebene Version oder ihr Zielordner ist nicht mehr auffindbar.");
     if (!await this.zielRecht(a.zielOrdnerId)) throw new Error(this.NO_WRITE(c.zielPfad || ""));
@@ -633,7 +772,8 @@ const PROC = {
   /* Abgegebene Datei beim Empfänger wiederherstellen (gelöscht oder verschoben): dieselbe Version nochmals in denselben Ordner legen, bei Modellen mit den heute bekannten Links */
   async abgRestore(cfg, row, a) {
     const done = a.done; if (!done) throw new Error("Noch nicht abgegeben.");
-    const c0 = await this.content(done), ver = row.fassungen.includes(done.versionId) ? row.file.versionId : c0.tcVersionId;
+    { const u = this.abgUeberholt(cfg, row, done); if (u) throw new Error("Diese Abgabe ist überholt durch «" + u.name + "». Wiederherstellen lässt sich nur die neuste Abgabe – sonst läge beim Empfänger die alte Version zuoberst."); }
+    const c0 = await this.content(done), cS = await this.content(this.zielStand(row, done)), ver = row.fassungen.includes(done.versionId) ? row.file.versionId : c0.tcVersionId;
     if (!ver) throw new Error("Die abgegebene Version ist in Trimble Connect nicht mehr auffindbar.");
     if (!a.zielOrdnerId) throw new Error("Für diese Abgabe ist kein Zielordner gewählt.");
     if (!await this.zielRecht(a.zielOrdnerId)) throw new Error(this.NO_WRITE(c0.zielPfad || ""));
@@ -643,15 +783,47 @@ const PROC = {
     if (!res) res = await TC.rest("files", { method: "POST", body: { parentId: fid, parentType: "FOLDER", fromFileVersionId: ver, mergeExisting: true } });
     const ziel = await this.zielDatei(fid, row.file.name, res);
     if (cfg.tags && ziel.id) { try { await this.tagSet(a.name, ziel.id); } catch (e) { console.warn("Kennung der Abgabe nicht gesetzt", e); } }
-    return this.write({ fileId: row.key, versionId: done.versionId, stage: a.key, type: "arest", value: (ziel.rev ? "v" + ziel.rev : "") + (links && links.fehlend.length ? "l" + links.fehlend.length : "") || "x" }, { datei: row.datei, abgabe: a.name, zielPfad: t.path, zielOrdnerId: fid, zielFileId: ziel.id, zielVersionId: ziel.versionId, zielRevision: ziel.rev, revision: c0.revision ?? null, links, linkText: ["wiederhergestellt", this.linkText(links)].filter(Boolean).join("; ") });
+    return this.write({ fileId: row.key, versionId: done.versionId, stage: a.key, type: "arest", value: (ziel.rev ? "v" + ziel.rev : "") + (links && links.fehlend.length ? "l" + links.fehlend.length : "") || "x" }, { datei: row.datei, abgabe: a.name, zielPfad: t.path, zielOrdnerId: fid, zielFileId: ziel.id, zielVersionId: ziel.versionId, zielRevision: ziel.rev, revision: c0.revision ?? null, links, linkText: ["wiederhergestellt", this.linkText(links)].filter(Boolean).join("; "), altFileId: cS.zielFileId || c0.zielFileId || null, neueDatei: !!(ziel.id && ziel.id !== (cS.zielFileId || c0.zielFileId)) });
+  },
+  /* Ist eine Abgabe überholt? Ja, wenn dasselbe Dokument später für eine andere Abgabe in denselben Ordner des Empfängers abgegeben wurde (dort ist es dieselbe Datei).
+     Ergebnis: { key, name, ev } der neusten späteren Abgabe – oder null. «Links nachliefern» und «Wiederherstellen» gibt es nur bei der neusten Abgabe. */
+  abgUeberholt(cfg, row, done) {
+    if (!done) return null; const ab = this.abgaben(cfg), a0 = ab.find(x => x.key === done.stage); if (!a0 || !a0.zielOrdnerId) return null;
+    const sp = this.eventsOf(row).filter(e => e.type === "adone" && e.ts > done.ts && e.stage !== done.stage && ab.some(x => x.key === e.stage && x.zielOrdnerId === a0.zielOrdnerId)).pop();
+    return sp ? { key: sp.stage, name: (ab.find(x => x.key === sp.stage) || {}).name || "Abgabe", ev: sp } : null;
+  },
+  /* Höchste Version, die wir je in den Ordner dieses Empfängers geschrieben haben (über alle Abgaben des Dokuments) */
+  zielRevMax(cfg, row, zielOrdnerId) { const ab = this.abgaben(cfg); return Math.max(0, ...this.eventsOf(row).filter(e => /^(adone|alink|arest)$/.test(e.type) && ab.some(x => x.key === e.stage && x.zielOrdnerId === zielOrdnerId)).map(e => this.zielRev(e) || 0)); },
+  /* Dokumente, deren Kopie beim Empfänger nach dem Stand des Modells neu angelegt wurde («Wiederherstellen» nach dem Löschen): Der Link im abgegebenen Modell zeigt dann auf die
+     gelöschte Datei. Liefert die Namen der betroffenen Dokumente, die das Modell nennt. Ohne Wiederherstellung seit dem Stand des Modells wird nichts gelesen. */
+  async linkVeraltet(cfg, row, a, st, c) {
+    if (!/\.ifc$/i.test((row.file || {}).name || "")) return [];
+    const keys = this.abgaben(cfg).filter(x => x.zielOrdnerId === a.zielOrdnerId).map(x => x.key), re = this.events.filter(e => e.type === "arest" && e.ts > st.ts && keys.includes(e.stage) && !row.keys.includes(e.fileId));
+    if (!re.length) return [];
+    let namen = (c.links || {}).namen;
+    if (!namen) { try { const c0 = await this.content(a.done), ver = row.fassungen.includes(a.done.versionId) ? row.file.versionId : c0.tcVersionId; namen = ver && typeof IFCLINKS !== "undefined" ? IFCLINKS.scan((await this.ifcOf(row, ver)).text, this.linkCfg(cfg)).namen : []; } catch (e) { console.warn("Links: Modell nicht lesbar", e); namen = []; } }
+    const out = [];
+    for (const e of re) { const r = (this.planRows || []).find(x => !x.mit && x.keys.includes(e.fileId)); if (!r) continue; const ce = await this.content(e); if (ce.neueDatei === false) continue;
+      const hit = namen.find(n => [r.datei].concat(r.namen || []).some(x => String(x).toLowerCase() === String(n).toLowerCase())); if (hit && !out.includes(hit)) out.push(hit); }
+    return out;
+  },
+  /* Abgegebene Modelle (neuste Abgabe je Empfänger), deren Link auf dieses Dokument nach dem Wiederherstellen nicht mehr stimmt */
+  async linkBetroffen(cfg, row, a) {
+    const out = [];
+    for (const r of this.planRows || []) { if (r.mit || !r.file || r === row || !/\.ifc$/i.test(r.file.name)) continue;
+      for (const x of ((this.abgInfo(cfg, r) || {}).list || [])) { if (!x.done || x.done.bestand || x.zielOrdnerId !== a.zielOrdnerId || this.abgUeberholt(cfg, r, x.done)) continue;
+        try { const st = this.zielStand(r, x.done), alt = await this.linkVeraltet(cfg, r, x, st, await this.content(st)); if (alt.some(n => [row.datei].concat(row.namen || []).some(y => String(y).toLowerCase() === String(n).toLowerCase()))) out.push({ row: r, a: x }); } catch (e) { console.warn("Betroffene Modelle", e); } } }
+    return out;
   },
   /* Für ein abgegebenes Modell: Welche fehlenden Links lassen sich heute nachliefern (Dokument liegt inzwischen beim Empfänger), welche fehlen weiter? */
   async linksStand(cfg, row, a) {
-    if (!a.done || !this.linkFehl(row, a.done)) return null;
-    const c = await this.content(this.zielStand(row, a.done)), miss = ((c.links || {}).fehlend || []).map(f => f.name); if (!miss.length) return null;
+    if (!a.done || a.done.bestand || this.abgUeberholt(cfg, row, a.done)) return null; /* überholte Abgaben: nichts nachzuliefern */
+    const st0 = this.zielStand(row, a.done), fehl = this.linkFehl(row, a.done), nachRest = this.events.some(e => e.type === "arest" && e.ts > st0.ts && !row.keys.includes(e.fileId));
+    if (!fehl && !nachRest) return null;
+    const c = await this.content(st0), alt = nachRest ? await this.linkVeraltet(cfg, row, a, st0, c) : [], miss = (fehl ? (c.links || {}).fehlend || [] : []).map(f => f.name); if (!miss.length && !alt.length) return null;
     const lk = await this.linkLookup(cfg, a.zielOrdnerId, miss), by = new Map(); for (const r of this.planRows || []) for (const n of [r.datei].concat(r.namen || [])) if (n && !by.has(n.toLowerCase())) by.set(n.toLowerCase(), r.mit || r);
     const stand = n => { const r = by.get(n.toLowerCase()); if (!r) return "nicht im Modellplan"; if (!r.file) return "noch nicht geliefert"; const st = (r.proc || this.state(cfg, r)).status; return st === "released" ? "freigegeben, aber noch nicht abgegeben" : st === "rejected" ? "zurückgewiesen" : st === "running" || st === "unassigned" ? "noch in Prüfung" : "noch nicht geprüft"; };
-    return { jetzt: miss.filter(n => lk.get(n).link), weiter: miss.filter(n => !lk.get(n).link).map(n => ({ name: n, stand: stand(n) })) };
+    return { jetzt: miss.filter(n => lk.get(n).link).concat(alt.filter(n => !miss.includes(n))), weiter: miss.filter(n => !lk.get(n).link).map(n => ({ name: n, stand: stand(n) })), ersetzt: alt };
   },
   /* Welche abgegebenen Modelle warten auf einen Link zu einem Dokument, das inzwischen beim Empfänger liegt? */
   async linksMoeglich(cfg, rows) {
@@ -665,8 +837,10 @@ const PROC = {
     const bAbg = this.bestList(row).filter(e => this.bestArt(e) === "abg");
     const evs = this.eventsOf(row).filter(e => e.type === "adone" || e.type === "alink" || e.type === "arest").concat(bAbg).sort((x, y) => y.ts - x.ts), out = [];
     for (const e of evs) { const c = await this.content(e); out.push({ ev: e, c, rev: this.zielRev(e) || c.zielRevision || null }); }
-    const seen = new Set();
+    /* Geprüft wird je Ordner des Empfängers nur der neuste Eintrag: Ältere Einträge (z. B. die gelöschte Datei vor dem Wiederherstellen) sind damit erledigt */
+    const seen = new Set(), ort = new Set();
     for (const n of out) { const id = n.c.zielFileId; if (!id || seen.has(id)) continue; seen.add(id);
+      const o = n.c.zielPfad || n.c.zielOrdnerId || ""; if (ort.has(o)) continue; ort.add(o); n.neuste = true;
       try { const f = await TC.rest("files/" + encodeURIComponent(id)); n.jetzt = this.revNum(f); n.fremd = !!(f && f.versionId && n.c.zielVersionId && f.versionId !== n.c.zielVersionId); }
       catch (e) { n.fehlt = /^HTTP 404/.test(e.message) && !(TC.lastFiles || []).some(x => x.id === id); /* nur melden, wenn die Datei auch in der Dateiliste fehlt */ } }
     return out;
@@ -680,7 +854,7 @@ const PROC = {
         all.push({ am: e.ts, datei: c.datei || row.datei, art: row.art || "Modell", abgabe: c.abgabe || name(e.stage), version: (this.zielRev(e) || c.zielRevision) ? "V" + VNR(this.zielRev(e) || c.zielRevision) : "–", standPlaner: c.revision ? "Version " + VNR(c.revision) : row.revOf && row.revOf(e.versionId) ? "Version " + VNR(row.revOf(e.versionId)) : "", ordner: root && c.zielPfad.startsWith(root.path) ? c.zielPfad.slice(root.path.length) || "/" : c.zielPfad, bemerkung: c.linkText || "", k: c.zielPfad + "|" + (c.datei || row.datei) }); } }
     all.sort((x, y) => y.am - x.am);
     /* Bemerkung «ersetzt V1 (Vorabzug)»: die nächstältere Abgabe derselben Datei */
-    for (let i = 0; i < all.length; i++) { const prev = all.slice(i + 1).find(x => x.k === all[i].k); if (prev && prev.version !== all[i].version) all[i].bemerkung = ["ersetzt " + prev.version + (prev.abgabe !== all[i].abgabe ? " (" + prev.abgabe + ")" : ""), all[i].bemerkung].filter(Boolean).join("; "); }
+    for (let i = 0; i < all.length; i++) { const prev = all.slice(i + 1).find(x => x.k === all[i].k); if (prev && prev.version !== all[i].version && !/^Ersatz: /.test(all[i].bemerkung)) all[i].bemerkung = ["ersetzt " + prev.version + (prev.abgabe !== all[i].abgabe ? " (" + prev.abgabe + ")" : ""), all[i].bemerkung].filter(Boolean).join("; "); }
     const seen = new Set(), aktuell = all.filter(x => !seen.has(x.k) && seen.add(x.k)).sort((x, y) => x.ordner.localeCompare(y.ordner, "de") || x.datei.localeCompare(y.datei, "de"));
     /* Eigener Abschnitt: vor der Einführung abgegeben (Bestand) – ohne Nachweis der Extension */
     const bestand = [];
@@ -709,6 +883,8 @@ const PROC = {
   /* Nach einer Prüfung oder einem Abschluss: nächste Stufe bzw. Rückweisung melden (einmal je Version) */
   async notifyNext(cfg, row) {
     const nameOf = id => this.nameOf(id);
+    /* Zuerst das Protokoll neu lesen: Gibt es inzwischen einen passenden Eintrag (anderes Fenster, andere Person), wird keine zweite Aufgabe angelegt */
+    try { await this.load(); } catch (e) { console.warn("Protokoll vor dem Benachrichtigen", e); }
     const st = this.state(cfg, row), fileId = row.key, versionId = row.fassung, errors = [], todos = {};
     let stage = null, targets = [], title = "", text = "", days = 7;
     if (st.status === "running" && !st.stages[st.index].notify) {
@@ -723,9 +899,53 @@ const PROC = {
       text = "Das Modell «" + row.datei + "» wurde in der Stufe «" + s.name + "» zurückgewiesen. Bitte überarbeiten und als neue Version hochladen; die Prüfung beginnt dann wieder bei der ersten Stufe.\n\nPrüfungen:\n" + lines.join("\n");
     }
     if (!stage) return { sent: 0, errors };
-    await Promise.all(targets.map(async u => { if (this.isTest(u)) return; try { const t = await this.todo(title, text, u, days); todos[u] = t.id; } catch (e) { errors.push(nameOf(u) + ": " + e.message); } }));
+    if (stage !== "rej") this.markLauf(cfg, row);
+    const echte = targets.filter(u => !this.isTest(u));
+    await Promise.all(echte.map(async u => { try { const t = await this.todo(title, text, u, days); todos[u] = t.id; } catch (e) { errors.push(nameOf(u) + ": " + e.message); } }));
+    /* Konnte keine einzige Aufgabe angelegt werden (z. B. Störung bei Trimble Connect), wird nichts festgehalten: Beim nächsten Öffnen wird es nachgeholt */
+    if (echte.length && !Object.keys(todos).length) return { sent: 0, errors, stage };
     await this.write({ fileId, versionId, stage, type: "notify" }, { todos, datei: row.datei });
     return { sent: Object.keys(todos).length, errors, stage };
+  },
+  /* Beim Öffnen: fehlende Aufgaben «Zurückgewiesen» nachholen. Wer in der ersten Stufe steht und noch keine Aufgabe zur geltenden Rückweisung hat, erhält eine. Ohne Doppel:
+     Das Protokoll wird vor dem Anlegen neu gelesen. */
+  async rejNachholen(cfg, rows) {
+    let sent = 0, frisch = false; const errors = [];
+    const fehlt = async row => { const p = this.state(cfg, row); if (p.status !== "rejected" || p.bestand) return null;
+      const an = (p.stages[0].persons || []).filter(u => !this.isTest(u)); if (!an.length) return null;
+      const have = {}; for (const n of p.rejectNotifies || []) { try { Object.assign(have, (await this.content(n)).todos || {}); } catch (e) { /* Eintrag nicht lesbar */ } }
+      const users = an.filter(u => !have[u]); return users.length ? { p, users } : null; };
+    for (const row of rows) {
+      if (!row.file || row.mit) continue; let x = await fehlt(row); if (!x) continue;
+      if (!frisch) { frisch = true; await this.load(); x = await fehlt(row); if (!x) continue; }
+      const s = x.p.stages[x.p.index], lines = [], todos = {};
+      for (const v of Object.values(s.votes)) { const c = await this.content(v); lines.push("- " + this.nameOf(v.user) + ": " + this.VOTES[v.value] + (c.kommentar ? " – " + c.kommentar : "")); }
+      for (const u of x.users) { try { const t = await this.todo("Zurückgewiesen: " + row.datei, "Das Dokument «" + row.datei + "» wurde in der Stufe «" + s.name + "» zurückgewiesen. Bitte überarbeiten und als neue Version hochladen; die Prüfung beginnt dann wieder bei der ersten Stufe.\n\nPrüfungen:\n" + lines.join("\n"), u, 7); todos[u] = t.id; sent++; } catch (e) { errors.push(this.nameOf(u) + " (" + row.datei + "): " + e.message); } }
+      if (Object.keys(todos).length) await this.write({ fileId: row.key, versionId: row.fassung, stage: "rej", type: "notify" }, { todos, datei: row.datei, nachtrag: true });
+    }
+    return { sent, errors };
+  },
+  /* Beim Öffnen: Aufgaben zu erledigten Stufen schliessen. Betrifft Stufen, die ohne alle Prüfungen abgeschlossen wurden (vorzeitig, übersteuert) oder zu denen es mehrere
+     Benachrichtigungen gibt (z. B. doppelt angelegt aus zwei Fenstern). Einmal je Stufe: festgehalten als Ereignis «todos» mit Wert e<Anzahl>.
+     all = auch Aufgaben, die andere angelegt haben (für Berechtigte); sonst nur die eigenen. Höchstens 30 Stufen je Aufruf. */
+  async closeDoneTodos(cfg, rows, all) {
+    let closed = 0, n = 0; const errors = [];
+    for (const row of rows) {
+      if (!row.file || row.mit || n >= 30) continue; const p = this.state(cfg, row); if (p.bestand || p.nicht || p.choose) continue;
+      const evs = this.eventsOf(row);
+      for (const st of p.stages) {
+        if (!st.complete || st.bestand) continue; const ns = (st.notifies || []).filter(x => all || x.user === TC.user.id); if (!ns.length) continue;
+        if (!st.closedBy && (st.notifies || []).length < 2) continue; /* normaler Abschluss mit einer Benachrichtigung: Jede Person hat ihre Aufgabe beim Melden selbst geschlossen */
+        const seit = Math.max(st.doneTs || 0, ...ns.map(x => x.ts));
+        if (evs.some(m => m.type === "todos" && m.stage === st.key && row.fassungen.includes(m.versionId) && /^e\d+$/.test(m.value) && m.ts >= seit)) continue;
+        n++; let cnt = 0, ok = true; const ids = new Set();
+        for (const x of ns) { try { for (const id of Object.values((await this.content(x)).todos || {})) ids.add(id); } catch (e) { /* Eintrag nicht lesbar */ } }
+        for (const id of ids) { try { await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); cnt++; } catch (e) { ok = false; errors.push(row.datei + ": " + e.message); } }
+        closed += cnt;
+        if (ok) await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "todos", value: "e" + cnt }, { grund: "Stufe abgeschlossen – offene Aufgaben geschlossen", datei: row.datei });
+      }
+    }
+    return { closed, errors };
   },
   /* Neue Version geliefert, bevor die alte fertig geprüft war: offene ToDos der alten Version schliessen (einmal je Version) */
   async closeOldTodos(rows, all) {
@@ -762,9 +982,13 @@ const PROC = {
     }
     return list;
   },
-  async createTodos(cfg, list) {
+  async createTodos(cfg, list, opt) {
     let sent = 0; const errors = [];
+    /* Vor dem Anlegen den neusten Stand lesen und nur anlegen, was dann noch fehlt (kein Doppel aus zwei Fenstern) */
+    /* opt.neu: Aufgaben werden bewusst neu angelegt (die früheren wurden geschlossen) – dann ohne diesen Abgleich */
+    if (list.length && !(opt && opt.neu)) { try { await this.load(); list = (await this.missingTodos(cfg, list.map(x => x.row))).map(x => { const w = list.find(y => y.row === x.row); x.users = x.users.filter(u => w.users.includes(u)); return x; }).filter(x => x.users.length); } catch (e) { console.warn("Aufgaben: Stand nicht lesbar", e); } }
     for (const { row, stage: s, users } of list) {
+      this.markLauf(cfg, row);
       const ag = (this.abgInfo(cfg, row) || {}).cur, todos = {}, title = s.name + (ag ? " (" + ag.name + ")" : "") + ": " + row.datei, text = "Das Dokument «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»" + (ag ? ", Abgabe «" + ag.name + "»" : "") + "). Bitte in Trimble Connect unter «Prüfung & Freigabe» das Dokument öffnen, prüfen und das Ergebnis melden.";
       for (const u of users) { try { const t = await this.todo(title, text, u, s.frist); todos[u] = t.id; sent++; } catch (e) { errors.push(this.nameOf(u) + " (" + row.datei + "): " + e.message); } }
       if (Object.keys(todos).length) await this.write({ fileId: row.key, versionId: row.fassung, stage: s.key, type: "notify" }, { todos, datei: row.datei, nachtrag: true });
@@ -808,9 +1032,20 @@ const PROC = {
      zum Ausarbeiten und liefert das erstellte Thema – oder null bei Abbruch (dann wird nichts gespeichert). */
   async vote(cfg, row, val, comment, opt) {
     opt = opt || {};
+    /* Dieselbe Meldung läuft schon (Doppelklick): nicht ein zweites Mal speichern */
+    const lk = row.key + "|" + row.fassung + "|" + TC.user.id; this._voting = this._voting || new Set();
+    if (this._voting.has(lk)) return { saved: false, cancelled: true, doppelt: true, message: "Deine Prüfung wird gerade gespeichert …" };
+    this._voting.add(lk);
+    try { return await this.vote1(cfg, row, val, comment, opt); } finally { this._voting.delete(lk); }
+  },
+  async vote1(cfg, row, val, comment, opt) {
     await this.load(); // neuesten Stand holen, bevor geschrieben wird
     const before = this.state(cfg, row), st = before.stages[before.index], me = TC.user.id;
-    if (before.status !== "running" || !st.persons.includes(me)) return { saved: false, message: "Der Stand hat sich in der Zwischenzeit geändert; deine Prüfung wurde nicht gespeichert." };
+    /* Eigene, eben gespeicherte Meldung erkennen (gleiche Version, gleiches Ergebnis, gleiche Bemerkung, in den letzten zwei Minuten): Sie ist gespeichert – nicht «nicht gespeichert» melden */
+    const eben = this.eventsOf(row).filter(e => e.type === "vote" && e.user === me && row.fassungen.includes(e.versionId)).pop(), schon = !!eben && eben.value === val && Date.now() - eben.ts < 120000 && String(((await this.content(eben)).kommentar) || "") === String(comment || "");
+    /* opt.stufe: die Stufe, die das Fenster beim Melden zeigte. Läuft inzwischen eine andere Stufe (z. B. in einem zweiten Fenster gemeldet), gilt die Meldung nicht für diese. */
+    if (before.status !== "running" || !st.persons.includes(me) || (opt.stufe && st.key !== opt.stufe)) return schon ? { saved: true, schon: true, notified: true, message: "Deine Prüfung ist gespeichert." } : { saved: false, message: "Der Stand hat sich in der Zwischenzeit geändert; deine Prüfung wurde nicht gespeichert." };
+    if (schon && st.votes[me] === eben) return { saved: true, schon: true, notified: true, message: "Deine Prüfung ist gespeichert." };
     const content = { kommentar: comment, datei: row.datei, stufe: st.name }, prev = st.votes[me];
     if (opt.extra) Object.assign(content, opt.extra);
     let msg = "Deine Prüfung ist gespeichert.";
@@ -830,6 +1065,7 @@ const PROC = {
         msg += " Das BCF-Thema wurde erstellt" + (t.hinweis ? " (" + t.hinweis + ")" : "") + ".";
       }
     }
+    this.markLauf(cfg, row);
     await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "vote", value: val }, content);
     /* Gespeichert ist die Prüfung mit dem Eintrag. Eigene Aufgabe schliessen, nächste Stufe benachrichtigen und Kennungen folgen gleichzeitig im Hintergrund. */
     this.bg("Aufgaben und Kennungen zu «" + row.datei + "»", async () => {
@@ -845,7 +1081,9 @@ const PROC = {
   /* Eigenes ToDo nach der Prüfung abschliessen (wenn eines angelegt wurde) */
   async closeOwnTodo(stageState) {
     if (!stageState.notify) return;
-    try { const id = (await this.stageTodos(stageState))[TC.user.id]; if (id) await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); } catch (e) { console.warn("ToDo nicht geschlossen", e); }
+    /* alle eigenen Aufgaben dieser Stufe schliessen – auch eine doppelt angelegte */
+    const ids = new Set(); for (const e of stageState.notifies || [stageState.notify]) { try { const id = ((await this.content(e)).todos || {})[TC.user.id]; if (id) ids.add(id); } catch (x) { /* Eintrag nicht lesbar */ } }
+    for (const id of ids) { try { await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); } catch (e) { console.warn("ToDo nicht geschlossen", e); } }
   },
 
   /* ---- Prüfstatus als Tag an der Datei (sichtbar im Explorer von Trimble Connect, Spalte «Tags») ---- */
@@ -868,7 +1106,8 @@ const PROC = {
   /* Ordner der Empfänger (Zielordner der Abgaben) als Pfade */
   zielPfade(cfg) { return this.abgaben(cfg).map(a => a.zielOrdnerId && (TC.folders || []).find(f => f.id === a.zielOrdnerId)).filter(Boolean).map(f => f.path); },
   tagText(cfg, row) {
-    const p = this.state(cfg, row); if (!row.file || p.status === "none") return null;
+    /* Begleitdateien (eigene Zeile im Modellplan) tragen den Stand ihres Hauptdokuments */
+    const q = row.mit && row.mit.file ? row.mit : row, p = this.state(cfg, q); if (!row.file || p.status === "none") return null;
     if (p.status === "released") return "Freigegeben";
     if (p.status === "rejected") return "Abgelehnt";
     return (p.stages[p.index] || {}).name || null;
@@ -911,17 +1150,22 @@ const PROC = {
       const abName = k => (this.abgaben(cfg).find(a => a.key === k) || {}).name || "";
       const has = kurz ? this._tagC.has : new Map(); // Datei-ID -> [Tag]
       if (!kurz) { await Promise.all(all.map(async t => { for (const o of (await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects") || [])) { const id = o.id || (o.object && o.object.id); if (id) (has.get(id) || has.set(id, []).get(id)).push(t); } })); this._tagC = { all, has, ts: Date.now() }; }
-      const add = new Map(), del = new Map(); let n = 0;
+      const add = new Map(), del = new Map(), fertig = new Set(); let n = 0;
       for (const row of rows) {
         if (!row.file) continue;
         /* Begleitdateien (z. B. ABS oder DWG zum PDF) übernehmen die Abgaben ihres Hauptdokuments */
         /* Bestand: Kennungen nur, wenn sie beim Übernehmen gewünscht wurden (Wert endet auf «k»); sonst bleibt die Datei, wie sie ist */
         const bl = this.bestList(row.mit || row), bCur = bl.find(e => (row.mit || row).fassungen.includes(e.versionId)); if (bCur && !/k$/.test(bCur.value)) continue;
         const text = this.tagText(cfg, row), dones = this.eventsOf(row.mit || row).filter(e => e.type === "adone" && abName(e.stage)).concat(bl.filter(e => this.bestArt(e) === "abg" && /k$/.test(e.value) && abName(e.stage))).sort((x, y) => x.ts - y.ts), last = dones[dones.length - 1];
-        for (const id of row.keys.slice(1)) {
+        /* Begleitdateien, die im Modellplan keine eigene Zeile haben (z. B. «Plan.pdf / .dwg»): dieselben Kennungen wie das Hauptdokument – unsere Datei und die Kopien beim Empfänger */
+        const begl = new Map(); if (!row.mit) for (const f of row.begleit || []) { const nm = f.name.toLowerCase(); begl.set(f.id, f.id); for (const x of TC.lastFiles || []) if (x.name.toLowerCase() === nm && inZiel(x.id)) begl.set(x.id, f.id); }
+        for (const k of row.keys.slice(1)) begl.delete(k);
+        for (const id of row.keys.slice(1).concat([...begl.keys()])) {
+          if (fertig.has(id)) continue; fertig.add(id);
           /* Gewünschte Kennungen dieser Datei */
-          const want = [];
-          if (inZiel(id)) { const p = pathOf.get(id), d = dones.filter(e => { const a = this.abgaben(cfg).find(x => x.key === e.stage), f = a && (TC.folders || []).find(x => x.id === a.zielOrdnerId); return f && p.startsWith(f.path); }).pop(); if (d) want.push(abName(d.stage)); }
+          const want = [], bg = begl.has(id);
+          if (bg && !inZiel(id)) { if (text) want.push(text); if (last) want.push(this.TAG_ABG + abName(last.stage)); }
+          else if (inZiel(id)) { const p = pathOf.get(id), d = dones.filter(e => { const a = this.abgaben(cfg).find(x => x.key === e.stage), f = a && (TC.folders || []).find(x => x.id === a.zielOrdnerId); return f && p.startsWith(f.path); }).pop(); if (d) want.push(abName(d.stage)); }
           else { if (text && row.sameIds.includes(id)) want.push(text); /* andere Fassungen tragen keinen Status */ if (last && id === row.file.id) want.push(this.TAG_ABG + abName(last.stage)); }
           const vars = want.map(w => this.tagVariants(w)), all2 = vars.flat();
           for (const t of has.get(id) || []) if (!all2.includes(t.label)) (del.get(t.id) || del.set(t.id, []).get(t.id)).push(id);
@@ -1043,8 +1287,14 @@ const PROC = {
   /* Prüfmöglichkeiten im 3D-Viewer (Farben sv, IDS ids, Vergleich rev, Dokumente docs, Kollisionen clash): je Projekt ein- oder ausgeschaltet; Vorgabe ein */
   VIEWER: { sv: "Farben (Farbansichten)", ids: "IDS-Prüfung", rev: "Vergleich mit älterer Version", docs: "Dokumente im Modell", clash: "Kollisionsprüfung" },
   viewerOn(cfg, key) { return !(cfg && cfg.viewer && cfg.viewer[key] === false); },
+  /* Welche freiwilligen Prüfungen im 3D-Viewer hat die Person für diese Version nicht gemacht? Liste von Texten (für «Gemeldet ohne …»).
+     Farbansichten zählen nur, wenn in den Einstellungen Farbansicht-Dateien hinterlegt sind; beides nur, wenn die Prüfmöglichkeit eingeschaltet ist. */
+  fehlendePruefungen(keys, fassungen, user, cfg) {
+    const m = this.myChecks(keys, fassungen, user), svDa = !!cfg && ((cfg.svFileIds || []).length > 0 || !!cfg.svFileId);
+    return [m.sv || !this.viewerOn(cfg, "sv") || !svDa ? null : "Prüfung der Farbansichten", m.ids || !this.viewerOn(cfg, "ids") ? null : "IDS-Prüfung"].filter(Boolean);
+  },
   async askSkipped(keys, fassungen, user, cfg) {
-    const m = this.myChecks(keys, fassungen, user), miss = [m.sv || !this.viewerOn(cfg, "sv") ? null : "Prüfung der Farbansichten", m.ids || !this.viewerOn(cfg, "ids") ? null : "IDS-Prüfung"].filter(Boolean);
+    const m = this.myChecks(keys, fassungen, user), miss = this.fehlendePruefungen(keys, fassungen, user, cfg);
     if (!miss.length) return [];
     const esc = TC.esc, both = miss.length === 2;
     return new Promise(res => {

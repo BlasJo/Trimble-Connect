@@ -97,7 +97,9 @@ const PLAN = {
       const lead = grp.find(r => this.ext(r.datei) === "pdf") || grp[0];
       for (const r of grp) if (r !== lead) r.mit = lead;
       const seen = new Set([lead.datei.toLowerCase()]);
-      lead.begleit = files.filter(f => this.base(f.name) === b && this.ext(f.name) !== "ifc" && !TC.inData(f.path)).sort((x, y) => String(y.modifiedOn).localeCompare(String(x.modifiedOn)))
+      /* Kopien in den Zielordnern der Abgaben zählen nicht als Begleitdatei: Sonst gälte nach der ersten Abgabe die Kopie beim Empfänger als «unsere» Begleitdatei
+         (sie ist die zuletzt geänderte) – und die nächste Abgabe legte sie in einen Ordner «Ziel/Ziel/…», während am richtigen Ort die alte Datei bliebe */
+      lead.begleit = files.filter(f => this.base(f.name) === b && this.ext(f.name) !== "ifc" && !TC.inData(f.path) && !inZ(f)).sort((x, y) => String(y.modifiedOn).localeCompare(String(x.modifiedOn)))
         .filter(f => { const k = f.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); begleitNames.add(k); return true; });
     }
     for (const row of rows) row.proc = PROC.state(cfg, row);
