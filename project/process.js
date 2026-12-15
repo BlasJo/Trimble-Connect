@@ -287,10 +287,10 @@ const PROC = {
   /* Kompakte Stufenanzeige mit Kreisen; bei mehreren Personen je ein kleiner Kreis pro Person */
   stepsHtml(p, fmtDate, checks) {
     const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-    const sym = { g: "✓", o: "✓", r: "✕" }, vk = { ok: "g", okb: "o", nok: "r" };
+    const sym = { g: "✓", o: "✓", r: "✕", w: "!" }, vk = { ok: "g", okb: "o", nok: "r" };
     return '<div class="steps">' + p.stages.map((st, i) => {
       const k = this.stageKind(st, i === p.index), n = Object.keys(st.votes).length;
-      const txt = st.bestand ? "vor Einführung – nicht in der Extension geprüft" : st.complete ? ({ g: "i.O.", o: "i.O. mit Bemerkungen", r: "zurückgewiesen – Überarbeitung" }[k]) + (fmtDate && st.doneTs ? " · " + fmtDate(st.doneTs) : "") : (i === p.index ? (st.persons.length ? n + " von " + st.persons.length + " geprüft" : "niemand zugewiesen") : "offen");
+      const txt = st.bestand ? "vor Einführung – nicht in der Extension geprüft" : st.complete ? ({ g: "i.O.", o: "i.O. mit Bemerkungen", r: "zurückgewiesen – Überarbeitung", w: "übersteuert – nicht geprüft" }[k] || "abgeschlossen") + (fmtDate && st.doneTs ? " · " + fmtDate(st.doneTs) : "") : (i === p.index ? (st.persons.length ? n + " von " + st.persons.length + " geprüft" : "niemand zugewiesen") : "offen");
       let h = '<div class="st" title="' + esc(st.name + ": " + txt) + '"><span class="ci ' + k + '">' + (sym[k] || (i + 1)) + '</span><div><b>' + esc(st.name) + '</b><span class="mut">' + esc(txt) + '</span>';
       /* Wer hat geprüft – mit Zugang zur Bemerkung und zum BCF */
       const who = (st.bestand ? [] : st.persons).map(u => {

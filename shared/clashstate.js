@@ -45,7 +45,7 @@ const CLASHSTATE = {
     if (!z) return "";
     const n = z.offen + z.akzeptiert + z.fehlalarm + z.unbeurteilt;
     if (!n) return "keine Kollision";
-    return [z.unbeurteilt ? z.unbeurteilt + " nicht beurteilt" : "", z.offen + " offen", z.akzeptiert + " akzeptiert", z.fehlalarm + " Fehlalarm"].filter(Boolean).join(" · ");
+    return [z.unbeurteilt ? z.unbeurteilt + " zu beurteilen" : "", z.offen + " offen", z.akzeptiert + " akzeptiert", z.fehlalarm + " Fehlalarm"].filter(Boolean).join(" · ");
   },
   /* Abgeschlossene Kollisionsprüfungen einer Fassung, älteste zuerst: [{ ts, user, stage, offen, akzeptiert, fehlalarm, unbeurteilt, event }] */
   checksOf(keys, fassungen, events) {
@@ -118,7 +118,8 @@ const CLASHSTATE = {
   spalte(cfg, row, rows) {
     const z = this.zustand(cfg, row, rows); if (!z.art) return null;
     if (z.art === "ok") return { text: "geprüft · 0 offen", cls: "p-ok", tip: this.zahlenText(z.last) };
-    if (z.art === "offen") return { text: z.offen + " offen", cls: "p-bad", tip: this.zahlenText(z.last) };
+    /* «zu beurteilen» = noch von niemandem beurteilt; «offen» = als Fehler beurteilt und nicht behoben */
+    if (z.art === "offen") return { text: [z.last.unbeurteilt ? z.last.unbeurteilt + " zu beurteilen" : "", z.last.offen ? z.last.offen + " offen" : ""].filter(Boolean).join(" · "), cls: z.last.offen ? "p-bad" : "p-wait", tip: this.zahlenText(z.last) };
     if (z.art === "veraltet") return { text: "veraltet", cls: "p-wait", tip: this.veraltetText(z) + ". Bitte erneut prüfen." + (z.last ? " Letzter Stand: " + this.zahlenText(z.last) + "." : "") };
     return this.hatRegeln(cfg, row) && this.vorPflicht(cfg, row) ? { text: "fehlt", cls: "p-n", tip: "Für diese Version gibt es noch keine abgeschlossene Kollisionsprüfung. Pflicht in «" + this.pflicht(cfg, row).name + "»." } : null;
   },
