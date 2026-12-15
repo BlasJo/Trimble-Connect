@@ -459,3 +459,17 @@ dialog.abflow{max-width:min(760px,94vw)}.absteps{list-style:none;display:flex;ga
 
 /* Meine Aufgaben: Sammel-Prüfung */
 .minebar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 8px}.minecb{width:17px;height:17px}
+/* Einführung im laufenden Projekt: Bestand (grau statt grün) und Assistent «Bestand übernehmen» */
+.pill.p-best{background:#E5E5EA;color:#48484A;border:1px solid #C7C7CC;padding:0 8px}.d.b{background:#AEAEB2}.ci.b{background:#C7C7CC;color:#fff}
+.abbest{color:#636366;font-weight:600}.dban.best{background:#F2F2F7;border-color:#C7C7CC}
+dialog.einfdlg{width:min(1320px,97vw);height:90vh;max-height:92vh;padding:0;overflow:hidden}dialog.einfdlg[open]{display:flex;flex-direction:column}
+.einfdlg .ehead{display:flex;align-items:center;gap:18px;padding:12px 18px;border-bottom:1px solid var(--line)}.einfdlg .ehead h2{margin:0;white-space:nowrap}.einfdlg .sp{flex:1}
+.esteps{display:flex;flex-wrap:wrap;gap:6px 18px;list-style:none;margin:0;padding:0;font-size:13px;color:var(--mut)}.esteps li{display:flex;align-items:center;gap:7px}
+.esteps li b{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#E5E5EA;color:#636366;font-size:12px}.esteps li.on{color:var(--ink);font-weight:600}.esteps li.on b{background:var(--red);color:#fff}.esteps li.done b{background:var(--ok);color:#fff}.esteps small{display:block;font-weight:400;color:var(--mut);font-size:11.5px}
+.einfdlg .ebody{flex:1;min-height:0;overflow:auto;padding:12px 18px;display:flex;flex-direction:column}.einfdlg .efoot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 18px;border-top:1px solid var(--line);background:var(--pan)}
+.eform{max-width:860px}.eform .srow{display:grid;grid-template-columns:230px minmax(0,1fr);gap:6px 16px;padding:10px 0;border-top:1px solid #EFEFF4}.eform .srow .l{font-weight:600}.eform .srow .l small{display:block;font-weight:400;color:var(--mut);font-size:12px}.eform .srow .h{color:var(--mut);font-size:12.5px;margin-top:4px}.eform .abopt{margin:0 0 6px}
+.ebar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px;font-size:13px}.ebar .esam{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:6px;background:#FFF7DD;border:1px solid #E0B960}.ebar .esam.aus{background:none;border-color:transparent;color:var(--mut)}
+.etbl{flex:1;min-height:0;max-height:none}.etbl table{width:100%}.etbl th{position:sticky;top:0;z-index:1}.etbl td{vertical-align:top;white-space:normal}.etbl td.edok{overflow-wrap:anywhere;min-width:220px}.etbl td.nw{white-space:nowrap}.etbl tr.sel td{background:#FFFBEA}.etbl tr.eleer td,.etbl tr.edone td{color:var(--mut);background:#FAFAFC}
+.etbl select{font-size:12.5px;padding:2px 4px;max-width:210px}.etbl select.e-abg,.etbl select.e-frei{background:#F2F2F7;font-weight:600}.etbl select.e-nicht{color:var(--mut)}.evl{white-space:nowrap;margin-bottom:3px}
+.esum{display:flex;flex-wrap:wrap;gap:10px}.esum .ek{border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-width:150px}.esum .ek b{display:block;font-size:22px}.esum .ek span{font-size:12.5px;color:var(--mut)}.esum .ek.e-abg,.esum .ek.e-frei{background:#F2F2F7}table.esabg{width:auto}table.esabg td{padding:2px 14px 2px 0}
+.eprog{height:10px;border-radius:99px;background:#E5E5EA;overflow:hidden;margin:8px 0 12px}.eprog i{display:block;height:100%;background:var(--ok);transition:width .2s}

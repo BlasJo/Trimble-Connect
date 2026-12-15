@@ -604,7 +604,8 @@ async function renderProc(text) {
   h += '<p><b>' + esc(row.dateiText || row.datei) + '</b><br>' + esc([row.objekt, row.modell, row.bauteil].filter(Boolean).join(" · ")) + (row.due ? '<br>Termin: ' + fmtDate(row.due) : '') + '</p>';
   if (!massgebend()) h += '<div class="warn">Achtung: Geöffnet ist nicht die massgebende, neueste Version dieses Dokuments. Eine Prüfung kann nur für die massgebende Version gemeldet werden.</div>';
   h += PROC.stepsHtml(p, fmtDate, []);
-  if (p.status === "released") h += '<div class="hint"><b>Freigegeben.</b> Alle Stufen sind für diese Version abgeschlossen.</div>';
+  if (p.status === "released") h += '<div class="hint">' + (p.bestand ? '<b>Bestand.</b> Vor der Einführung übernommen – nicht in der Extension geprüft.' : '<b>Freigegeben.</b> Alle Stufen sind für diese Version abgeschlossen.') + '</div>';
+  if (p.nicht) h += '<div class="hint"><b>Nicht übernommen.</b> Diese Version wurde bei der Einführung nicht übernommen und wird nicht geprüft.</div>';
   if (p.status === "rejected") h += '<div class="warn"><b>Zurückgewiesen in «' + esc(cur.name) + '».</b> Die Prüfung beginnt neu, sobald eine neue Version hochgeladen ist.</div>';
   if (p.status === "unassigned") h += '<div class="warn"><b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b> Zuweisung in der Übersicht «Prüfung &amp; Freigabe».</div>';
   for (const st of p.stages.slice(0, p.status === "released" ? p.stages.length : p.index + 1)) {

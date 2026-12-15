@@ -207,6 +207,8 @@ const PROC = {
   /* Ergebnis einer Stufe als Farbe: g = i.O., o = i.O. mit Bemerkungen, r = zurückgewiesen, c = läuft, "" = offen */
   stageKind(st, isCur) {
     const vals = Object.values(st.votes).map(v => v.value);
+    /* Bestand (vor Einführung übernommen): eigenes, graues Zeichen – nicht «geprüft» */
+    if (st.bestand) return "b";
     /* Ohne eine einzige Prüfung abgeschlossen (übersteuert): eigenes Zeichen, damit es nicht wie «geprüft» aussieht */
     if (st.complete && st.closedBy && !vals.length) return "w";
     if (st.complete) return st.result === "nok" ? "r" : (vals.includes("okb") ? "o" : "g");
@@ -226,10 +228,10 @@ const PROC = {
     const sym = { g: "✓", o: "✓", r: "✕" }, vk = { ok: "g", okb: "o", nok: "r" };
     return '<div class="steps">' + p.stages.map((st, i) => {
       const k = this.stageKind(st, i === p.index), n = Object.keys(st.votes).length;
-      const txt = st.complete ? ({ g: "i.O.", o: "i.O. mit Bemerkungen", r: "zurückgewiesen – Überarbeitung" }[k]) + (fmtDate && st.doneTs ? " · " + fmtDate(st.doneTs) : "") : (i === p.index ? (st.persons.length ? n + " von " + st.persons.length + " geprüft" : "niemand zugewiesen") : "offen");
+      const txt = st.bestand ? "vor Einführung – nicht in der Extension geprüft" : st.complete ? ({ g: "i.O.", o: "i.O. mit Bemerkungen", r: "zurückgewiesen – Überarbeitung" }[k]) + (fmtDate && st.doneTs ? " · " + fmtDate(st.doneTs) : "") : (i === p.index ? (st.persons.length ? n + " von " + st.persons.length + " geprüft" : "niemand zugewiesen") : "offen");
       let h = '<div class="st" title="' + esc(st.name + ": " + txt) + '"><span class="ci ' + k + '">' + (sym[k] || (i + 1)) + '</span><div><b>' + esc(st.name) + '</b><span class="mut">' + esc(txt) + '</span>';
       /* Wer hat geprüft – mit Zugang zur Bemerkung und zum BCF */
-      const who = st.persons.map(u => {
+      const who = (st.bestand ? [] : st.persons).map(u => {
         const v = st.votes[u], pk = v ? vk[v.value] || "" : "", c = v && v.content ? v.content : {}, ck = (checks || []).find(x => x.user === u);
         return '<span title="' + esc(this.nameOf(u) + ": " + (v ? this.VOTES[v.value] : "noch offen")) + '"><i class="ci s ' + pk + '">' + (sym[pk] || "") + '</i>' + esc(this.shortName(u)) +
           (c.kommentar ? ' <button class="lk" data-note="' + esc(c.kommentar) + '" data-who="' + esc(this.nameOf(u) + " · " + st.name) + '" title="Bemerkung anzeigen">Bemerkung</button>' : '') +
@@ -246,6 +248,9 @@ const PROC = {
   state(cfg, row, fassung, opt) {
     const res = { status: "none", index: -1, stages: [], versionId: fassung, abg: null };
     if (!row.file) return res;
+    /* Bestand (Einführung im laufenden Projekt): «nicht übernehmen» – diese Fassung läuft nicht durch die Prüfung und zählt nirgends */
+    const best = this.bestOf(row, fassung), bArt = this.bestArt(best);
+    if (bArt === "nicht") { res.versionId = fassung || row.fassung; res.nicht = best; return res; }
     if (!opt && !fassung) { const ab = this.abgInfo(cfg, row); if (ab && ab.choose) { res.choose = ab.choose; return res; } if (ab && ab.cur) opt = { since: ab.cur.since, stufen: ab.cur.stufen, abg: ab.cur }; }
     const set = fassung ? [fassung] : row.fassungen;
     res.versionId = fassung || row.fassung; res.abg = (opt && opt.abg) || null;
@@ -255,6 +260,13 @@ const PROC = {
     const stages = this.stages(cfg).filter(s => (!s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")) && (!opt || !opt.stufen || !opt.stufen.length || opt.stufen.includes(s.key)));
     if (!stages.length) return res;
     res.status = "released"; res.index = stages.length;
+    /* Bestand «freigegeben» oder «abgegeben»: alle Stufen dieses Durchlaufs gelten als abgeschlossen – gekennzeichnet als Bestand, ohne Prüfungen.
+       Gilt nur im Zeitfenster des Durchlaufs: Wird die Version später für eine weitere Abgabe eingereicht, läuft sie dafür normal. */
+    if ((bArt === "frei" || bArt === "abg") && (!opt || (best.ts > (opt.since || 0) && best.ts < (opt.until || Infinity)))) {
+      res.bestand = best;
+      res.stages = stages.map(st => ({ key: st.key, name: st.name, frist: st.frist, persons: this.persons(cfg, row, st), votes: {}, complete: true, result: "ok", doneTs: best.ts, closedEarly: false, closedBy: null, bestand: true, notifies: [] }));
+      return res;
+    }
     for (let i = 0; i < stages.length; i++) {
       const st = stages[i], persons = this.persons(cfg, row, st);
       /* «undo»: Super Admin hat die Stufe (Wert x) oder die Prüfung einer Person (Wert = Benutzer) zurückgesetzt – Älteres zählt nicht mehr */
@@ -291,14 +303,20 @@ const PROC = {
     const cur = row.fassungen || [], isCur = f => cur.includes(f), evs = this.eventsOf(row).filter(e => /^(a(rel|sub|pin|skip|done|for)|ovr)$/.test(e.type));
     const subsOf = f => evs.filter(e => (e.type === "asub" || e.type === "afor") && (isCur(f) ? isCur(e.versionId) : e.versionId === f));
     const win = (f, ts) => { const s = subsOf(f), st = s.filter(x => x.ts <= ts).pop(), en = s.find(x => x.ts > ts); return { since: st ? st.ts : 0, until: en ? en.ts : Infinity }; };
+    /* Bestand: geltende Einträge dieses Dokuments. «freigegeben» zählt für die Vormerkung wie eine Freigabe, «abgegeben» wie eine Abgabe. */
+    const bList = !row.file ? [] : this.bestList(row), bFrei = bList.filter(e => this.bestArt(e) === "frei"), bAbg = bList.filter(e => this.bestArt(e) === "abg" && list.some(a => a.key === e.stage));
     for (const a of list) {
       /* ovr mit Wert «weiter»: übersteuert für diese Abgabe freigegeben, die Prüfung läuft daneben weiter – zählt für die Vormerkung wie eine Freigabe */
-      const ovr = !row.file ? [] : evs.filter(e => e.type === "ovr" && e.stage === a.key && e.value === "weiter");
+      const ovr = !row.file ? [] : evs.filter(e => e.type === "ovr" && e.stage === a.key && e.value === "weiter").concat(bFrei.filter(e => e.stage === a.key));
       a.rels = !row.file ? [] : evs.filter(e => e.type === "arel" && e.stage === a.key).filter(e => { const w = win(e.versionId, e.ts); return this.state(cfg, row, isCur(e.versionId) ? null : e.versionId, { since: w.since, until: w.until, stufen: a.stufen }).status === "released"; });
       a.rels = a.rels.concat(ovr).sort((x, y) => x.ts - y.ts);
       a.skip = (evs.filter(e => e.type === "askip" && e.stage === a.key).pop() || {}).value === "1";
       a.done = evs.filter(e => e.type === "adone" && e.stage === a.key).pop() || null;
+      /* Bestand «abgegeben»: gilt wie abgegeben (Stichtag des Pakets = Termin im Modellplan), trägt aber das Merkmal bestand */
+      const bd = bAbg.filter(e => e.stage === a.key).pop(); if (bd && (!a.done || bd.ts > a.done.ts)) a.done = Object.assign({}, bd, { value: "d" + this.dayStamp(a.termin), bestand: bd });
     }
+    /* Frühere Abgaben eines als Bestand abgegebenen Dokuments gelten als erledigt (wie ausgelassen, Merkmal vorBest) */
+    { const bMax = Math.max(-1, ...bAbg.map(e => list.findIndex(a => a.key === e.stage))); list.forEach((a, i) => { if (i < bMax && !a.done) { a.skip = true; a.vorBest = bAbg.find(e => e.stage === list[bMax].key); } }); }
     const allRel = list.flatMap(a => a.rels).sort((x, y) => x.ts - y.ts);
     /* Von Hand vormerken lässt sich nur, was für diese oder eine spätere Abgabe freigegeben wurde – nie eine Version, die erst für eine frühere Abgabe (z. B. Vorabzug) geprüft ist */
     const ord = k => list.findIndex(x => x.key === k);
@@ -320,7 +338,8 @@ const PROC = {
       const sub = evs.filter(e => (e.type === "asub" || e === forCur) && isCur(e.versionId) && list.some(a => a.key === e.stage)).pop();
       if (sub) c = Object.assign({}, list.find(a => a.key === sub.stage), { since: sub.ts });
       else {
-        const own = evs.find(e => (e.type === "arel" || (e.type === "ovr" && e.value === "weiter")) && isCur(e.versionId) && list.some(a => a.key === e.stage));
+        const own = evs.find(e => (e.type === "arel" || (e.type === "ovr" && e.value === "weiter")) && isCur(e.versionId) && list.some(a => a.key === e.stage))
+          || bFrei.concat(bAbg).find(e => isCur(e.versionId) && list.some(a => a.key === e.stage)); /* Bestand der aktuellen Version: bleibt ihrer Abgabe zugeordnet */
         const a = own ? list.find(x => x.key === own.stage) : (list.find(x => !x.skip && !x.pin && !x.done) || list.filter(x => !x.skip).pop() || list[list.length - 1]);
         c = Object.assign({}, a, { since: 0 });
         /* Neue Version, während für eine frühere Abgabe noch eine ältere vorgemerkt ist: nicht stillschweigend zuordnen, sondern fragen */
@@ -331,12 +350,14 @@ const PROC = {
     /* Wahl ändern: zur Auswahl stehen Abgaben mit älterer Vormerkung und die erste ohne – solange die aktuelle Version nicht abgegeben ist */
     let wahl = null;
     if (row.file && forCur && !list.some(a => a.done && isCur(a.done.versionId))) { const alt = x => !!(x.ersetzt || (x.pin && !isCur(x.pin.f))), open = list.filter(x => !x.done && !x.skip), prev = open.filter(alt), nxt = open.find(x => !alt(x)); const opts = prev.concat(nxt ? [nxt] : []); if (opts.length > 1) wahl = { opts, key: forCur.stage }; }
-    return done({ list, cur: c, next, choose, forCur, wahl });
+    /* Bestand «nicht übernehmen» für die aktuelle Version: keine Wahl der Abgabe, kein Durchlauf */
+    const nicht = bList.some(e => this.bestArt(e) === "nicht" && isCur(e.versionId)); if (nicht) { choose = null; wahl = null; }
+    return done({ list, cur: c, next, choose, forCur, wahl, nicht });
   },
   /* Ist die aktuelle Version für ihre Abgabe freigegeben, wird das festgehalten (damit die Zuordnung Version → Abgabe bleibt) */
   async markRel(cfg, row) {
     const ab = this.abgInfo(cfg, row); if (!ab || !ab.cur || !row.file || row.mit) return null;
-    if (this.state(cfg, row).status !== "released") return null;
+    { const p = this.state(cfg, row); if (p.status !== "released" || p.bestand) return null; } /* Bestand braucht keinen Eintrag «freigegeben» */
     if (this.eventsOf(row).some(e => e.type === "arel" && e.stage === ab.cur.key && row.fassungen.includes(e.versionId) && e.ts > ab.cur.since)) return null;
     return this.write({ fileId: row.key, versionId: row.fassung, stage: ab.cur.key, type: "arel" }, { datei: row.datei, abgabe: ab.cur.name, termin: ab.cur.termin, tcFileId: row.file.id, tcVersionId: row.file.versionId, revision: typeof row.file.revision === "number" ? row.file.revision : null });
   },
@@ -404,6 +425,95 @@ const PROC = {
         this.tagSet(this.TAG_ABG + a.name, row.file.id), this.tagUnset(andere.map(n => this.TAG_ABG + n), row.file.id)])); }
     return this.write({ fileId: row.key, versionId: pin.f, stage: a.key, type: "adone", value: "d" + this.dayStamp(a.termin) + (ziel && ziel.rev ? "v" + ziel.rev : "") + (links && links.fehlend.length ? "l" + links.fehlend.length : "") }, { datei: row.datei, abgabe: a.name, termin: a.termin, zielPfad, begleitdateien: begleit, links, linkText: this.linkText(links), zielOrdnerId: ziel ? ziel.ordnerId : null, zielFileId: ziel ? ziel.id : null, zielVersionId: ziel ? ziel.versionId : null, zielRevision: ziel ? ziel.rev : null, tcVersionId: ver || null, revision: c.revision ?? (cur && typeof row.file.revision === "number" ? row.file.revision : null), ohneTermin: !!a.frei });
   },
+  /* ---- Einführung im laufenden Projekt: Bestand übernehmen ----
+     Ereignis best (Stufe = Schlüssel der Abgabe oder «all»); Wert: abg = vor Einführung abgegeben · frei = vor Einführung freigegeben · nicht = nicht übernehmen · zur = Übernahme zurückgenommen;
+     danach d<JJJJMMTT> = Stichtag und am Schluss k, wenn Kennungen gewünscht sind. Je Fassung gilt der letzte Eintrag; «zur» hebt ihn auf (gelöscht wird nichts).
+     Für Bestand entstehen keine Aufgaben, es wird nichts kopiert und nichts am Zielordner verändert. */
+  BEST: { abg: "abgegeben (Bestand)", frei: "freigegeben (Bestand)", pruef: "normal prüfen", nicht: "nicht übernehmen" },
+  bestArt(e) { const m = /^(abg|frei|nicht|zur)/.exec(String((e && e.value) || "")); return m ? m[1] : ""; },
+  /* Stichtag eines Eintrags als Datum (TT.MM.JJJJ) */
+  bestDatum(e) { const m = /d(\d{4})(\d\d)(\d\d)/.exec(String((e && e.value) || "")); return m ? m[3] + "." + m[2] + "." + m[1] : ""; },
+  /* Geltende Bestand-Einträge eines Dokuments: je Fassung der letzte, ohne zurückgenommene (gemerkt, bis sich das Protokoll ändert) */
+  bestList(row) {
+    if (row._bN === this.events.length && row._bE === this.events) return row._b;
+    const cur = row.fassungen || [], m = new Map();
+    for (const e of this.eventsOf(row)) if (e.type === "best") m.set(cur.includes(e.versionId) ? "cur" : e.versionId, e);
+    row._b = [...m.values()].filter(e => { const a = this.bestArt(e); return a && a !== "zur"; }).sort((x, y) => x.ts - y.ts); row._bN = this.events.length; row._bE = this.events;
+    return row._b;
+  },
+  bestOf(row, fassung) { const l = this.bestList(row); if (!l.length) return null; const cur = row.fassungen || [], isCur = !fassung || cur.includes(fassung); return l.find(e => isCur ? cur.includes(e.versionId) : e.versionId === fassung) || null; },
+  /* Anfangsstand festhalten. o: { art: abg | frei | nicht, abgKey, stichtag: JJJJ-MM-TT, bemerkung, kennung, fassung/tcVersionId/revision (für eine ältere Version), fund, sicherheit, lauf } */
+  async bestWrite(cfg, row, o) {
+    const alt = !!o.fassung && !row.fassungen.includes(o.fassung), a = o.art === "nicht" ? null : this.abgaben(cfg).find(x => x.key === o.abgKey), tag = String(o.stichtag || "").replace(/\D/g, "").slice(0, 8);
+    if (o.art === "abg" && !a) throw new Error("Für «abgegeben (Bestand)» fehlt die Abgabe.");
+    /* Lief die aktuelle Version schon in der Prüfung, sind ihre offenen Aufgaben nicht mehr nötig: mit Begründung schliessen (im Hintergrund) */
+    let ids = {}; const p = alt ? null : this.state(cfg, row), st = p && p.status === "running" ? p.stages[p.index] : null;
+    if (st && (st.notifies || []).length) { try { const all = await this.stageTodos(st); for (const u of st.persons) if (!st.votes[u] && all[u]) ids[u] = all[u]; } catch (e) { ids = {}; } }
+    const n = Object.keys(ids).length;
+    if (n) this.bg("Aufgaben zu «" + row.datei + "» (Bestand)", () => Promise.all(Object.values(ids).map(async id => {
+      try { await TC.rest("comments", { method: "POST", body: { objectId: id, objectType: "TODO", description: "Diese Prüfung ist nicht mehr nötig: «" + row.datei + "» wurde bei der Einführung als Bestand übernommen (" + this.BEST[o.art] + ")." } }); } catch (e) { /* Kommentar ist nur eine Zusatzinformation */ }
+      await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); })));
+    return this.write({ fileId: row.key, versionId: alt ? o.fassung : row.fassung, stage: a ? a.key : "all", type: "best", value: o.art + (tag.length === 8 ? "d" + tag : "") + (o.kennung ? "k" : "") },
+      { datei: row.datei, anfangsstand: this.BEST[o.art], abgabe: a ? a.name : null, stichtag: o.stichtag || null, bemerkung: o.bemerkung || "", tcFileId: row.file.id, tcVersionId: alt ? o.tcVersionId || null : row.file.versionId, revision: alt ? o.revision || null : (typeof row.file.revision === "number" ? row.file.revision : null), fund: o.fund || null, sicherheit: o.sicherheit || null, lauf: o.lauf || null, aufgabenGeschlossen: n });
+  },
+  /* Übernahme zurücknehmen: je geltendem Eintrag ein weiterer Eintrag «zur»; danach steht das Dokument wie vorher */
+  async bestUndo(cfg, row, bemerkung) {
+    const l = this.bestList(row).slice(); let zu = 0; for (const e of l) { try { zu += (await this.content(e)).aufgabenGeschlossen || 0; } catch (x) { /* Eintrag nicht lesbar */ } }
+    for (const e of l) await this.write({ fileId: row.key, versionId: e.versionId, stage: e.stage, type: "best", value: "zur" }, { datei: row.datei, bemerkung: bemerkung || "", zurueckgenommen: this.BEST[this.bestArt(e)] });
+    /* Wurden beim Übernehmen Aufgaben geschlossen und läuft die Prüfung jetzt wieder: neue Aufgaben für die laufende Stufe (im Hintergrund) */
+    if (zu) { const p = this.state(cfg, row), st = p.status === "running" ? p.stages[p.index] : null, users = st ? st.persons.filter(u => !st.votes[u] && !this.isTest(u)) : [];
+      if (users.length) this.bg("Aufgaben zu «" + row.datei + "»", async () => { const r = await this.createTodos(cfg, [{ row, stage: st, users }]); if (r.errors.length) throw new Error(r.errors.join("; ")); }); }
+    return l.length;
+  },
+  /* Vorschlag für den Anfangsstand eines Dokuments.
+     o: { stichtag: Zeit (Beginn des Tages), ohneFund: frei | pruef, spalte: Titel der Spalte im Modellplan oder leer }, files: Dateiliste des Projekts, vers: Versionen unserer Datei [{ n, keys, date, versionId, size }] oder null
+     Ergebnis: { lage, art, abgKey, alt: { fassung, rev, tcVersionId, date, abgKey } | null, sicher: true | false | null, fund: Text, fundDatei, hinweis } */
+  bestVorschlag(cfg, row, o, files, vers) {
+    const res = { lage: "", art: "pruef", abgKey: "", alt: null, sicher: null, fund: "–", fundDatei: null, hinweis: "", brauchtVersionen: false };
+    if (!row.file) { res.lage = "fehlt"; res.art = ""; res.fund = "–"; return res; }
+    const f = row.file, ab = this.abgInfo(cfg, row), list = ab ? ab.list : [], tF = Date.parse(f.modifiedOn), nach = isFinite(tF) && tF >= o.stichtag /* am Stichtag oder später hochgeladen */, low = s => String(s || "").trim().toLowerCase();
+    const vorTermin = l => l.filter(a => a.termin && a.termin <= o.stichtag + 864e5 - 1).pop() || l[0] || null;
+    res.abgKey = ab && ab.cur ? ab.cur.key : "";
+    /* 1. Spalte im Modellplan, falls gewählt */
+    const zelle = o.spalte ? String((row.raw || {})[o.spalte] || "").trim() : "";
+    if (zelle) {
+      const a = list.find(x => low(x.name) === low(zelle));
+      if (a) { res.lage = "spalte"; res.art = "abg"; res.abgKey = a.key; res.sicher = true; res.fund = "gemäss Modellplan: «" + zelle + "»"; return res; }
+      if (/^freigegeben/i.test(zelle)) { res.lage = "spalte"; res.art = "frei"; res.sicher = true; res.fund = "gemäss Modellplan: «" + zelle + "»"; return res; }
+      if (/^pr(ü|ue)f/i.test(zelle)) { res.lage = "spalte"; res.art = "pruef"; res.sicher = true; res.fund = "gemäss Modellplan: «" + zelle + "»"; return res; }
+      if (/^(nicht|-|–|—)/i.test(zelle)) { res.lage = "spalte"; res.art = "nicht"; res.sicher = true; res.fund = "gemäss Modellplan: «" + zelle + "»"; return res; }
+      res.hinweis = "Im Modellplan steht «" + zelle + "» – das passt zu keiner Abgabe" + (this.abgaben(cfg).some(x => low(x.name) === low(zelle)) ? " mit Termin für dieses Dokument" : "") + ". ";
+    }
+    /* 2. Kopie im Zielordner einer Abgabe (gleicher Dateiname, auch in Unterordnern) */
+    const ziel = list.filter(a => a.zielOrdnerId).map(a => ({ a, fo: (TC.folders || []).find(x => x.id === a.zielOrdnerId) })).filter(x => x.fo);
+    const kopien = (files || []).filter(x => low(x.name) === low(f.name) && x.id !== f.id && ziel.some(z => (x.path || "").startsWith(z.fo.path))).sort((x, y) => String(y.modifiedOn).localeCompare(String(x.modifiedOn)));
+    const gleich = (x, y) => x.hash && y.hash ? x.hash === y.hash : null; /* null = kein Fingerabdruck: dann Grösse vergleichen */
+    if (kopien.length) {
+      const k = kopien.find(x => gleich(x, f) === true) || kopien[0], abs = ziel.filter(z => (k.path || "").startsWith(z.fo.path)).map(z => z.a), a = abs.length > 1 ? vorTermin(abs) : abs[0];
+      const g = gleich(k, f), ohneFp = g === null, same = ohneFp ? (k.size != null && k.size === f.size) : g, dK = this.bestTT(k.modifiedOn);
+      res.abgKey = a.key; res.fundDatei = { id: k.id, versionId: k.versionId, pfad: k.path, revision: this.revNum(k), geaendert: k.modifiedOn || null };
+      if (kopien.length > 1 && new Set(kopien.map(x => x.path)).size > 1) res.hinweis += "Mehrere Kopien in den Zielordnern gefunden. ";
+      if (abs.length > 1 && !abs.some(x => x.termin && x.termin <= o.stichtag + 864e5 - 1)) res.hinweis += "Mehrere Abgaben teilen sich diesen Ordner, keine hat einen Termin vor dem Stichtag. ";
+      if (same) { res.lage = "gleich"; res.art = "abg"; res.sicher = !ohneFp && !nach && !res.hinweis; res.fund = (ohneFp ? "gleiche Grösse wie unsere Version " : "gleicher Inhalt wie unsere Version ") + VNR(this.revNum(f) || 1) + (ohneFp ? " (kein Fingerabdruck)" : ""); if (nach) res.hinweis += "Unsere Datei wurde nach dem Stichtag geändert. "; return res; }
+      /* anderer Inhalt: passt er zu einer unserer älteren Versionen? */
+      if (!vers) { res.brauchtVersionen = true; }
+      const alte = (vers || []).filter(v => !v.keys.some(x => row.fassungen.includes(x))), tr = alte.find(v => k.hash ? v.keys.includes(k.hash) : (v.size != null && v.size === k.size));
+      if (tr) { res.lage = "aelter"; res.alt = { fassung: tr.keys[0], rev: tr.n, tcVersionId: tr.versionId || null, date: tr.date, abgKey: a.key }; res.art = nach ? "pruef" : o.ohneFund; res.sicher = nach && !!k.hash && !res.hinweis;
+        res.abgKey = (list[list.findIndex(x => x.key === a.key) + 1] || a).key; res.fund = "anderer Inhalt: entspricht unserer Version " + VNR(tr.n) + (dK ? " (dort vom " + dK + ")" : ""); return res; }
+      /* passt zu keiner unserer Versionen (z. B. beim Empfänger verändert): abgegeben, Version unbekannt */
+      const vor = alte.filter(v => v.date && Date.parse(v.date) < o.stichtag).sort((x, y) => y.n - x.n)[0];
+      res.lage = "unbekannt"; res.sicher = false; res.fund = "anderer Inhalt" + (dK ? " (dort vom " + dK + ")" : "") + " – passt zu keiner unserer Versionen";
+      if (nach && vor) { res.alt = { fassung: vor.keys[0], rev: vor.n, tcVersionId: vor.versionId || null, date: vor.date, abgKey: a.key, unbekannt: true }; res.art = "pruef"; res.abgKey = (list[list.findIndex(x => x.key === a.key) + 1] || a).key; }
+      else if (nach) { res.art = "pruef"; res.hinweis += "Unsere Datei wurde nach dem Stichtag geändert; welche Version abgegeben wurde, ist nicht bekannt. "; }
+      else res.art = "abg";
+      return res;
+    }
+    /* 3. Keine Kopie: nach dem Stichtag geliefert → normal prüfen; sonst gemäss Vorgabe */
+    if (nach) { res.lage = "nach"; res.art = "pruef"; res.sicher = !res.hinweis; res.fund = "nicht gefunden"; res.hinweis += "nach dem Stichtag geändert"; return res; }
+    res.lage = "ohne"; res.art = o.ohneFund === "pruef" ? "pruef" : "frei"; res.sicher = false; res.fund = "nicht gefunden"; return res;
+  },
+  bestTT(t) { const d = new Date(t); return isNaN(d) ? "" : String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0") + "." + d.getFullYear(); },
+
   /* ---- Übersteuern (Direkt freigeben): bewusste Ausnahme, immer mit Grund und Bemerkung im Protokoll ----
      Ereignis ovr (Stufe = Abgabe oder «all»), Wert: stufe = nur die laufende Stufe abgeschlossen · schluss = alle Stufen abgeschlossen · weiter = abgegeben, Prüfung läuft weiter */
   OVR_GRUENDE: ["Dringlichkeit", "Abwesenheit (Ferien, Krankheit)", "Kleine Änderung", "Anderes"],
@@ -552,7 +662,8 @@ const PROC = {
   },
   /* Alle Abgaben eines Dokuments mit Nachweis, neuste zuerst; prüft zusätzlich, ob beim Empfänger inzwischen eine Version ohne Abgabe liegt */
   async nachweis(row) {
-    const evs = this.eventsOf(row).filter(e => e.type === "adone" || e.type === "alink" || e.type === "arest").sort((x, y) => y.ts - x.ts), out = [];
+    const bAbg = this.bestList(row).filter(e => this.bestArt(e) === "abg");
+    const evs = this.eventsOf(row).filter(e => e.type === "adone" || e.type === "alink" || e.type === "arest").concat(bAbg).sort((x, y) => y.ts - x.ts), out = [];
     for (const e of evs) { const c = await this.content(e); out.push({ ev: e, c, rev: this.zielRev(e) || c.zielRevision || null }); }
     const seen = new Set();
     for (const n of out) { const id = n.c.zielFileId; if (!id || seen.has(id)) continue; seen.add(id);
@@ -571,7 +682,13 @@ const PROC = {
     /* Bemerkung «ersetzt V1 (Vorabzug)»: die nächstältere Abgabe derselben Datei */
     for (let i = 0; i < all.length; i++) { const prev = all.slice(i + 1).find(x => x.k === all[i].k); if (prev && prev.version !== all[i].version) all[i].bemerkung = ["ersetzt " + prev.version + (prev.abgabe !== all[i].abgabe ? " (" + prev.abgabe + ")" : ""), all[i].bemerkung].filter(Boolean).join("; "); }
     const seen = new Set(), aktuell = all.filter(x => !seen.has(x.k) && seen.add(x.k)).sort((x, y) => x.ordner.localeCompare(y.ordner, "de") || x.datei.localeCompare(y.datei, "de"));
-    return { projekt: (TC.project && TC.project.name) || "", empfaenger: root ? root.path.replace(/\/$/, "") : "", stand: Date.now(), aktuell, verlauf: all };
+    /* Eigener Abschnitt: vor der Einführung abgegeben (Bestand) – ohne Nachweis der Extension */
+    const bestand = [];
+    for (const row of rows) { if (row.mit) continue;
+      for (const e of this.bestList(row)) { if (this.bestArt(e) !== "abg" || !keys.includes(e.stage)) continue; const c = await this.content(e);
+        bestand.push({ datei: c.datei || row.datei, art: row.art || "Modell", abgabe: c.abgabe || name(e.stage), standPlaner: c.revision ? "Version " + VNR(c.revision) : row.revOf && row.revOf(e.versionId) ? "Version " + VNR(row.revOf(e.versionId)) : "", stichtag: this.bestDatum(e), bemerkung: c.bemerkung || "" }); } }
+    bestand.sort((x, y) => x.datei.localeCompare(y.datei, "de"));
+    return { projekt: (TC.project && TC.project.name) || "", empfaenger: root ? root.path.replace(/\/$/, "") : "", stand: Date.now(), aktuell, verlauf: all, bestand };
   },
   async abgabeliste(cfg, rows, zielOrdnerId, logo) {
     const d = await this.abgabelisteDaten(cfg, rows, zielOrdnerId); d.logo = logo || null;
@@ -798,7 +915,9 @@ const PROC = {
       for (const row of rows) {
         if (!row.file) continue;
         /* Begleitdateien (z. B. ABS oder DWG zum PDF) übernehmen die Abgaben ihres Hauptdokuments */
-        const text = this.tagText(cfg, row), dones = this.eventsOf(row.mit || row).filter(e => e.type === "adone" && abName(e.stage)), last = dones[dones.length - 1];
+        /* Bestand: Kennungen nur, wenn sie beim Übernehmen gewünscht wurden (Wert endet auf «k»); sonst bleibt die Datei, wie sie ist */
+        const bl = this.bestList(row.mit || row), bCur = bl.find(e => (row.mit || row).fassungen.includes(e.versionId)); if (bCur && !/k$/.test(bCur.value)) continue;
+        const text = this.tagText(cfg, row), dones = this.eventsOf(row.mit || row).filter(e => e.type === "adone" && abName(e.stage)).concat(bl.filter(e => this.bestArt(e) === "abg" && /k$/.test(e.value) && abName(e.stage))).sort((x, y) => x.ts - y.ts), last = dones[dones.length - 1];
         for (const id of row.keys.slice(1)) {
           /* Gewünschte Kennungen dieser Datei */
           const want = [];

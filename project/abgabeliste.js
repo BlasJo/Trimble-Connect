@@ -202,6 +202,15 @@
     { t: "Stand Planer", b: 0.10, w: function (r) { return r.standPlaner; } },
     { t: "Bemerkung", b: 0.25, w: function (r) { return r.bemerkung; } }
   ];
+  // Bestand: vor der Einführung der Extension abgegeben – ohne Version beim Empfänger und ohne Datum der Abgabe
+  var SPALTEN_BESTAND = [
+    { t: "Datei", b: 0.36, w: function (r) { return r.datei; } },
+    { t: "Art", b: 0.08, w: function (r) { return r.art; } },
+    { t: "Abgabe", b: 0.13, w: function (r) { return r.abgabe; } },
+    { t: "Stand Planer", b: 0.10, w: function (r) { return r.standPlaner; } },
+    { t: "Abgegeben", b: 0.12, w: function (r) { return r.stichtag ? "vor " + r.stichtag : "vor Einführung"; } },
+    { t: "Bemerkung", b: 0.21, w: function (r) { return r.bemerkung; } }
+  ];
 
   function build(daten) {
     daten = daten || {};
@@ -304,6 +313,10 @@
     tabelle("Aktueller Stand", "eine Zeile je Datei: was jetzt gilt", SPALTEN_AKTUELL, daten.aktuell);
     neueSeite();
     tabelle("Verlauf", "eine Zeile je Abgabe, neuste zuoberst", SPALTEN_VERLAUF, daten.verlauf);
+    if (daten.bestand && daten.bestand.length) {
+      neueSeite();
+      tabelle("Vor Einführung abgegeben", "ohne Nachweis der Extension", SPALTEN_BESTAND, daten.bestand);
+    }
 
     // Fusszeilen (erst jetzt ist die Seitenzahl bekannt)
     var fussL = win("Stand " + datumZeit(stand) + " · wird bei jeder Abgabe automatisch neu erstellt");

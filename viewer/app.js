@@ -145,7 +145,8 @@ async function renderJob(msg) {
   for (const st of p.stages) for (const v of Object.values(st.votes)) await PROC.content(v);
   const nSt = p.stages.length, openP = cur ? cur.persons.filter(u => !cur.votes[u]).map(u => u === me ? "du" : PROC.shortName(u)) : [], doneP = cur ? cur.persons.filter(u => cur.votes[u]).map(u => u === me ? "du" : PROC.shortName(u)) : [], due = PROC.stageDue(row);
   if (p.status === "running") h += '<div class="dban"><div><b>' + (canVote && !cur.votes[me] ? "Du bist dran: " : "Wartet auf ") + esc(cur.name) + '</b> (Stufe ' + (p.index + 1) + ' von ' + nSt + ')' + (due ? ' · fällig bis ' + fmtDate(due) : '') + '<br>Bereits gemeldet: ' + (esc(doneP.join(", ")) || "niemand") + ' · offen: ' + (esc(openP.join(", ")) || "niemand") + '</div></div>';
-  if (p.status === "released") h += '<div class="dban ok"><div><b>Freigegeben.</b> Alle Stufen sind für diese Version abgeschlossen.</div></div>';
+  if (p.status === "released") h += '<div class="dban ' + (p.bestand ? "best" : "ok") + '"><div>' + (p.bestand ? '<b>Bestand.</b> Vor der Einführung übernommen – nicht in der Extension geprüft.' : '<b>Freigegeben.</b> Alle Stufen sind für diese Version abgeschlossen.') + '</div></div>';
+  if (p.nicht) h += '<div class="dban best"><div><b>Nicht übernommen.</b> Diese Version wurde bei der Einführung nicht übernommen und wird nicht geprüft.</div></div>';
   if (p.status === "rejected") h += '<div class="dban bad"><div><b>Zurückgewiesen in «' + esc(cur.name) + '».</b> Die Prüfung beginnt neu, sobald eine neue Version hochgeladen ist.</div></div>';
   if (p.status === "unassigned") h += '<div class="dban"><div><b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b> Zuweisung in der Extension «Prüfung &amp; Freigabe».</div></div>';
   h += '<p class="mut" style="margin:4px 0">' + esc([row.objekt, row.modell, row.bauteil].filter(Boolean).join(" · ")) + (row.due ? ' · Termin ' + fmtDate(row.due) : '') + '</p>';
