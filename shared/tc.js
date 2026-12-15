@@ -247,9 +247,12 @@ const TC = {
 /* Mehrzahl in Meldungen: «1 Aufgabe(n)» → «1 Aufgabe», «3 Aufgabe(n)» → «3 Aufgaben»; «1 freigegebene(s) Dokument(e)» → «1 freigegebenes Dokument» */
 /* ---- Kanal: «stabil» (für echte Projekte), «test» (Entwicklung, Wurzel der Seite) oder eine archivierte Version. Abgeleitet aus der Adresse.
    Zeigt den Kanal neben der Versionsnummer und im Testkanal einen schmalen Balken. ---- */
-TC.kanal = /\/stabil\//.test(location.pathname) ? "stabil" : /\/archiv\/v\d+\//.test(location.pathname) ? "archiv" : "test";
+TC.kanal = /\/stabil\//.test(location.pathname) ? "stabil" : /\/archiv\/v[\d.]+\//.test(location.pathname) ? "archiv" : "test";
 TC.kanalText = { stabil: "Stabile Version", test: "Testversion", archiv: "Archivierte Version" }[TC.kanal];
-TC.appVersion = () => { const m = /Version (\d+)/.exec((document.getElementById("ver") || {}).textContent || ""); return m ? +m[1] : 0; };
+/* Versionsnummer «Haupt.Stand.Korrektur» (z. B. 0.125.0; vor der Umstellung nur der Stand, z. B. 124). Als Zahl vergleichbar: Haupt × 1 000 000 + Stand × 1000 + Korrektur. */
+TC.appVersionText = () => { const m = /Version ([\d.]+\d)/.exec((document.getElementById("ver") || {}).textContent || ""); return m ? m[1] : ""; };
+TC.verZahl = t => { const p = String(t || "").split(".").map(x => parseInt(x, 10) || 0); return p.length === 1 ? p[0] * 1000 : p[0] * 1e6 + (p[1] || 0) * 1000 + (p[2] || 0); };
+TC.appVersion = () => TC.verZahl(TC.appVersionText());
 document.addEventListener("DOMContentLoaded", () => { const v = document.getElementById("ver"); if (!v) return;
   v.textContent += " · " + TC.kanalText;
   if (TC.kanal !== "stabil" && !/[?&]popout=1/.test(location.search)) { const b = document.createElement("div"); b.id = "kanalBand"; b.setAttribute("role", "note");
