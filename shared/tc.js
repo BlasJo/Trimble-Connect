@@ -245,6 +245,17 @@ const TC = {
 };
 
 /* Mehrzahl in Meldungen: «1 Aufgabe(n)» → «1 Aufgabe», «3 Aufgabe(n)» → «3 Aufgaben»; «1 freigegebene(s) Dokument(e)» → «1 freigegebenes Dokument» */
+/* ---- Kanal: «stabil» (für echte Projekte), «test» (Entwicklung, Wurzel der Seite) oder eine archivierte Version. Abgeleitet aus der Adresse.
+   Zeigt den Kanal neben der Versionsnummer und im Testkanal einen schmalen Balken. ---- */
+TC.kanal = /\/stabil\//.test(location.pathname) ? "stabil" : /\/archiv\/v\d+\//.test(location.pathname) ? "archiv" : "test";
+TC.kanalText = { stabil: "Stabile Version", test: "Testversion", archiv: "Archivierte Version" }[TC.kanal];
+TC.appVersion = () => { const m = /Version (\d+)/.exec((document.getElementById("ver") || {}).textContent || ""); return m ? +m[1] : 0; };
+document.addEventListener("DOMContentLoaded", () => { const v = document.getElementById("ver"); if (!v) return;
+  v.textContent += " · " + TC.kanalText;
+  if (TC.kanal !== "stabil" && !/[?&]popout=1/.test(location.search)) { const b = document.createElement("div"); b.id = "kanalBand"; b.setAttribute("role", "note");
+    b.style.cssText = "background:#ffe600;color:#111;font:600 12px/1.3 system-ui,sans-serif;padding:3px 10px;text-align:center";
+    b.textContent = TC.kanal === "test" ? "Testversion – für die Entwicklung. Echte Projekte verwenden die stabile Version." : "Archivierte Version – wird nicht mehr aktualisiert.";
+    document.body.insertBefore(b, document.body.firstChild); } });
 /* Versionen in der Anzeige: als Zahl oder – wenn in den Einstellungen gewählt – als Buchstabe (1 = A, 26 = Z, 27 = AA). Was keine ganze Zahl ist, bleibt unverändert. */
 function VNR(n) { const z = parseInt(n, 10); if (!(z > 0) || String(n).trim() !== String(z) || !TC.verBuchst) return n; let s = ""; for (let k = z; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(65 + (k - 1) % 26) + s; return s; }
 function PLUR(t) {

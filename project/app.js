@@ -1578,6 +1578,14 @@ function show() {
   if (!TC.isPopout && abgOn()) PROC.wahlTodos(S.cfg, S.rows).then(r => { if (r.sent) toast(r.sent + " Aufgabe(n) «Abgabe wählen» in Trimble Connect erstellt."); if (r.errors.length) console.warn("ToDo «Abgabe wählen»", r.errors); }).catch(e => console.warn(e));
   if (!TC.isPopout) PROC.closeOldTodos(S.rows, S.can.verwalten).then(r => { if (r.errors.length) console.warn("ToDos nicht geschlossen", r.errors); }).catch(e => console.warn(e));
   $("sub").textContent = "Modellplan abgeglichen: " + fmtTime(Date.now());
+  if (!TC.isPopout && !show.verGeprueft) { show.verGeprueft = true; verStand().catch(e => console.warn("Versionsstand", e)); }
+}
+/* Mit welcher Version wurde dieses Projekt zuletzt bearbeitet? Liegt sie über der eigenen (z. B. nach dem Zurückstellen oder wenn jemand den Testkanal benutzt hat),
+   erscheint ein Hinweis: Einträge der neueren Version zeigt diese Version womöglich nicht richtig. Die eigene, höhere Nummer wird im Hintergrund vermerkt. */
+async function verStand() {
+  const ich = TC.appVersion(); if (!ich) return; const st = (await TC.readJson("version.json")) || {}, max = +st.max || 0;
+  if (max > ich) fail(new Error("Hinweis: Dieses Projekt wurde schon mit einer neueren Version der Extension bearbeitet (Version " + max + (st.kanal ? ", " + st.kanal : "") + "; du arbeitest mit Version " + ich + "). Einträge der neueren Version zeigt diese Version womöglich nicht richtig an. Bitte die Projektadministration fragen, welche Version gilt."));
+  else if (ich > max && S.can.nutzen) PROC.bg("Versionsstand", () => TC.writeJson("version.json", { max: ich, kanal: TC.kanalText, am: new Date().toISOString() }));
 }
 async function refresh() {
   $("bRefresh").disabled = true;

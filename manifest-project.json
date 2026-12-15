@@ -1,8 +1,8 @@
 {
   "title": "Prüfung & Freigabe",
   "description": "Geführter Prüf- und Freigabeprozess für Modelle, Pläne und Listen",
-  "icon": "https://blasjo.github.io/Trimble-Connect/icon-freigabe.png",
-  "url": "https://blasjo.github.io/Trimble-Connect/project/index.html",
+  "icon": "https://blasjo.github.io/Trimble-Connect/stabil/icon-freigabe.png",
+  "url": "https://blasjo.github.io/Trimble-Connect/stabil/project/index.html",
   "infoUrl": "https://blasjo.github.io/Trimble-Connect/index.html",
   "enabled": true,
   "configCommand": "freigabe_settings"

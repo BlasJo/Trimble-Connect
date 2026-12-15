@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prüfung</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main class="panel">
+<div class="top phead"><h1>Prüfung</h1><button class="sm" id="bList" title="Übersicht «Prüfung &amp; Freigabe» in einem eigenen Fenster öffnen">Zur Übersicht ↗</button><img class="logo" src="../logo.png" alt="Logo" onerror="this.remove()"></div>
+<div class="warn small" id="testBar" hidden></div>
+<select id="model" aria-label="Modell" title="Modell"><option>Lade…</option></select>
+<div class="small mut" id="status">Verbinde…</div>
+<div class="bar" id="bar" hidden><i></i></div>
+<div class="warn small" id="err" hidden></div>
+
+<div class="tabs" role="tablist">
+  <button role="tab" data-tab="job" class="on" title="Dein Auftrag, Prüfablauf und Meldung">Meine Prüfung</button>
+  <button role="tab" data-tab="sv" title="Farbansichten: Merkmale farbig im Modell zeigen">Farben</button>
+  <button role="tab" data-tab="ids" title="IDS-Prüfung: Regeln automatisch prüfen">IDS</button>
+  <button role="tab" data-tab="rev" title="Mit einer älteren Version vergleichen">Vergleich</button>
+  <button role="tab" data-tab="docs" title="Dokumente: Welche Pläne und Listen nennt das Modell, und stehen sie im Modellplan?">Dokumente</button>
+  <button role="tab" data-tab="clash" title="Kollisionsprüfung: Modell gegen die anderen Fachmodelle prüfen">Kollisionen</button>
+</div>
+
+<section id="tab-job"><div id="job" class="small mut">Lade Freigabestand…</div>
+  <details class="fold" id="srcBox" style="margin-top:12px;border-top:1px solid var(--line)"><summary>Prüfdateien <span class="mut small" id="srcSum"></span></summary>
+  <p class="small mut" style="margin:2px 0" id="srcNote">Diese Dateien gelten für die Reiter «Farben» und «IDS».</p>
+  <label class="f">Farbansicht-Dateien (.bcsv)<select id="svFile"></select></label>
+  <div class="chips" id="svFiles"></div>
+  <input type="file" id="svLocal" accept=".bcsv,.xml" multiple hidden>
+  <label class="f">IDS-Dateien (.ids)<select id="idsFile"></select></label>
+  <div class="chips" id="idsFiles"></div>
+  <input type="file" id="idsLocal" accept=".ids,.xml" multiple hidden>
+  </details>
+</section>
+
+<section id="tab-sv" class="split" hidden>
+  <div class="btns"><button id="svReset" class="sm">Farben zurücksetzen</button><button id="svAll" class="sm" disabled>Alle Farbansichten prüfen</button><button id="svBcfAll" class="sm" hidden title="Ein gemeinsames BCF-Thema für alle Farbansichten mit fehlenden Werten">BCF-Thema für alle fehlenden Werte …</button></div>
+  <div id="svMsg" class="small mut">Noch keine Farbansicht-Datei geladen. Dateien unter «Meine Prüfung» › «Prüfdateien» hinzufügen.</div>
+  <input id="svFind" type="search" placeholder="Farbansicht suchen…" aria-label="Farbansicht suchen" hidden>
+  <div class="chk small" id="svOnlyBox" hidden><input type="checkbox" id="svOnly"><label for="svOnly">Nur Farbansichten zeigen, die in diesem Modell Werte gefunden haben</label></div>
+  <div id="svHead" hidden><span>Farbansicht</span><span class="v" title="Ja: mindestens ein Bauteil dieses Modells hat einen Wert. Beim Satz: mindestens eine Farbansicht darunter.">Werte gefunden</span></div>
+  <div id="svList" class="lst" hidden></div>
+  <div id="svSplit" role="separator" aria-orientation="horizontal" tabindex="0" title="Ziehen, um die Höhe der Bereiche zu ändern" hidden></div>
+  <div id="svLegend"></div>
+</section>
+
+<section id="tab-ids" hidden>
+  <div class="btns" style="margin-top:2px"><button id="idsRun" class="pri" disabled>Prüfen</button><button id="idsDone" class="sm" disabled hidden title="Speichert das Ergebnis endgültig zum Modell (alle Befunde und Excel-Bericht).">Ergebnis zum Modell speichern</button><details class="menu" id="idsMenu" hidden><summary class="btnlike">Ergebnis ▾</summary><div>
+      <button id="idsColor">Im Modell einfärben</button><button id="idsReset">Farben zurücksetzen</button><button id="idsBcfAll">BCF-Thema für alle Fehler …</button><button id="idsXls">Excel herunterladen</button><button id="idsXlsUp">Excel im Projekt ablegen</button></div></details></div>
+  <details class="more" id="idsOpt"><summary>Optionen</summary>
+  <div class="chk small"><input type="checkbox" id="oVisible"><label for="oVisible">Nur sichtbare Bauteile prüfen</label></div>
+  <div class="chk small"><input type="checkbox" id="oStruct" checked><label for="oStruct" title="Grundstück, Bauwerk, Geschoss, Anlage und deren Teile (IfcSite, IfcBuilding, IfcBuildingStorey, IfcFacility, IfcBridge, IfcRoad, IfcRailway …). Räume (IfcSpace) werden weiterhin geprüft.">Strukturelemente nicht prüfen (IfcSite, IfcBuilding, IfcBuildingStorey …)</label></div>
+  <div class="chk small"><input type="checkbox" id="oTypes" checked><label for="oTypes">Datentyp genau prüfen (z. B. IFCTEXT statt IFCLABEL gilt als Fehler)</label></div>
+  </details>
+  <div id="idsLock" class="hint small" hidden></div>
+  <div id="idsOpen" class="warn small" hidden></div>
+  <div id="idsMsg" class="small mut">Noch keine IDS-Datei geladen. Dateien unter «Meine Prüfung» › «Prüfdateien» hinzufügen.</div>
+  <div id="idsOut" hidden>
+    <div id="idsRo" class="warn small" hidden></div>
+    <div class="kpis s" id="idsKpi"></div>
+    <div id="idsSel" class="hint small" hidden></div>
+    <div class="filters"><select id="idsFilter" aria-label="Filter"><option value="fail">nur nicht erfüllte</option><option value="">alle Regeln</option><option value="pass">nur erfüllte</option><option value="acc">nur akzeptierte Fehler</option><option value="na">betrifft Modell nicht</option></select>
+      <input type="search" id="idsSearch" placeholder="Regel suchen …" aria-label="Regeln durchsuchen"></div>
+    <div class="small mut" id="idsCount"></div>
+    <div id="idsList" class="lst"></div>
+  </div>
+</section>
+
+<section id="tab-rev" hidden>
+  <p class="small mut" style="margin:2px 0 6px">Vergleicht das geöffnete Modell mit einer älteren Version derselben Datei. Die Bauteile werden über ihre GlobalId (GUID) zugeordnet; bei Bauteilen, die es in beiden Versionen gibt, werden zusätzlich die Attribute verglichen. Mit dem Haken «Geometrie vergleichen» wird auch die Geometrie verglichen: Geänderte Geometrie fällt auf, und Bauteile, die nur eine neue GUID bekommen haben, werden wiedererkannt.</p>
+  <label class="f">Vergleichen mit<select id="revOld"><option value="">Lade Versionen…</option></select></label>
+  <div class="chk small"><input type="checkbox" id="revShowOld" checked><label for="revShowOld">Gelöschte Bauteile im Viewer rot zeigen (blendet dafür die ältere Version zusätzlich ein)</label></div>
+  <div class="chk small revgeo"><input type="checkbox" id="revGeo" checked><label for="revGeo">Geometrie vergleichen</label><label for="revTol" class="tol">Toleranz (mm)</label><input type="number" id="revTol" value="1" min="0.01" max="1000" step="0.1" title="Abweichungen bis zu diesem Mass gelten als gleich"></div>
+  <div class="btns"><button id="revRun" class="pri" disabled>Vergleichen</button><button id="revReset" class="sm">Farben zurücksetzen</button></div>
+  <div id="revMsg" class="small mut"></div>
+  <div class="legend small" id="revLegend">
+    <span><i style="background:#3AA35A"></i>neu</span><span><i style="background:#E6A23C"></i>geändert (Attribute)</span><span class="g"><i style="background:#7B4FD6"></i>geändert (Geometrie)</span><span><i style="background:#C8C8C8;opacity:.55"></i>bestehend (unverändert)</span><span class="g"><i style="background:#C8C8C8;opacity:.55"></i>unverändert, nur GUID neu</span><span><i style="background:#D63C32"></i>gelöscht</span>
+  </div>
+  <div id="revOut" hidden></div>
+</section>
+<section id="tab-docs" hidden>
+  <p class="small mut" style="margin:0 0 8px">Das Modell nennt bei den Bauteilen die zugehörigen Dokumente. Hier siehst du, ob jeder Name im Modellplan steht.</p>
+  <div id="dcOut"></div>
+</section>
+<section id="tab-clash" hidden>
+  <div id="clRole" class="small mut">Lade Freigabestand…</div>
+  <details class="fold" id="clSetup" open><summary>Geprüft wird gegen <span class="mut small" id="clSetupSum"></span></summary>
+    <div id="clPartner"></div>
+    <div class="chk small"><input type="checkbox" id="clShow" checked><label for="clShow">Partnermodell im Viewer einblenden, wenn eine Kollision gezeigt wird</label></div>
+  </details>
+  <div class="btns"><button id="clRun" class="pri" disabled>Kollisionsprüfung starten</button><button id="clStop" class="sm" hidden>Abbrechen</button><button id="clDone" class="sm" hidden title="Speichert den Lauf und deine Beurteilungen zum Modell (Protokoll, Ergebnisdatei, Excel-Bericht).">Kollisionsprüfung abschliessen</button><details class="menu" id="clMenu" hidden><summary class="btnlike">Ergebnis ▾</summary><div>
+      <button id="clReset">Farben zurücksetzen</button><button id="clBcfAll">BCF-Themen je Bauteil …</button><button id="clXls">Excel herunterladen</button><button id="clXlsUp">Excel im Projekt ablegen</button></div></details></div>
+  <button class="lk small" id="clLast" hidden></button>
+  <div id="clAlt" class="warn small" hidden></div>
+  <div id="clDraft" class="hint small" hidden></div>
+  <div id="clMsg" class="hint small" hidden></div>
+  <div id="clOut" hidden></div>
+  <div class="legend small"><span><i style="background:#2F6FD6"></i>Bauteil A (Gruppe 1)</span><span><i style="background:#D63C32"></i>Bauteil B (Gruppe 2)</span><span><i style="background:#C8C8C8;opacity:.55"></i>übrige Bauteile</span></div>
+</section>
+<p class="small mut" style="margin-top:18px">Die Merkmale eines Bauteils zeigt Trimble Connect selbst an (Bauteil anklicken → Eigenschaften). <a href="test.html" id="lnkTest">Verbindungstest</a> · <span id="ver">Version 124 · 15.12.2026 15:11</span></p>
+</main>
+<div class="ctx" id="ctx" hidden><button data-c="iso">Isolieren</button><button data-c="undo">Isolierung aufheben</button><button data-c="sel">Auswählen</button></div>
+<script src="../vendor/trimbleconnect.workspace.api.js"></script>
+<script src="../vendor/web-ifc-api-iife.js"></script>
+<script src="../vendor/xlsx.full.min.js"></script>
+<script>document.write(["shared/tc.js", "shared/bcf.js", "shared/bcfui.js", "shared/model.js", "shared/geocmp.js", "shared/smartviews.js", "shared/ids.js", "project/process.js", "shared/plan.js", "shared/clash.worker.js", "shared/clashrules.js", "shared/clash.js", "shared/clashstate.js", "shared/revlog.js", "viewer/clashui.js", "viewer/docsui.js", "viewer/app.js"].map(function (f) { return '<script src="../' + f + '?v=' + V + '"><\/script>'; }).join(""));</script>
+</body></html>

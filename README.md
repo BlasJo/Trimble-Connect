@@ -11,6 +11,16 @@ Projekt öffnen → Einstellungen → Apps und Funktionen → Benutzerdefiniert 
 | Freigabe | `https://blasjo.github.io/Trimble-Connect/manifest-project.json` | Navigation des Projekts |
 | Prüfung | `https://blasjo.github.io/Trimble-Connect/manifest-viewer.json` | Seitenpanel im 3D-Viewer |
 
+### Kanäle
+
+| Kanal | Manifeste | Liegt in | Für |
+|---|---|---|---|
+| stabil | `manifest-project.json`, `manifest-viewer.json` | `stabil/` | echte Projekte |
+| test | `manifest-project-test.json`, `manifest-viewer-test.json` | Wurzel (`project/`, `viewer/`, `shared/`) | Entwicklung und Testprojekt |
+| Archiv | `archiv/v<Nr>/manifest-project.json`, `…/manifest-viewer.json` | `archiv/v<Nr>/` | Zurückstellen, feste Version |
+
+Entwickelt wird nur in der Wurzel. `tools/freigeben.sh` kopiert den geprüften Stand nach `stabil/` und `archiv/v<Nr>/` (die letzten 5 bleiben). `tools/zurueck.sh <Nr>` stellt den stabilen Kanal auf eine archivierte Version zurück. In `stabil/` und `archiv/` nie von Hand ändern. Den Testkanal nie in einem echten Projekt verwenden: beide Kanäle lesen dieselben Daten im Projekt.
+
 ## Was die Extensions tun
 
 **Freigabe (Projekt)**

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Freigabe – eigenes Fenster</title><link rel="stylesheet" href="shared/style.css"></head><body><main>
+<h1>Freigabe · eigenes Fenster</h1>
+<p class="mut small">Dieses Fenster spricht über den offenen Trimble-Connect-Tab mit dem Projekt. Schliesse den Tab nicht.</p>
+<div class="btns"><button id="bTest" class="pri">Verbindung testen</button><button id="bSel" hidden>Auswahl im Viewer abfragen</button></div>
+<div id="out"></div>
+<h2>Ereignisse aus Trimble Connect</h2><div class="box small" id="ev">noch keine</div>
+</main><script>
+{
+const out = document.getElementById("out"), ev = document.getElementById("ev"), pending = new Map();
+const kind = new URLSearchParams(location.search).get("kind");
+let n = 0;
+function call(path, args) {
+  return new Promise((res, rej) => {
+    if (!window.opener || window.opener.closed) return rej(new Error("Verbindung zu Trimble getrennt (Tab geschlossen?)."));
+    const id = ++n; pending.set(id, { res, rej });
+    window.opener.postMessage({ src: "freigabe-popout", id, path, args }, location.origin);
+    setTimeout(() => { if (pending.delete(id)) rej(new Error("Keine Antwort innert 10 Sekunden.")); }, 10000);
+  });
+}
+window.addEventListener("message", e => {
+  if (e.origin !== location.origin || !e.data || e.data.src !== "freigabe-host") return;
+  if (e.data.event) { ev.textContent = new Date().toLocaleTimeString("de-CH") + " · " + e.data.event + " · " + JSON.stringify(e.data.data).slice(0, 300); return; }
+  const p = pending.get(e.data.id); if (!p) return; pending.delete(e.data.id);
+  e.data.ok ? p.res(e.data.result) : p.rej(new Error(e.data.error));
+});
+function show(title, ok, text) {
+  const d = document.createElement("div"); d.className = "row " + (ok ? "ok" : "bad");
+  d.innerHTML = '<span class="dot"></span><b></b><span class="det"></span>';
+  d.querySelector("b").textContent = title; d.querySelector(".det").textContent = text; out.prepend(d);
+}
+document.getElementById("bTest").onclick = async () => {
+  try { const p = await call("project.getProject"); show("Projekt über Trimble-Tab gelesen", true, p.name + " · " + p.id); }
+  catch (e) { show("Verbindung", false, e.message); }
+};
+const bSel = document.getElementById("bSel"); bSel.hidden = kind !== "viewer";
+bSel.onclick = async () => {
+  try { const s = await call("viewer.getSelection"); show("Auswahl im Viewer", true, (s || []).map(m => (m.objectRuntimeIds || []).length + " Objekte in Modell " + m.modelId).join("\n") || "nichts ausgewählt"); }
+  catch (e) { show("Auswahl", false, e.message); }
+};
+}
+</script></body></html>
