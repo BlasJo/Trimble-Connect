@@ -473,3 +473,10 @@ dialog.einfdlg{width:min(1320px,97vw);height:90vh;max-height:92vh;padding:0;over
 .etbl select{font-size:12.5px;padding:2px 4px;max-width:210px}.etbl select.e-abg,.etbl select.e-frei{background:#F2F2F7;font-weight:600}.etbl select.e-nicht{color:var(--mut)}.evl{white-space:nowrap;margin-bottom:3px}
 .esum{display:flex;flex-wrap:wrap;gap:10px}.esum .ek{border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-width:150px}.esum .ek b{display:block;font-size:22px}.esum .ek span{font-size:12.5px;color:var(--mut)}.esum .ek.e-abg,.esum .ek.e-frei{background:#F2F2F7}table.esabg{width:auto}table.esabg td{padding:2px 14px 2px 0}
 .eprog{height:10px;border-radius:99px;background:#E5E5EA;overflow:hidden;margin:8px 0 12px}.eprog i{display:block;height:100%;background:var(--ok);transition:width .2s}
+
+/* Rote Meldung im Detailfenster (Fehler, nicht gespeichert) */
+.hint.err { background: #fef2f2; border: 1px solid #b91c1c; color: #7f1d1d; font-weight: 600; }
+/* Eigene Warnung «Pflicht-Kollisionsprüfung fehlt» und Hinweis «Abgabe nachtragen» */
+.hint.clpf { border-left: 4px solid #b91c1c; }
+.hint.abnach { margin: 4px 0 8px; }
+.hint.abnach button { margin-left: 6px; }

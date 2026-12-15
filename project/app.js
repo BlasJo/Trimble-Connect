@@ -58,8 +58,9 @@ async function loadRevs() {
 }
 const revTxt = n => n ? "Version " + VNR(n) : "frühere Version";
 /* Mit der Einstellung «Name der Abgabe» heisst eine abgegebene Version wie ihre letzte Abgabe (Vorabzug, Ausführung, Index A …); die Versionsnummer steht dahinter. fs: Fassung oder Liste von Fassungen */
-const verAbg = (r, fs) => { if (S.cfg.verStil !== "abgabe" || !r || !fs) return ""; const l = [].concat(fs), e = PROC.eventsOf(r.mit || r).filter(e => e.type === "adone" && l.includes(e.versionId)).pop(); return e ? abName(e.stage) : ""; };
-const verLbl = (r, fs, n) => { const a = verAbg(r, fs); return a ? a + " (" + revTxt(n) + ")" : revTxt(n); };
+/* key: in der Zeile einer bestimmten Abgabe heisst die Version nach DIESER Abgabe – nicht nach einer späteren, für die dieselbe Version nochmals abgegeben wurde */
+const verAbg = (r, fs, key) => { if (S.cfg.verStil !== "abgabe" || !r || !fs) return ""; const l = [].concat(fs), all = PROC.eventsOf(r.mit || r).filter(e => e.type === "adone" && l.includes(e.versionId)), e = (key && all.filter(x => x.stage === key).pop()) || (key ? null : all.pop()); return e ? abName(e.stage) : ""; };
+const verLbl = (r, fs, n, key) => { const a = verAbg(r, fs, key); return a ? a + " (" + revTxt(n) + ")" : revTxt(n); };
 const ICO_UN = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h4l1.6 1.8h7.4A1.5 1.5 0 0 1 18 7.3v7.2a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 14.5z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 11h6m-2.4-2.6L12.7 11l-2.6 2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 /* Spalte «Freigegebener Stand»: welche Revision ist freigegeben, seit wann, und liegt sie beim Unternehmer? */
 function relCell(r) {
@@ -115,8 +116,9 @@ function renderFilters() {
 }
 /* Phasen eines Modells für die Übersicht oben rechts */
 function phaseOf(r) {
-  const p = r.proc, out = []; if (r.file && p.choose) return ["choose"]; if (!r.file || p.status === "none") return out;
-  if (p.bestand) return ["bestand"]; /* Bestand zählt nicht zu «freigegeben» */
+  const p = r.proc, out = []; if (abTerminUeber(r)) out.push("ablate"); /* Abgabe-Termin überschritten: zählt auch, wenn noch nichts geliefert ist */
+  if (r.file && p.choose) return out.concat(["choose"]); if (!r.file || p.status === "none") return out;
+  if (p.bestand) return out.concat(["bestand"]); /* Bestand zählt nicht zu «freigegeben» */
   if (p.status === "running") out.push("s:" + p.stages[p.index].key); else out.push(p.status);
   if (PROC.isLate(r)) out.push("late");
   return out;
@@ -159,7 +161,12 @@ function planCols() {
   ], abgOn() ? PROC.abgaben(S.cfg).map(a => ({ id: "abg:" + a.key, title: a.name || "Abgabe", tip: "Abgabe «" + (a.name || "") + "»: welche Version ist vorgemerkt oder abgegeben?", html: r => { const x = ((PROC.abgInfo(S.cfg, r.mit || r) || {}).list || []).find(y => y.key === a.key), f = !x && abFree(r.mit || r).find(e => e.stage === a.key); return x ? abLine(r.mit || r, x) : f ? abZiel(r.mit || r, f) + " · abgegeben " + fmtDate(f.ts) : ""; } })) : [{ id: "rel", title: G, tip: "Welche Version ist freigegeben und seit wann?", nw: true, html: r => r.mit ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : relCell(r) }
   ], ziele.map(z => ({ id: "ziel:" + z.key, title: "Bereitgestellt: " + (z.name || "Empfänger"), tip: "Bereitstellung für «" + (z.name || "") + "»: liegt die freigegebene Version im Zielordner?", nw: true, html: r => zielCell(r, z) })));
   /* Kollisionen: Stand der letzten abgeschlossenen Kollisionsprüfung der aktuellen Version (shared/clashstate.js) */
-  cols.push(CLASHSTATE.spalteDef(S.cfg, () => S.rows));
+  { const cc = CLASHSTATE.spalteDef(S.cfg, () => S.rows), h0 = cc.html, t0 = cc.text;
+    /* Fehlt die Pflicht-Kollisionsprüfung, obwohl die Stufe schon abgeschlossen ist (übersteuert oder ohne Prüfung gemeldet), steht weiter «fehlt» da – statt einer leeren Zelle */
+    const fehlt = r => { if (r.mit || !r.file || !r.proc || r.proc.status === "none" || r.proc.status === "rejected" || r.proc.bestand || r.proc.nicht) return null; const P = clashPflichtFehlt(r); if (!P) return null; const st = r.proc.stages.find(s => s.key === P.key); return st && st.complete ? P : null; };
+    cc.text = r => t0(r) || (fehlt(r) ? "fehlt" : "");
+    cc.html = r => { const h = h0(r); if (h) return h; const P = fehlt(r); return P ? '<span class="pill p-bad" title="Für diese Version gibt es keine abgeschlossene Kollisionsprüfung. Sie ist Pflicht in «' + esc(P.name) + '»; die Stufe wurde ohne sie abgeschlossen (übersteuert oder ohne Prüfung gemeldet).">fehlt</span>' : ""; };
+    cols.push(cc); }
   return cols;
 }
 /* Spalten mit «aus» sind ausgeblendet, bis sie über «Spalten wählen …» zugeschaltet werden (Merker «+id») */
@@ -190,7 +197,12 @@ function verLines(r) {
 }
 /* Zelle in der Spalte einer Abgabe: der Stand steht auf der Zeile der Version, zu der er gehört; was zu keiner gezeigten Version gehört, auf der ersten Zeile */
 /* Knopf «Abgeben» direkt in der Spalte der Abgabe: nur bei der vorgemerkten Version und nur für Berechtigte */
-function abBtn(r, a) { return S.can.kopieren && !r.mit && a.pin && !a.done && !a.skip ? ' <button class="sm abgo" data-abone="' + r.n + '" data-abp="' + esc(a.key + "|" + abDay(a)) + '" title="Diese vorgemerkte Version für «' + esc(a.name) + '» abgeben">Abgeben</button>' + (abUmZiele(r, a).length ? ' <button class="lk small" data-abum="' + r.n + '" data-abk="' + esc(a.key) + '" title="Diese Version nicht für «' + esc(a.name) + '», sondern für eine spätere Abgabe abgeben">andere Abgabe …</button>' : '') : ''; }
+/* Knopf «Als Ersatz abgeben …»: steht auf der Zeile der neuen, freigegebenen Version (ersLine); nur wenn diese Zeile nicht gezeigt wird, bei der abgegebenen */
+const ersHier = (r, a, l) => !!(a.ersatz && a.ersatz.eigen && (l.cur ? isCurF(r, a.ersatz.f) : l.f === a.ersatz.f));
+function abBtn(r, a, l) {
+  if (S.can.kopieren && !r.mit && a.ersatz && a.ersatz.eigen && (!l || ersHier(r, a, l) || !(l.all || []).some(x => ersHier(r, a, x)))) return ' <button class="sm abgo" data-abers="' + r.n + '" data-abk="' + esc(a.key) + '" title="' + esc(abVer(r, a.ersatz.f) + " ist freigegeben. Beim Empfänger liegt für «" + a.name + "» noch " + abVer(r, a.done.versionId) + ". Die neue Version als Ersatz für dieselbe Abgabe abgeben (mit Rückfrage).") + '">Als Ersatz abgeben …</button>';
+  if (a.terminFehlt) return '';
+  return S.can.kopieren && !r.mit && a.pin && !a.done && !a.skip ? ' <button class="sm abgo" data-abone="' + r.n + '" data-abp="' + esc(a.key + "|" + abDay(a)) + '" title="Diese vorgemerkte Version für «' + esc(a.name) + '» abgeben">Abgeben</button>' + (abUmZiele(r, a).length ? ' <button class="lk small" data-abum="' + r.n + '" data-abk="' + esc(a.key) + '" title="Diese Version nicht für «' + esc(a.name) + '», sondern für eine spätere Abgabe abgeben">andere Abgabe …</button>' : '') : ''; }
 /* Bereite Version für eine spätere Abgabe verwenden (z. B. statt Vorabzug direkt Ausführung): nur für die aktuelle Version; mögliche Ziele sind die späteren, noch offenen Abgaben des Dokuments */
 function abUmZiele(r, a) { if (!r.file || !a.pin || !isCurF(r, a.pin.f)) return []; const l = (PROC.abgInfo(S.cfg, r) || {}).list || [], i = l.findIndex(x => x.key === a.key); return i < 0 ? [] : l.slice(i + 1).filter(x => !x.done); }
 async function abUm(r, key) {
@@ -206,22 +218,35 @@ async function abUm(r, key) {
   if (!ziel) return;
   const i = l.findIndex(x => x.key === key), j = l.findIndex(x => x.key === ziel), z = l[j], direkt = frei(z);
   for (const x of l.slice(i, j)) if (!x.done && !x.skip) await PROC.abgSkip(r, x.key, true);
+  await PROC.abgUm(r, ziel); /* ab jetzt läuft die Version für die gewählte Abgabe – überall (Spalte «Laufende Prüfung», Aufgaben) */
   if (direkt) await PROC.abgPin(r, ziel, r.fassung);
+  /* laufen für die gewählte Abgabe noch Stufen: die Prüfenden der nächsten Stufe benachrichtigen (im Hintergrund) */
+  if (!direkt) PROC.bg("Benachrichtigung zu «" + r.datei + "»", async () => { const n = await PROC.notifyNext(S.cfg, r); if (n.errors && n.errors.length) throw new Error("Nicht benachrichtigt: " + n.errors.join("; ")); });
   abRefresh(); toast("«" + r.datei + "»: " + revTxt(r.rev) + (direkt ? " ist jetzt für «" + z.name + "» vorgemerkt." : " läuft jetzt für «" + z.name + "»; dafür sind noch Stufen offen."));
 }
 /* Dokument ohne Termin im Modellplan: freigegeben lässt es sich in der ersten Abgabe-Spalte einzeln abgeben (Abgabe wird im Fenster gewählt) */
-function abFreeBtn(q, key) { return !PROC.abgInfo(S.cfg, q) && (PROC.abgaben(S.cfg)[0] || {}).key === key && S.can.kopieren && q.file && q.proc && q.proc.status === "released" ? '<span class="mut">ohne Termin</span> <button class="sm abgo" data-abfree="' + q.n + '" title="Im Fenster wählen, für welche Abgabe (z. B. Vorabzug oder Ausführung) abgegeben wird">Abgeben für …</button>' : ""; }
+function abFreeBtn(q, key, hat) { return !PROC.abgInfo(S.cfg, q) && (PROC.abgaben(S.cfg)[0] || {}).key === key && S.can.kopieren && q.file && q.proc && q.proc.status === "released" && !abFree(q).some(e => isCurF(q, e.versionId)) ? (hat ? '' : '<span class="mut">ohne Termin</span> ') + '<button class="sm abgo" data-abfree="' + q.n + '" title="Im Fenster wählen, für welche Abgabe (z. B. Vorabzug oder Ausführung) abgegeben wird">Abgeben für …</button>' : ""; }
 /* Termin der Abgabe ist vorbei und es ist noch nicht abgegeben */
+/* Vermerk, wenn der Termin der Abgabe im Modellplan fehlt, aber schon abgegeben wurde oder die Prüfung dafür läuft */
+const abTf = a => a && a.terminFehlt ? ' <span class="pill p-wait" title="Im Modellplan steht für «' + esc(a.name) + '» kein Termin mehr. ' + (a.done ? "Die Abgabe ist erfolgt und bleibt sichtbar." : "Die Prüfung läuft weiter; abgeben lässt sich erst, wenn der Termin wieder eingetragen ist.") + '">Termin fehlt im Modellplan</span>' : '';
+const abTermin = a => a.terminFehlt ? '<span class="abw">Termin fehlt im Modellplan</span>' : a.frei && !a.termin ? 'ohne Termin' : 'Termin ' + fmtDate(a.termin);
+/* Hat das Dokument eine Abgabe, deren Termin überschritten ist und die noch nicht abgegeben wurde? (Kennzahl «Abgabe-Termin überschritten») */
+function abTerminUeber(r) { if (r.mit || !abgOn()) return false; const ab = PROC.abgInfo(S.cfg, r); return !!ab && !ab.nicht && ab.list.some(a => !a.vorBest && abLate(a)); }
 function abLate(a) { return a && !a.done && !a.skip && !a.frei && a.termin && dayDate(PROC.dayStamp(a.termin)) < abToday() ? ' <span class="pill p-bad" title="Der Termin dieser Abgabe (' + fmtDate(a.termin) + ') ist überschritten und es ist noch nicht abgegeben.">Termin überschritten</span>' : ""; }
 function abgCell(c, r, l) {
   const key = c.id.slice(4), q = r.mit || r;
-  if (l.whole || r.mit) { if (r.mit) return l.cur ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : ''; const w = ((PROC.abgInfo(S.cfg, r) || {}).list || []).find(x => x.key === key); if (w) return abLine(r, w, true) + abLate(w); const fr = abFreeBtn(r, key); if (fr) return fr; return c.html(r) || '<span class="mut">–</span>'; }
+  if (l.whole || r.mit) { if (r.mit) return l.cur ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : ''; const w = ((PROC.abgInfo(S.cfg, r) || {}).list || []).find(x => x.key === key); if (w) return abLine(r, w, true) + abLate(w) + abTf(w);
+    /* ohne Termin: Was schon abgegeben ist, steht in der Spalte seiner Abgabe; der Knopf «Abgeben für …» bleibt in der ersten Spalte, solange die aktuelle Version noch nicht abgegeben ist */
+    const eig = c.html(r), fr = abFreeBtn(r, key, !!eig); return [eig, fr].filter(Boolean).join(" ") || '<span class="mut">–</span>'; }
   const a = ((PROC.abgInfo(S.cfg, q) || {}).list || []).find(x => x.key === key);
   if (!a) { /* ohne Termin im Modellplan: freigegebene Dokumente lassen sich in der ersten Abgabe-Spalte einzeln abgeben */
     const fr = l.cur && abFreeBtn(q, key); if (fr) return fr;
     return l.cur ? '<span class="mut" title="Im Modellplan steht für diese Abgabe kein Termin">–</span>' : ''; }
-  if (l.abs && l.abs.includes(a)) return abLine(q, a, true) + abBtn(q, a) + abLate(a);
-  if (l.cur && !(l.all || []).some(x => x.abs && x.abs.includes(a))) return abLine(q, a, !(a.done || a.pin)) + abBtn(q, a);
+  if (l.abs && l.abs.includes(a)) return abLine(q, a, true) + abBtn(q, a, l) + abLate(a) + abTf(a);
+  if (ersHier(q, a, l)) return '<span class="mut small" title="Diese Version ist freigegeben. Für «' + esc(a.name) + '» ist noch die frühere Version abgegeben.">freigegeben</span>' + abBtn(q, a, l);
+  if (l.cur && !(l.all || []).some(x => x.abs && x.abs.includes(a))) return abLine(q, a, !(a.done || a.pin)) + abBtn(q, a, l) + (a.done || a.pin ? '' : abTf(a));
+  /* frühere Abgabe derselben Abgabe, inzwischen durch eine neuere Version ersetzt (Ersatz) */
+  { const fr = l.f && (a.dones || []).filter(e => e.versionId === l.f && e !== a.done).pop(); if (fr) return '<span class="mut small" title="Für «' + esc(a.name) + '» am ' + fmtDate(fr.ts) + ' abgegeben und später durch ' + esc(a.done ? abVer(q, a.done.versionId) : "eine neuere Version") + ' ersetzt">abgegeben ' + fmtDate(fr.ts) + ' · ersetzt</span>'; }
   if (l.f && !l.abs.length && a.rels.some(e => e.versionId === l.f) && (a.ersetzt || (a.pin && a.pin.f !== l.f) || (a.done && a.done.versionId !== l.f))) return '<span class="mut small" title="Für «' + esc(a.name) + '» gilt inzwischen eine neuere Version">ersetzt</span>';
   return '';
 }
@@ -231,11 +256,21 @@ function verCell(c, r, l) {
   if (l.cur) return c.id === "rel" && !l.whole ? abs() : c.html(r) + (c.id === "lief" && l.same && l.same.length ? ' <span class="pill p-n" title="Der Inhalt der Datei ist Bit für Bit gleich wie bei Version ' + l.same.map(VNR).join(", ") + '. Darum gilt deren Prüfung weiter; die Prüfung beginnt nicht neu.">gleicher Inhalt wie Version ' + l.same.join(", ") + '</span>' : "");
   if (l.none) return c.id === "lief" ? '<span class="mut small">noch keine Version</span>' : c.id === "rel" ? abs() : "";
   if (c.id === "lief") return '<span class="pill p-n">' + esc(verLbl(r, l.f, l.rev)) + (l.date ? " · " + fmtDate(l.date).slice(0, 6) : "") + '</span>';
-  if (c.id === "frei") { const ob = PROC.bestOf(r, l.f); if (ob) return PROC.bestArt(ob) === "nicht" ? '<span class="pill p-none">nicht übernommen</span>' : bestPill(ob); if (!l.known) return '<span class="mut small" title="Diese Version wurde ersetzt, bevor jemand sie geprüft hat">nicht geprüft</span>'; const ra = ((abgOn() && PROC.abgInfo(S.cfg, r)) || { list: [] }).list.filter(a => a.rels.some(e => e.versionId === l.f)); if (ra.length) return ra.map(a => abChip(a)).join(" ") + ' <span class="pill p-ok">freigegeben</span>';
+  if (c.id === "frei") { const ob = PROC.bestOf(r, l.f); if (ob) return PROC.bestArt(ob) === "nicht" ? '<span class="pill p-none">nicht übernommen</span>' : bestPill(ob); if (!l.known) return '<span class="mut small" title="Diese Version wurde ersetzt, bevor jemand sie geprüft hat">nicht geprüft</span>'; const fa = altFrei(r, l.f); if (fa) return fa;
     const st = PROC.state(S.cfg, r, l.f).status; return st === "released" ? '<span class="pill p-ok">freigegeben</span>' : st === "rejected" ? '<span class="pill p-bad">zurückgewiesen</span>' : '<span class="pill p-n" title="Durch eine neuere Version ersetzt, bevor die Prüfung abgeschlossen war">überholt</span>'; }
   if (!abgOn()) return "";
   if (!l.abs.length) { const rp = ((PROC.abgInfo(S.cfg, r) || {}).list || []).find(a => a.rels.some(e => e.versionId === l.f) && (a.ersetzt || (a.pin && a.pin.f !== l.f) || (a.done && a.done.versionId !== l.f))); if (rp) return '<span class="mut small" title="Für «' + esc(rp.name) + '» gilt inzwischen eine neuere Version">für «' + esc(rp.name) + '» ersetzt</span>'; }
   return abs();
+}
+/* Stand einer früheren Version in Worten: «freigegeben» nur, wenn sie wirklich durch die Prüfung freigegeben wurde. Wurde sie übersteuert abgegeben (Prüfung lief weiter),
+   steht das so da – zusammen mit dem wahren Stand der Prüfung (z. B. zurückgewiesen). Leer, wenn die Version für keine Abgabe galt. */
+function altFrei(r, f) {
+  const l = ((abgOn() && PROC.abgInfo(S.cfg, r)) || { list: [] }).list.map(a => ({ a, e: a.rels.filter(e => e.versionId === f) })).filter(x => x.e.length); if (!l.length) return "";
+  const echt = l.filter(x => x.e.some(e => e.type !== "ovr")), ovr = l.filter(x => !x.e.some(e => e.type !== "ovr"));
+  let h = echt.length ? echt.map(x => abChip(x.a)).join(" ") + ' <span class="pill p-ok">freigegeben</span>' : "";
+  if (ovr.length) { const st = PROC.state(S.cfg, r, f).status, ab = ovr.some(x => (x.a.dones || []).some(e => e.versionId === f));
+    h += (h ? " " : "") + (st === "rejected" ? '<span class="pill p-bad">zurückgewiesen</span> ' : "") + ovr.map(x => abChip(x.a)).join(" ") + ' <span class="pill p-wait" title="Diese Version wurde nicht freigegeben, sondern übersteuert' + (ab ? " und abgegeben" : "") + ' (die Prüfung lief weiter).">übersteuert' + (ab ? " abgegeben" : "") + '</span>'; }
+  return h;
 }
 const visCols = () => planCols().filter(c => c.fix || !colHidden(c));
 function cfMatch(col, r, f) {
@@ -293,7 +328,7 @@ function renderPlan() {
   /* Oben der Ablauf als Kette (Stufen in ihrer Reihenfolge bis «freigegeben»), darunter was aus dem Ablauf herausfällt */
   const tile = (k, label, col, cls) => { const n = pc(k), on = S.phase === k; return '<button class="kpi kb' + (cls ? " " + cls : "") + (on ? " on" : "") + '" data-phase="' + esc(k) + '" aria-pressed="' + on + '"' + (n ? "" : " data-zero") + ' title="Liste nach «' + esc(label) + '» filtern"><b' + (col && n ? ' style="color:var(--' + col + ')"' : '') + '>' + n + '</b><span>' + esc(label) + '</span></button>'; };
   $("phases").innerHTML = '<span class="phl">In Prüfung</span><div class="pipe">' + stages.map(s => tile("s:" + s.key, s.name, "")).join('<i aria-hidden="true">›</i>') + '<i aria-hidden="true">›</i>' + tile("released", "freigegeben", "ok", "end") + '</div>' +
-    '<span class="phl att1">Achtung</span><div class="att">' + (pc("choose") ? tile("choose", "Abgabe wählen", "wait") : "") + tile("unassigned", "niemand zugewiesen", "wait") + tile("rejected", "zurückgewiesen", "bad") + tile("late", "Prüfung überfällig", "bad") + '</div>' + (pc("bestand") ? '<span class="phl att1">Vor Einführung</span><div class="att">' + tile("bestand", "Bestand", "") + '</div>' : '');
+    '<span class="phl att1">Achtung</span><div class="att">' + (pc("choose") ? tile("choose", "Abgabe wählen", "wait") : "") + tile("unassigned", "niemand zugewiesen", "wait") + tile("rejected", "zurückgewiesen", "bad") + tile("late", "Prüfung überfällig", "bad") + (abgOn() ? tile("ablate", "Abgabe-Termin überschritten", "bad") : "") + '</div>' + (pc("bestand") ? '<span class="phl att1">Vor Einführung</span><div class="att">' + tile("bestand", "Bestand", "") + '</div>' : '');
   { const nB = S.rows.filter(isBest).length, fb = $("fBest"); fb.hidden = !nB; if (!nB && S.bestF) { S.bestF = ""; fb.value = ""; } }
   /* Paket gewählt: bereite Dokumente zuoberst; mit dem Schalter in der Leiste nur diese */
   const pk = abgOn() ? abPack() : null; let rows2 = rows;
@@ -327,23 +362,28 @@ function renderMine() {
   $("mineLead").hidden = !mine.length && (wahl.length > 0 || rej.length > 0); $("mineLead").innerHTML = mine.length ? '<b>' + mine.length + (mine.length === 1 ? " Dokument wartet" : " Dokumente warten") + ' auf deine Prüfung.</b> <span class="mut">Das dringendste steht zuoberst.</span>' : '<b>Alles erledigt.</b> <span class="mut">Sobald ein Dokument auf deine Prüfung wartet, erscheint es hier – und du erhältst eine Aufgabe in Trimble Connect.</span>';
   $("tMine").hidden = !mine.length; $("tMine").parentNode.hidden = !mine.length;
   /* Sammel-Prüfung: mehrere wartende Dokumente ankreuzen und gemeinsam mit «i.O.» melden */
-  S.mineSel = S.mineSel || new Set(); for (const n of [...S.mineSel]) if (!mine.some(r => r.n === n)) S.mineSel.delete(n);
-  { const bar = $("mineBar"), nS = S.mineSel.size; bar.hidden = mine.length < 2 && !nS;
-    bar.innerHTML = '<label><input type="checkbox" id="mineAll"' + (nS && nS === mine.length ? " checked" : "") + '> alle ankreuzen</label><button class="' + (nS ? "pri" : "sm") + '" id="mineIO"' + (nS ? "" : " disabled") + '>Auswahl mit «i.O.» melden' + (nS ? " (" + nS + ")" : "") + ' …</button><span class="small mut">Für Dokumente, die du schon angesehen hast. Bemerkungen oder «nicht i.O.» meldest du einzeln.</span>'; }
+  /* Modelle sind nie dabei: Sie werden einzeln im 3D-Viewer geprüft und gemeldet (kein Ankreuzfeld) */
+  const sam = mine.filter(sammelbar);
+  S.mineSel = S.mineSel || new Set(); for (const n of [...S.mineSel]) if (!sam.some(r => r.n === n)) S.mineSel.delete(n);
+  { const bar = $("mineBar"), nS = S.mineSel.size; bar.hidden = sam.length < 2 && !nS;
+    bar.innerHTML = '<label title="Kreuzt alle Pläne und Dokumente an. Modelle sind nicht dabei: Sie werden einzeln im 3D-Viewer geprüft."><input type="checkbox" id="mineAll"' + (nS && nS === sam.length ? " checked" : "") + '> alle ankreuzen</label><button class="' + (nS ? "pri" : "sm") + '" id="mineIO"' + (nS ? "" : " disabled") + '>Auswahl mit «i.O.» melden' + (nS ? " (" + nS + ")" : "") + ' …</button><span class="small mut">Für Pläne und Dokumente, die du schon angesehen hast. Modelle, Bemerkungen oder «nicht i.O.» meldest du einzeln.</span>'; }
   { const nb = S.can.kopieren && abgOn() ? abBereit().length : 0, e = $("mineAb"); e.hidden = !nb; e.innerHTML = nb ? '<b>' + nb + (nb === 1 ? " Dokument ist" : " Dokumente sind") + ' bereit zum Abgeben.</b> <button class="sm" id="mineAbGo">Zeigen und abgeben ›</button>' : ""; }
   $("tMine").innerHTML = '<tr><th></th><th>Dokument</th><th>Deine Aufgabe</th><th>Fällig</th><th>Bereits geprüft von</th><th></th></tr>' + mine.map(r => { const p = r.proc, st = p.stages[p.index], done = Object.keys(st.votes).map(u => shortName(u) + " · " + PROC.VOTES[st.votes[u].value]);
-    return '<tr class="clk" data-row="' + r.n + '"><td><input type="checkbox" class="minecb" data-msel="' + r.n + '"' + (S.mineSel.has(r.n) ? " checked" : "") + ' aria-label="' + esc(r.datei) + ' auswählen"></td><td><b>' + esc(r.datei) + '</b><div class="small mut">' + esc([r.art, "Version " + VNR(r.rev), r.modell].filter(Boolean).join(" · ")) + (r.begleit && r.begleit.length ? " · mit Begleitdatei " + esc([...new Set(r.begleit.map(f => "." + PLAN.ext(f.name)))].join(", ")) : "") + '</div></td><td>' + esc(st.name) + ' <span class="small mut">(Stufe ' + (p.index + 1) + ' von ' + p.stages.length + ')</span></td><td class="nw">' + dueTxt(r) +
+    return '<tr class="clk" data-row="' + r.n + '"><td>' + (sammelbar(r) ? '<input type="checkbox" class="minecb" data-msel="' + r.n + '"' + (S.mineSel.has(r.n) ? " checked" : "") + ' aria-label="' + esc(r.datei) + ' auswählen">' : '<span class="mut" title="Modelle werden einzeln im 3D-Viewer geprüft und gemeldet. Eine Sammel-Meldung «i.O.» gibt es für Modelle nicht.">–</span>') + '</td><td><b>' + esc(r.datei) + '</b><div class="small mut">' + esc([r.art, "Version " + VNR(r.rev), r.modell].filter(Boolean).join(" · ")) + (r.begleit && r.begleit.length ? " · mit Begleitdatei " + esc([...new Set(r.begleit.map(f => "." + PLAN.ext(f.name)))].join(", ")) : "") + '</div></td><td>' + esc(st.name) + ' <span class="small mut">(Stufe ' + (p.index + 1) + ' von ' + p.stages.length + ')</span></td><td class="nw">' + dueTxt(r) +
       '</td><td class="small">' + (esc(done.join(", ")) || "–") + '</td><td class="nw act" style="text-align:right">' + (r.art === "Modell" || isPdf(r) ? '<button class="pri go" data-n="' + r.n + '">' + goLabel(r) + '</button> <button class="sm det" data-n="' + r.n + '">Details</button>' : '<button class="pri det" data-n="' + r.n + '">Prüfen</button>') + '</td></tr>'; }).join("");
 }
-document.addEventListener("change", e => { const t = e.target; if (t.dataset && t.dataset.msel) { t.checked ? S.mineSel.add(+t.dataset.msel) : S.mineSel.delete(+t.dataset.msel); renderMine(); } else if (t.id === "mineAll") { S.mineSel = new Set(t.checked ? S.rows.filter(waitsForMe).map(r => r.n) : []); renderMine(); } });
+document.addEventListener("change", e => { const t = e.target; if (t.dataset && t.dataset.msel) { t.checked ? S.mineSel.add(+t.dataset.msel) : S.mineSel.delete(+t.dataset.msel); renderMine(); } else if (t.id === "mineAll") { S.mineSel = new Set(t.checked ? S.rows.filter(r => waitsForMe(r) && sammelbar(r)).map(r => r.n) : []); renderMine(); } });
+/* Sammel-Meldung «i.O.» gibt es nur für Pläne, Listen und Dokumente – nie für Modelle */
+function sammelbar(r) { return (r.art || "Modell") !== "Modell"; }
 document.addEventListener("click", e => { const t = e.target.closest("#mineIO, #mineAbGo"); if (!t) return; if (t.id === "mineAbGo") { S.abgF = "bereit"; showTab("plan"); renderAbg(); renderPlan(); return; } sammelIO().catch(fail); });
 async function sammelIO() {
-  const list = S.rows.filter(r => S.mineSel.has(r.n) && waitsForMe(r)); if (!list.length) return;
-  const ohneVon = r => r.art === "Modell" ? ["Prüfung im 3D-Viewer"] : isPdf(r) ? ["Ansicht im Planfenster"] : [], nM = list.filter(r => r.art === "Modell").length;
+  const list = S.rows.filter(r => S.mineSel.has(r.n) && waitsForMe(r) && sammelbar(r)); if (!list.length) return;
+  /* Vermerk «ohne Ansicht im Planfenster» nur, wo er etwas sagt: PDF mit einer älteren Version, die diese Person nicht verglichen hat */
+  const ohneVon = async r => { if (!isPdf(r) || PROC.cmpsOf(r.keys, r.fassungen).some(c => c.user === myId())) return []; try { return (await PDFCMP.versions(r.file)).older.length ? ["Ansicht im Planfenster"] : []; } catch (e) { return []; } }, nM = 0;
   if (!await confirmDlg(list.length + (list.length === 1 ? " Dokument" : " Dokumente") + " mit «i.O.» melden?", '<p>Du meldest für jedes dieser Dokumente <b>«i.O.»</b> in deiner Stufe, ohne es hier zu öffnen. Das steht mit deinem Namen im Verlauf, mit dem Vermerk «Sammel-Meldung».</p><ul class="small" style="max-height:34vh;overflow:auto">' + list.map(r => '<li>' + esc(r.datei) + ' · ' + esc(revTxt(r.rev)) + ' · ' + esc(r.proc.stages[r.proc.index].name) + '</li>').join("") + '</ul>' + (nM ? '<div class="hint abwarn"><b>' + nM + (nM === 1 ? " Modell ist" : " Modelle sind") + ' dabei.</b> <span class="small">Die Prüfungen im 3D-Viewer (z. B. IDS, Kollisionen) werden dabei nicht verlangt; das wird vermerkt.</span></div>' : '') + '<p class="small mut">Nur melden, was du geprüft hast.</p>', "Alle mit «i.O.» melden")) return;
   let ok = 0; const errs = [];
   for (const r of list) { $("sub").textContent = "Melde… " + (ok + errs.length + 1) + " von " + list.length;
-    try { const x = await PROC.vote(S.cfg, r, "ok", "", { extra: { sammel: true, ohne: ohneVon(r) } }); if (x.saved) { ok++; S.mineSel.delete(r.n); } else errs.push(r.datei + ": " + x.message); } catch (e) { errs.push(r.datei + ": " + e.message); } }
+    try { const ov = await ohneVon(r), x = await PROC.vote(S.cfg, r, "ok", "", { stufe: r.proc.stages[r.proc.index].key, extra: Object.assign({ sammel: true }, ov.length ? { ohne: ov } : null) }); if (x.saved) { ok++; S.mineSel.delete(r.n); } else errs.push(r.datei + ": " + x.message); } catch (e) { errs.push(r.datei + ": " + e.message); } }
   $("sub").textContent = ""; for (const r of S.rows) if (!r.mit) { r.proc = PROC.state(S.cfg, r); revInfo(r); } PLAN.linkProc(S.rows); renderAbg(); renderPlan(); renderMine();
   if (errs.length) fail(new Error(ok + " gemeldet, " + errs.length + " nicht: " + errs.join(" · "))); else toast(ok + (ok === 1 ? " Prüfung" : " Prüfungen") + " mit «i.O.» gemeldet. Aufgaben und Kennungen werden im Hintergrund nachgeführt.");
 }
@@ -401,6 +441,7 @@ async function logHtml(row) {
     if (e.type === "sv") { const m = /^o(\d+)b(\d+)n(\d+)$/.exec(e.value || ""); return ["Farbansichten geprüft", m ? m[1] + " vollständig · " + m[2] + " mit fehlenden Werten · " + m[3] + " ohne Bauteile" : "", c.dateien || "", null]; }
     if (e.type === "remind") return [st + ": Prüfende erinnert", "", ((c.an || []).map(nameOf).join(", ")) + " (Kommentar in der Aufgabe)", null];
     if (e.type === "cmp") return ["Versionsvergleich angesehen", c.seitenMitUnterschied ? c.seitenMitUnterschied + " von " + c.seiten + " Seiten mit Unterschieden" : "keine Unterschiede", c.verglichenMit ? "verglichen mit " + c.verglichenMit : "", null];
+    if (e.type === "todos" && /^e\d+$/.test(e.value || "")) return [st + ": Aufgaben der erledigten Stufe geschlossen", "", (e.value || "").slice(1) + " Aufgabe(n)", null];
     if (e.type === "todos" && e.stage !== "wahl") return ["Offene Aufgaben geschlossen (neue Version geliefert)", "", (e.value || "").replace(/^n/, "") + " Aufgabe(n)", null];
     const ag = "«" + abName(e.stage) + "»";
     if (e.type === "best") { const art = PROC.bestArt(e);
@@ -413,7 +454,9 @@ async function logHtml(row) {
     if (e.type === "afor") return ["Abgabe gewählt: " + ag, "", "Diese Version läuft für " + ag, null];
     if (e.type === "apin") return ["Von Hand vorgemerkt für " + ag, "", "", null];
     if (e.type === "askip") return [e.value === "1" ? "Aus dem Paket " + ag + " genommen" : "Wieder im Paket " + ag, "", "", null];
-    if (e.type === "adone") return ["Abgegeben für " + ag, PROC.zielRev(e) ? "V" + VNR(PROC.zielRev(e)) + " beim Empfänger" : "", [c.zielPfad || "ohne Kopie", (c.begleitdateien || []).length ? "mit Begleitdatei " + c.begleitdateien.join(", ") : "", c.linkText || "", (c.links && c.links.fehlend.length ? "fehlend: " + c.links.fehlend.map(f => f.name + (f.grund === "unbekannt" ? " (nicht im Modellplan)" : " (noch nicht abgegeben)")).join(", ") : "")].filter(Boolean).join(" · "), null];
+    if (e.type === "alauf") return ["Prüfung läuft für " + ag, "", "", null];
+    if (e.type === "aum") return ["Andere Abgabe gewählt: Version läuft für " + ag + " weiter", "", "Die bisherigen Prüfungen zählen dafür mit", null];
+    if (e.type === "adone") return ["Abgegeben für " + ag + (c.nachgetragen ? " (nachgetragen)" : c.ersetzt ? " als Ersatz – ersetzt Version " + VNR(c.ersetzt.revision || "?") : ""), PROC.zielRev(e) ? "V" + VNR(PROC.zielRev(e)) + " beim Empfänger" : "", [c.zielPfad || "ohne Kopie", (c.begleitdateien || []).length ? "mit Begleitdatei " + c.begleitdateien.join(", ") : "", c.linkText || "", (c.links && c.links.fehlend.length ? "fehlend: " + c.links.fehlend.map(f => f.name + (f.grund === "unbekannt" ? " (nicht im Modellplan)" : " (noch nicht abgegeben)")).join(", ") : "")].filter(Boolean).join(" · "), null];
     if (e.type === "arest") return ["Beim Empfänger wiederhergestellt (" + ag + ")", PROC.zielRev(e) ? "V" + VNR(PROC.zielRev(e)) + " beim Empfänger" : "", c.zielPfad || "", null];
     if (e.type === "alock") return ["Abgeben für " + ag + " begonnen", "", "", null];
     if (e.type === "alink") return ["Links nachgeliefert für " + ag, PROC.zielRev(e) ? "V" + VNR(PROC.zielRev(e)) + " beim Empfänger" : "", c.linkText || "", null];
@@ -1121,10 +1164,10 @@ const abIdx = key => Math.max(0, PROC.abgaben(S.cfg).findIndex(a => a.key === ke
 const abChip = a => '<span class="ab ab' + abIdx(a.key) + '">' + esc(a.name) + '</span>';
 const abDay = a => a.done ? String(a.done.value || "").slice(1, 9) : PROC.dayStamp(a.termin);
 /* «Version 7 → V1»: unsere Version und die Version der Kopie beim Empfänger */
-const abZielV = (r, e) => { const z = PROC.zielRev(PROC.zielStand(r, e)) || PROC.zielRev(e); return z ? ' <span class="abz" title="Unsere ' + esc(abVer(r, e.versionId)) + ' liegt beim Empfänger als Version ' + VNR(z) + '">beim Empfänger V' + VNR(z) + '</span>' : ''; };
-const abZiel = (r, e) => abVer(r, e.versionId) + abZielV(r, e);
+const abZielV = (r, e) => { const z = PROC.zielRev(PROC.zielStand(r, e)) || PROC.zielRev(e); return z ? ' <span class="abz" title="Unsere ' + esc(abVer(r, e.versionId, e.stage)) + ' liegt beim Empfänger als Version ' + VNR(z) + '">beim Empfänger V' + VNR(z) + '</span>' : ''; };
+const abZiel = (r, e) => abVer(r, e.versionId, e.stage) + abZielV(r, e);
 const dayDate = d => new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)).getTime();
-const abVer = (r, f) => verLbl(r, f, r.revOf ? r.revOf(f) : null);
+const abVer = (r, f, key) => verLbl(r, f, r.revOf ? r.revOf(f) : null, key);
 const isCurF = (r, f) => (r.fassungen || []).includes(f);
 /* Datum der Freigabe einer vorgemerkten Version (aktuelle Version: echtes Freigabedatum) */
 const pinTs = (r, a) => isCurF(r, a.pin.f) && r.rel && r.rel.cur && !PROC.eventsOf(r).some(e => e.type === "asub" && isCurF(r, e.versionId)) ? r.rel.ts : a.pin.ts;
@@ -1148,25 +1191,34 @@ async function linkNachScan() {
   if (!abgOn() || !PROC.linkOn(S.cfg)) { S.linkNach = new Map(); return; }
   try { const m = await PROC.linksMoeglich(S.cfg, S.rows), neu = new Map(m.map(x => [x.row.n + "|" + x.a.key, x.jetzt.length])), alt = JSON.stringify([...S.linkNach]); S.linkNach = neu; if (JSON.stringify([...neu]) !== alt) { renderAbg(); renderPlan(); } } catch (e) { console.warn("Links nachlieferbar", e); }
 }
-const linkPill = (r, done) => { const n = PROC.linkFehl(r, done), k = S.linkNach.get(r.n + "|" + done.stage); return (k ? ' <span class="pill p-ok" title="Für ' + k + (k === 1 ? " fehlenden Link liegt das Dokument" : " fehlende Links liegen die Dokumente") + ' inzwischen beim Empfänger. Im Detailfenster «Links nachliefern …» klicken.">' + k + (k === 1 ? " Link" : " Links") + ' nachlieferbar</span>' : '') + (n ? ' <span class="pill p-wait" title="Im abgegebenen Modell fehlen noch ' + n + ' Links auf Dokumente (noch nicht abgegeben oder nicht im Modellplan). Im Detailfenster lassen sie sich nachliefern.">' + n + (n === 1 ? " Link fehlt" : " Links fehlen") + '</span>' : ''); };
-const linkOpen = r => !r.mit && ((PROC.abgInfo(S.cfg, r) || {}).list || []).some(a => a.done && PROC.linkFehl(r, a.done));
+const abUeb = (r, done) => PROC.abgUeberholt(S.cfg, r, done);
+const linkPill = (r, done) => { if (abUeb(r, done)) return ''; const n = PROC.linkFehl(r, done), k = S.linkNach.get(r.n + "|" + done.stage); return (k ? ' <span class="pill p-ok" title="Für ' + k + (k === 1 ? " fehlenden Link liegt das Dokument" : " fehlende Links liegen die Dokumente") + ' inzwischen beim Empfänger. Im Detailfenster «Links nachliefern …» klicken.">' + k + (k === 1 ? " Link" : " Links") + ' nachlieferbar</span>' : '') + (n ? ' <span class="pill p-wait" title="Im abgegebenen Modell fehlen noch ' + n + ' Links auf Dokumente (noch nicht abgegeben oder nicht im Modellplan). Im Detailfenster lassen sie sich nachliefern.">' + n + (n === 1 ? " Link fehlt" : " Links fehlen") + '</span>' : ''); };
+const linkOpen = r => !r.mit && ((PROC.abgInfo(S.cfg, r) || {}).list || []).some(a => a.done && !abUeb(r, a.done) && (PROC.linkFehl(r, a.done) || S.linkNach.has(r.n + "|" + a.key)));
 /* Liegt beim Empfänger eine neuere Version der Datei, als wir abgegeben haben? (aus der Dateiliste, ohne Nachladen; bei mehreren gleichnamigen Dateien im Zielordner keine Aussage) */
 function fremdPill(r, a) {
-  const st = PROC.zielStand(r, a.done), rec = PROC.zielRev(st), fo = (TC.folders || []).find(f => f.id === a.zielOrdnerId); if (!rec || !fo || !r.file) return '';
+  /* Verglichen wird mit der höchsten Version, die wir je dorthin geschrieben haben (auch für eine spätere Abgabe); der Hinweis steht nur bei der neusten Abgabe */
+  if (abUeb(r, a.done)) return '';
+  const rec = Math.max(PROC.zielRev(PROC.zielStand(r, a.done)) || 0, PROC.zielRevMax(S.cfg, r, a.zielOrdnerId)), fo = (TC.folders || []).find(f => f.id === a.zielOrdnerId); if (!rec || !fo || !r.file) return '';
   const c = (TC.lastFiles || []).filter(f => f.name.toLowerCase() === r.file.name.toLowerCase() && (f.path || "").startsWith(fo.path)); if (c.length !== 1 || !(c[0].revision > rec)) return '';
   return ' <span class="pill p-bad" title="Beim Empfänger liegt Version ' + VNR(c[0].revision) + ', abgegeben wurde zuletzt Version ' + VNR(rec) + '. Die neuere Version wurde von Hand hochgeladen oder ersetzt.">Version ohne Abgabe</span>';
 }
-const ovrPill = (r, f) => { const o = PROC.eventsOf(r).filter(e => e.type === "ovr" && (e.versionId === f || (isCurF(r, f) && isCurF(r, e.versionId)))).pop(); return o ? ' <span class="pill p-wait" title="Diese Version wurde am ' + fmtDate(o.ts) + ' von ' + esc(shortName(o.user)) + ' übersteuert (ohne vollständige Prüfung). Grund und Bemerkung stehen im Verlauf.">übersteuert</span>' : ''; };
+/* at: Zeitpunkt der Vormerkung bzw. Abgabe. Es zählen nur Übersteuerungen im selben Prüfdurchlauf: Wurde dieselbe Version später für eine weitere Abgabe nochmals eingereicht
+   und dort übersteuert, betrifft das die frühere, ordentlich geprüfte Abgabe nicht. */
+const ovrPill = (r, f, at) => { const cur = isCurF(r, f), same = e => e.versionId === f || (cur && isCurF(r, e.versionId)), evs = PROC.eventsOf(r); let l = evs.filter(e => e.type === "ovr" && same(e));
+  if (at != null) { const subs = evs.filter(e => (e.type === "asub" || e.type === "afor") && same(e)).map(e => e.ts), since = Math.max(0, ...subs.filter(t => t <= at)), until = Math.min(Infinity, ...subs.filter(t => t > at)); l = l.filter(e => e.ts > since && e.ts < until); }
+  const o = l.pop(); return o ? ' <span class="pill p-wait" title="Diese Version wurde am ' + fmtDate(o.ts) + ' von ' + esc(shortName(o.user)) + ' übersteuert (ohne vollständige Prüfung). Grund und Bemerkung stehen im Verlauf.">übersteuert</span>' : ''; };
 /* kurz = in der Spalte der Abgabe auf der Zeile der Version: ohne Versionsnummer und ohne Termin (beides steht schon in der Zeile bzw. in der Termin-Spalte) */
 function abLine(r, a, kurz) {
-  const tm = kurz ? '' : ' · Termin ' + fmtDate(a.termin);
+  const tm = kurz ? '' : ' · ' + abTermin(a);
   /* Bestand: vor der Einführung abgegeben – grau, ohne Nachweis der Extension */
   if (a.done && a.done.bestand) return (kurz ? '' : abVer(r, a.done.versionId) + ' · ') + '<span class="abbest" title="' + esc("Als Bestand übernommen von " + shortName(a.done.user) + " am " + fmtDate(a.done.ts) + ". Die Abgabe selbst ist nicht in der Extension belegt.") + '">abgegeben (Bestand) · vor ' + esc(PROC.bestDatum(a.done.bestand) || "Einführung") + '</span>';
   if (a.vorBest && !a.done) return '<span class="mut" title="Das Dokument wurde vor der Einführung für eine spätere Abgabe abgegeben (Bestand). Diese frühere Abgabe gilt damit als erledigt.">erledigt (Bestand)</span>';
   if (!a.done && !a.pin && (PROC.abgInfo(S.cfg, r) || {}).nicht) return '<span class="mut">–</span>';
-  if (a.done) return (kurz ? '' : abVer(r, a.done.versionId) + ' · ') + '<span class="abok">abgegeben ' + fmtDate(a.done.ts) + '</span>' + abZielV(r, a.done) + ovrPill(r, a.done.versionId) + linkPill(r, a.done) + fremdPill(r, a);
+  if (a.done) { const mk = PROC.abgMerk(a.done), ub = abUeb(r, a.done);
+    return (kurz ? '' : abVer(r, a.done.versionId, a.key) + ' · ') + '<span class="abok">abgegeben ' + fmtDate(a.done.ts) + '</span>' + abZielV(r, a.done) + (mk.includes("n") ? ' <span class="mut small" title="Die Kopie lag schon beim Empfänger; der Eintrag wurde nachträglich geschrieben.">nachgetragen</span>' : '') + (mk.includes("e") ? ' <span class="mut small" title="Diese Version hat eine frühere Abgabe für «' + esc(a.name) + '» ersetzt.">Ersatz</span>' : '') + ovrPill(r, a.done.versionId, a.done.ts) + linkPill(r, a.done) + fremdPill(r, a) +
+      (!kurz && ub ? ' <span class="mut small">· überholt durch «' + esc(ub.name) + '»</span>' : ''); }
   if (a.skip) return '<span class="mut">ausgelassen</span>';
-  if (a.pin) return (kurz ? '<span class="abok">vorgemerkt</span>' : abVer(r, a.pin.f) + ' · vorgemerkt für ' + fmtDate(a.termin)) + ovrPill(r, a.pin.f);
+  if (a.pin) return (kurz ? '<span class="abok">vorgemerkt</span>' : abVer(r, a.pin.f) + ' · vorgemerkt' + (a.terminFehlt ? '' : ' für ' + fmtDate(a.termin))) + ovrPill(r, a.pin.f, a.pin.ts) + (kurz ? '' : abTf(a));
   if (a.ersetzt && abRunning(r, a)) return 'in Prüfung · ersetzt ' + abVer(r, a.ersetzt.f) + tm;
   if (abRunning(r, a)) { const st = r.proc.status; return (st === "rejected" ? '<span class="abbad">zurückgewiesen</span>' : st === "released" ? 'freigegeben' : st === "unassigned" ? '<span class="abw">niemand zugewiesen</span>' : 'in Prüfung') + tm; }
   if (!abActive(r, a)) { const ab = PROC.abgInfo(S.cfg, r), prev = ab.list.slice(0, ab.list.findIndex(x => x.key === a.key)).filter(x => !x.done && !x.skip).pop(); return '<span class="mut" title="Das Dokument kommt erst in dieses Paket, wenn «' + esc(prev ? prev.name : "") + '» abgegeben ist">folgt nach «' + esc(prev ? prev.name : "") + '»' + tm + '</span>'; }
@@ -1181,7 +1233,7 @@ const abPre = r => abgOn() && r.proc && r.proc.abg && r.proc.status !== "none" ?
 function abgPacks() {
   const m = new Map();
   for (const r of S.rows) { if (r.mit) continue; const ab = PROC.abgInfo(S.cfg, r); if (!ab) continue;
-    for (const a of ab.list) { if (!abActive(r, a)) continue; if (ab.nicht && !a.done && !a.pin) continue; /* «nicht übernehmen» zählt in keinem Paket */ const d = abDay(a), k = a.key + "|" + d; if (!m.has(k)) m.set(k, { id: k, key: a.key, name: a.name, day: d, ts: dayDate(d), zielOrdnerId: a.zielOrdnerId, items: [] }); m.get(k).items.push({ r, a }); } }
+    for (const a of ab.list) { if (!abActive(r, a)) continue; if (a.terminFehlt && !a.done) continue; /* Termin fehlt im Modellplan: kein Paket, bis er wieder eingetragen ist */ if (ab.nicht && !a.done && !a.pin) continue; /* «nicht übernehmen» zählt in keinem Paket */ const d = abDay(a), k = a.key + "|" + d; if (!m.has(k)) m.set(k, { id: k, key: a.key, name: a.name, day: d, ts: dayDate(d), zielOrdnerId: a.zielOrdnerId, items: [] }); m.get(k).items.push({ r, a }); } }
   const list = [...m.values()];
   for (const p of list) { const act = p.items.filter(x => !x.a.skip || x.a.done);
     p.total = act.length; p.done = act.filter(x => x.a.done); p.ready = act.filter(x => !x.a.done && x.a.pin); p.miss = act.filter(x => !x.a.done && !x.a.pin); p.closed = p.done.length > 0; }
@@ -1260,7 +1312,7 @@ function abRowCtl(r) {
     btn: '' };
 }
 const abgMatch = r => { if (!S.abgF || !abgOn()) return true; const ab = PROC.abgInfo(S.cfg, r.mit || r), l = (ab || {}).list || []; return S.abgF === "bereit" ? l.some(a => a.pin && !a.done && !a.skip && abActive(r.mit || r, a)) || abFreiBereit().includes(r.mit || r) : S.abgF === "done" ? l.some(a => a.done) || (!ab && abFree(r.mit || r).length > 0) : S.abgF === "links" ? linkOpen(r.mit || r) : S.abgF === "frei" ? !ab : l.some(a => a.key + "|" + abDay(a) === S.abgF && abActive(r.mit || r, a)); };
-function abRefresh() { setTimeout(linkNachScan, 50); for (const r of S.rows) { if (!r.mit) r.proc = PROC.state(S.cfg, r); } PLAN.linkProc(S.rows); for (const r of S.rows) revInfo(r); renderAbg(); renderPlan(); renderMine(); }
+function abRefresh() { setTimeout(linkNachScan, 50); CLASHSTATE.laden(S.rows).then(n => { if (n) renderPlan(); }).catch(e => console.warn(e)); /* Inhalt neuer Kollisionsprüfungen nachladen (für «veraltet») */ for (const r of S.rows) { if (!r.mit) r.proc = PROC.state(S.cfg, r); } PLAN.linkProc(S.rows); for (const r of S.rows) revInfo(r); renderAbg(); renderPlan(); renderMine(); }
 /* Andere freigegebene Version für eine Abgabe vormerken (nichts wird automatisch ersetzt) */
 function pinDlg(r, a) {
   return new Promise(res => {
@@ -1305,6 +1357,22 @@ async function abBemWarn(items) {
   await Promise.all(l.map(async x => { try { const n = await PLANMARK.offen(x.r); if (n) w.push('<li><b>' + esc(x.r.datei) + '</b>: ' + n + (n === 1 ? ' offene Bemerkung' : ' offene Bemerkungen') + '</li>'); } catch (e) { console.warn("Bemerkungen", e); } }));
   return w.length ? '<div class="hint abwarn"><b>Offene Bemerkungen auf dem Plan</b><ul class="small" style="margin:4px 0">' + w.sort().join("") + '</ul><span class="small">Du kannst trotzdem abgeben. Die Bemerkungen gehen nicht mit; der Empfänger erhält die unveränderte Datei.</span></div>' : "";
 }
+/* Kollisionsprüfung vor dem Abgeben (blockiert nicht). Fehlt die Pflicht-Kollisionsprüfung, steht das als eigene Warnung da; offen oder veraltet als Hinweis.
+   Nur, wenn die Kollisionsprüfung im Projekt eingeschaltet ist. items: [{ r, a }] mit a.pin.f = Version, die abgegeben wird. */
+function clashPflichtFehlt(r, f, stufen) {
+  if (typeof CLASHSTATE === "undefined" || !PROC.viewerOn(S.cfg, "clash") || !r || !r.file || (r.art || "Modell") !== "Modell") return null;
+  /* stufen: Stufen des Durchlaufs bzw. der Abgabe – gehört die Pflicht-Stufe nicht dazu (z. B. Vorabzug nur mit Eigenprüfung), ist die Kollisionsprüfung dafür keine Pflicht */
+  let P = null; try { P = CLASHSTATE.pflicht(S.cfg, r); if (!P || !CLASHSTATE.hatRegeln(S.cfg, r) || (stufen && stufen.length && !stufen.includes(P.key))) return null; const alt = f && !isCurF(r, f), z = CLASHSTATE.zustand(S.cfg, r, S.rows, alt ? { fassungen: [f] } : null); return z.last ? null : P; } catch (e) { console.warn("Pflicht-Kollisionsprüfung", e); return null; }
+}
+function abClashWarn(items) {
+  if (typeof CLASHSTATE === "undefined" || !CLASHSTATE.abgabeHinweis || !PROC.viewerOn(S.cfg, "clash")) return "";
+  const w = [], pf = [];
+  for (const x of items) { if (!/\.ifc$/i.test((x.r.file || {}).name || x.r.datei || "")) continue;
+    try { const P = clashPflichtFehlt(x.r, x.a.pin.f, x.a.stufen); if (P) { pf.push('<li><b>' + esc(x.r.datei) + '</b>: für diese Version gibt es keine abgeschlossene Kollisionsprüfung (Pflicht in «' + esc(P.name) + '»)</li>'); continue; }
+      const t = CLASHSTATE.abgabeHinweis(S.cfg, x.r, { rows: S.rows, fassung: x.a.pin.f }); if (t) w.push('<li><b>' + esc(x.r.datei) + '</b>: ' + esc(t) + '</li>'); } catch (e) { console.warn("Hinweis Kollisionsprüfung", e); } }
+  return (pf.length ? '<div class="hint abwarn clpf"><b>Pflicht-Kollisionsprüfung fehlt</b><ul class="small" style="margin:4px 0">' + pf.join("") + '</ul><span class="small">Du kannst trotzdem abgeben. Das Modell geht dann ohne Kollisionsprüfung an den Empfänger.</span></div>' : '') +
+    (w.length ? '<div class="hint abwarn"><b>Kollisionsprüfung</b><ul class="small" style="margin:4px 0">' + w.join("") + '</ul><span class="small">Du kannst trotzdem abgeben.</span></div>' : '');
+}
 /* Eine Liste abgeben: Sperre gegen gleichzeitiges Abgeben, Dokumente gleichzeitig (höchstens vier aufs Mal), Modelle danach einzeln (ihre Links brauchen die schon abgegebenen Dokumente), Abgabeliste je Zielordner */
 async function abRun(list, step) {
   let ok = 0, dup = 0, gesperrt = []; const errs = [], say = t => { $("sub").textContent = t; if (step) step(t); }, ziele = new Set(list.map(x => x.a.zielOrdnerId));
@@ -1346,8 +1414,7 @@ async function abAlle() {
       const offen = abBereit().filter(isIfc), kann = mods.filter(x => offen.some(y => y.r === x.r && y.a.key === x.a.key));
       let warn = "";
       if (kann.length) { laeuft(1, fertig, "Prüfe die Dokumente der Modelle …"); const dw = await abDocWarn(kann.filter(x => x.a.zielOrdnerId), []); warn = dw.html.replace(/<b>\d+ Dokumente? (wird|werden) zuerst mit abgegeben<\/b>, damit die Links im Modell stimmen\. /, "");
-        if (typeof CLASHSTATE !== "undefined" && CLASHSTATE.abgabeHinweis && PROC.viewerOn(S.cfg, "clash")) { const w = []; for (const x of kann) { try { const t = CLASHSTATE.abgabeHinweis(S.cfg, x.r, { rows: S.rows, fassung: x.a.pin.f }); if (t) w.push('<li><b>' + esc(x.r.datei) + '</b>: ' + esc(t) + '</li>'); } catch (e) { console.warn("Hinweis Kollisionsprüfung", e); } }
-          if (w.length) warn += '<div class="hint abwarn"><b>Kollisionsprüfung</b><ul class="small" style="margin:4px 0">' + w.join("") + '</ul><span class="small">Du kannst trotzdem abgeben.</span></div>'; } }
+        warn += abClashWarn(kann); }
       const vor = r1 ? '<p class="small">Schritt 1: ' + bilanz(r1) + '</p>' : '';
       if (kann.length && await frage(kopf(1, fertig) + vor + '<p><b>Schritt 2 von 2:</b> ' + kann.length + (kann.length === 1 ? " Modell wird" : " Modelle werden") + ' abgegeben. Die Links auf die Dokumente werden dabei ins Modell eingetragen.</p>' + liste(kann) + warn, "Modelle abgeben", r1 ? "Modelle später abgeben" : "Abbrechen")) {
         laeuft(1, fertig, "Modelle werden abgegeben …"); r2 = await abRun(kann.slice(), t => { const e = d.querySelector("#afSt"); if (e && t) e.textContent = t; }); abRefresh(); fertig.push(1);
@@ -1367,8 +1434,7 @@ async function abGo(id, ns) {
   if (p.zielOrdnerId && list.some(isIfc)) { const dw = await abDocWarn(list.filter(isIfc), list.flatMap(x => [x.r.datei].concat(x.r.namen || []))); lkWarn = dw.html;
     for (const x of dw.add) if (!list.some(y => y.r === x.r)) list.unshift(x); list.sort((x, y) => isIfc(x) - isIfc(y)); }
   /* Kollisionsprüfung der Modelle: offen, veraltet oder fehlend wird vor dem Abgeben gezeigt (blockiert nicht) */
-  if (typeof CLASHSTATE !== "undefined" && CLASHSTATE.abgabeHinweis && PROC.viewerOn(S.cfg, "clash")) { const w = []; for (const x of list.filter(isIfc)) { try { const t = CLASHSTATE.abgabeHinweis(S.cfg, x.r, { rows: S.rows, fassung: x.a.pin.f }); if (t) w.push('<li><b>' + esc(x.r.datei) + '</b>: ' + esc(t) + '</li>'); } catch (e) { console.warn("Hinweis Kollisionsprüfung", e); } }
-    if (w.length) lkWarn += '<div class="hint abwarn"><b>Kollisionsprüfung</b><ul class="small" style="margin:4px 0">' + w.join("") + '</ul><span class="small">Du kannst trotzdem abgeben.</span></div>'; }
+  lkWarn += abClashWarn(list);
   lkWarn += await abBemWarn(list);
   const fo = ((TC.folders || []).find(f => f.id === p.zielOrdnerId) || {}).path, part = !!ns && list.length < p.ready.length + p.miss.length, restN = p.ready.length + p.miss.length - list.length;
   if (!await confirmDlg((ns ? (list.length === 1 ? "Dokument abgeben: " : "Auswahl abgeben: ") : p.closed ? "Rest abgeben: " : "Paket abgeben: ") + p.name + " · " + fmtDate(p.ts), '<p><b>' + list.length + (list.length === 1 ? " Dokument wird" : " Dokumente werden") + ' abgegeben</b>' + (fo ? ' und in den Ordner «' + esc(fo) + '» kopiert' : ' (festgehalten, ohne Kopie in einen Ordner)') + '.</p>' +
@@ -1381,6 +1447,29 @@ async function abGo(id, ns) {
   const dt = lt + nl + (dup ? " " + dup + " waren inzwischen schon abgegeben oder geändert und wurden übersprungen." : ""), dtAlt = dup ? " " + dup + " waren inzwischen schon abgegeben oder geändert und wurden übersprungen." : "";
   if (errs.length) { const g = new Map(); for (const e of errs) { const i = e.indexOf(": "), f = e.slice(0, i), m = e.slice(i + 2); g.has(m) ? g.get(m).push(f) : g.set(m, [f]); }
     fail(new Error(ok + " abgegeben, " + errs.length + " nicht. " + [...g].map(([m, f]) => m + " Betroffen: " + f.join(", ") + ".").join(" ") + dt)); } else toast(ok + (ok === 1 ? " Dokument" : " Dokumente") + " abgegeben." + dt);
+}
+/* Ersatz: eine neuere freigegebene Version für dieselbe Abgabe nochmals abgeben (solange keine spätere Abgabe erfolgt ist). Mit Rückfrage; beim Empfänger entsteht eine neue Version. */
+async function abErsatz(r, key) {
+  try { await PROC.load(); } catch (e) { console.warn(e); }
+  const a = ((PROC.abgInfo(S.cfg, r) || {}).list || []).find(x => x.key === key); if (!a || !a.ersatz) { abRefresh(); toast("Ein Ersatz ist hier nicht mehr möglich (inzwischen abgegeben oder geändert)."); return false; }
+  const x = { r, a: Object.assign({}, a, { pin: a.ersatz, ersatzFuer: a.done, done: null }) }, fo = ((TC.folders || []).find(f => f.id === a.zielOrdnerId) || {}).path, zv = PROC.zielRev(PROC.zielStand(r, a.done));
+  let warn = ""; const istIfc = /\.ifc$/i.test(r.file.name), dw = a.zielOrdnerId && istIfc ? await abDocWarn([x], []) : { html: "", add: [] };
+  warn += dw.html + abClashWarn([x]) + await abBemWarn([x]);
+  if (!await confirmDlg("Als Ersatz abgeben: " + a.name, '<p><b>' + esc(abVer(r, a.ersatz.f)) + '</b> von «' + esc(r.datei) + '» wird als <b>Ersatz für «' + esc(a.name) + '»</b> abgegeben' + (fo ? ' und in den Ordner «' + esc(fo) + '» kopiert' : ' (festgehalten, ohne Kopie in einen Ordner)') + '.</p>' +
+    '<p class="small">Für «' + esc(a.name) + '» wurde am ' + fmtDate(a.done.ts) + ' schon ' + esc(abVer(r, a.done.versionId, a.key)) + ' abgegeben' + (zv ? ' (beim Empfänger V' + VNR(zv) + ')' : '') + '. ' + (fo ? 'Beim Empfänger entsteht eine <b>neue Version</b> derselben Datei; die bisherige bleibt dort als ältere Version erhalten.' : '') + ' Im Verlauf und in der Abgabeliste steht «ersetzt Version ' + VNR(r.revOf ? r.revOf(a.done.versionId) || "?" : "?") + '».</p>' + warn + '<p class="small mut">Mit «Abbrechen» geschieht nichts.</p>', "Als Ersatz abgeben")) return false;
+  $("sub").textContent = "Gebe ab…";
+  try { const sp = await PROC.abgSperre([x]); if (!sp.frei.length) { $("sub").textContent = ""; abRefresh(); toast("«" + r.datei + "» wird gerade von " + shortName(sp.besetzt[0].von) + " abgegeben."); return false; } } catch (e) { console.warn("Sperre beim Abgeben", e); }
+  const a2 = ((PROC.abgInfo(S.cfg, r) || {}).list || []).find(y => y.key === key); if (!a2 || !a2.ersatz || !a2.done || a2.done.ts !== a.done.ts || a2.ersatz.f !== a.ersatz.f) { $("sub").textContent = ""; abRefresh(); toast("Der Stand hat sich inzwischen geändert – es wurde nichts abgegeben."); return false; }
+  try { if (dw.add.length) await abMit(dw.add); await PROC.abgeben(S.cfg, r, x.a); } finally { $("sub").textContent = ""; }
+  const lt = await abListe([a.zielOrdnerId]); abRefresh(); toast("«" + r.datei + "»: " + abVer(r, a.ersatz.f) + " als Ersatz für «" + a.name + "» abgegeben." + lt); return true;
+}
+/* Abgabe nachtragen: Die Kopie liegt schon beim Empfänger, der Eintrag fehlt. Schreibt nur den Eintrag – es wird nichts kopiert. */
+async function abNachtrag(r, key) {
+  const a = ((PROC.abgInfo(S.cfg, r) || {}).list || []).find(x => x.key === key), fund = a && PROC.abgNachtragFund(S.cfg, r, a); if (!fund) { toast("Im Ordner des Empfängers wurde keine passende Kopie gefunden."); return false; }
+  const k = fund.datei;
+  if (!await confirmDlg("Abgabe nachtragen: " + a.name, '<p>Im Ordner «' + esc(k.path || "") + '» liegt eine Kopie von «' + esc(r.datei) + '»' + (k.revision ? ' (dort Version ' + VNR(k.revision) + ', vom ' + fmtDate(k.modifiedOn) + ')' : '') + ' – ' + (fund.art === "inhalt" ? 'mit <b>gleichem Inhalt</b> wie ' + esc(abVer(r, a.pin.f)) : 'geschrieben nach dem Beginn des Abgebens (Modell mit eingetragenen Links)') + '. Im Protokoll fehlt aber der Eintrag zur Abgabe.</p>' +
+    '<p>Mit «Nachtragen» wird <b>nur der Eintrag</b> geschrieben: ' + esc(abVer(r, a.pin.f)) + ' gilt danach als für «' + esc(a.name) + '» abgegeben. Es wird <b>nichts kopiert</b>. Im Verlauf steht «nachgetragen».</p><p class="small mut">Begleitdateien (z. B. DWG) werden dabei nicht geprüft.</p>', "Nachtragen")) return false;
+  await PROC.abgNachtrag(S.cfg, r, a); const lt = await abListe([a.zielOrdnerId]); abRefresh(); toast("Abgabe für «" + a.name + "» nachgetragen." + lt); return true;
 }
 /* Dokument ohne Termin: Abgabe wählen, in deren Ordner kopieren, mit heutigem Datum festhalten */
 function freeDlg(r) {
@@ -1417,16 +1506,17 @@ async function abFreeFlow(r) {
   const a = PROC.abgaben(S.cfg).find(x => x.key === key);
   try { await PROC.load(); } catch (e) { console.warn(e); }
   if (abFree(r).some(e => e.stage === key && isCurF(r, e.versionId))) { abRefresh(); return toast("Diese Version wurde inzwischen schon abgegeben."); }
-  const fa = { key: a.key, name: a.name || "Abgabe", termin: Date.now(), zielOrdnerId: a.zielOrdnerId || "", frei: true, pin: { f: r.fassung, ev: null } };
-  if (fa.zielOrdnerId && /\.ifc$/i.test(r.file.name)) { const dw = await abDocWarn([{ r, a: fa }], []); if (dw.html && !await confirmDlg(dw.add.length ? "Mit den Dokumenten abgeben?" : "Trotzdem abgeben?", dw.html, "Abgeben")) return; await abMit(dw.add); }
+  const fa = { key: a.key, name: a.name || "Abgabe", termin: Date.now(), zielOrdnerId: a.zielOrdnerId || "", stufen: a.stufen || [], frei: true, pin: { f: r.fassung, ev: null } };
+  if (/\.ifc$/i.test(r.file.name)) { const dw = fa.zielOrdnerId ? await abDocWarn([{ r, a: fa }], []) : { html: "", add: [] }, cw = abClashWarn([{ r, a: fa }]); /* auch hier: Hinweis auf die Kollisionsprüfung */
+    if ((dw.html || cw) && !await confirmDlg(dw.add.length ? "Mit den Dokumenten abgeben?" : "Trotzdem abgeben?", dw.html + cw, "Abgeben")) return; await abMit(dw.add); }
   await PROC.abgeben(S.cfg, r, fa);
   const lt = await abListe([a.zielOrdnerId]);
   abRefresh(); toast("«" + r.datei + "» für «" + (a.name || "Abgabe") + "» abgegeben." + lt);
 }
 /* Abgeben aus «Alle Dokumente»: Ankreuzfelder und Knöpfe in den Zeilen, Sammelknöpfe in der Leiste */
 $("tPlan").addEventListener("change", e => { const t = e.target; if (!t.dataset.absel) return; t.checked ? S.abSel.add(t.dataset.absel) : S.abSel.delete(t.dataset.absel); renderAbBar(); });
-$("tPlan").addEventListener("click", async e => { const t = e.target.closest("button[data-abone], button[data-abfree], button[data-abum]"); if (!t) return;
-  try { if (t.dataset.abum) await abUm(S.rows.find(x => x.n === +t.dataset.abum), t.dataset.abk); else if (t.dataset.abone) await abGo(t.dataset.abp || S.abgF, [+t.dataset.abone]); else await abFreeFlow(S.rows.find(x => x.n === +t.dataset.abfree)); } catch (err) { fail(err); } });
+$("tPlan").addEventListener("click", async e => { const t = e.target.closest("button[data-abone], button[data-abfree], button[data-abum], button[data-abers]"); if (!t) return;
+  try { if (t.dataset.abers) await abErsatz(S.rows.find(x => x.n === +t.dataset.abers), t.dataset.abk); else if (t.dataset.abum) await abUm(S.rows.find(x => x.n === +t.dataset.abum), t.dataset.abk); else if (t.dataset.abone) await abGo(t.dataset.abp || S.abgF, [+t.dataset.abone]); else await abFreeFlow(S.rows.find(x => x.n === +t.dataset.abfree)); } catch (err) { fail(err); } });
 $("abBar").addEventListener("change", e => { if (e.target.id === "abNurBer") { S.abgF = e.target.checked ? "bereit" : ""; renderAbg(); renderPlan(); return; } if (e.target.id === "abOnly") { S.abOnly = e.target.checked; renderPlan(); return; } if (e.target.id !== "abAll") return; const p = abPack(); if (!p) return; for (const x of p.ready) e.target.checked ? S.abSel.add(p.id + "#" + x.r.n) : S.abSel.delete(p.id + "#" + x.r.n); renderAbBar(); renderBody(); });
 $("abBar").addEventListener("click", async e => { const t = e.target.closest("button"), p = abPack(); if (t && t.id === "abGoBereit") { try { await abAlle(); } catch (err) { fail(err); } return; } if (!t || !p) return;
   try { if (t.id === "abGoAll") await abGo(p.id); else if (t.id === "abGoSel") await abGo(p.id, [...S.abSel].filter(k => k.startsWith(p.id + "#")).map(k => +k.slice(p.id.length + 1))); } catch (err) { fail(err); } });
@@ -1477,7 +1567,14 @@ $("bAddAbg").onclick = () => { (S.cfg.abgaben = S.cfg.abgaben || []).push({ key:
 function abDetail(row) {
   const ab = abgOn() && PROC.abgInfo(S.cfg, row); if (!ab) return "";
   const p = row.proc, can = S.can.kopieren || S.can.verwalten;
-  let h = '<h2>Abgaben</h2>' + ab.list.map(a => '<div class="vote"><span>' + abChip(a) + ' <span class="mut small">Termin ' + fmtDate(a.termin) + '</span></span><span>' + abLine(row, a) + '</span>' + (S.can.kopieren && !a.done && abCands(row, a).length > (a.pin ? 1 : 0) ? '<span class="abdb"><button class="sm" data-abpin="' + esc(a.key) + '">Andere Version vormerken …</button></span>' : '') + (S.can.kopieren && a.done && !a.done.bestand && a.zielOrdnerId && PROC.linkOn(S.cfg) && row.file && /\.ifc$/i.test(row.file.name) ? '<span class="abdb"><button class="sm" data-ablink="' + esc(a.key) + '" title="Das abgegebene Modell nochmals mit den heute bekannten Links auf die Dokumente schreiben. Beim Empfänger entsteht eine neue Version; unsere Version bleibt. Gibt es nichts Neues einzutragen, geschieht nichts.">Links nachliefern …</button></span>' : '') + (S.can.kopieren && !a.done && !a.vorBest && (a.skip || abActive(row, a)) ? '<span class="abdb"><button class="sm" data-abskip="' + esc(a.key) + '" data-on="' + (a.skip ? 0 : 1) + '" title="' + (a.skip ? "Das Dokument zählt wieder zum Paket dieser Abgabe" : "Das Dokument wird für diese Abgabe ausgelassen; neue Versionen laufen direkt für die nächste Abgabe") + '">' + (a.skip ? "Wieder aufnehmen" : "Aus Paket nehmen") + '</button></span>' : '') + '</div>').join("");
+  /* «Links nachliefern»: nur bei der neusten Abgabe je Empfänger – bei einer überholten läge sonst die alte Version zuoberst */
+  const lkBtn = a => { if (!(S.can.kopieren && a.done && !a.done.bestand && a.zielOrdnerId && PROC.linkOn(S.cfg) && row.file && /\.ifc$/i.test(row.file.name))) return ''; const ub = abUeb(row, a.done);
+    return ub ? '<span class="abdb"><button class="sm" disabled title="Diese Abgabe ist überholt durch «' + esc(ub.name) + '». Links lassen sich nur bei der neusten Abgabe nachliefern.">Links nachliefern …</button> <span class="mut small">überholt durch «' + esc(ub.name) + '»</span></span>'
+      : '<span class="abdb"><button class="sm" data-ablink="' + esc(a.key) + '" title="Das abgegebene Modell nochmals mit den heute bekannten Links auf die Dokumente schreiben. Beim Empfänger entsteht eine neue Version; unsere Version bleibt. Gibt es nichts Neues einzutragen, geschieht nichts.">Links nachliefern …</button></span>'; };
+  const ersBtn = a => S.can.kopieren && a.ersatz ? '<span class="abdb"><button class="sm" data-abers="' + esc(a.key) + '" title="Für «' + esc(a.name) + '» ist schon ' + esc(abVer(row, a.done.versionId, a.key)) + ' abgegeben. Solange keine spätere Abgabe erfolgt ist, kann die neuere freigegebene Version als Ersatz abgegeben werden (mit Rückfrage).">' + esc(abVer(row, a.ersatz.f)) + ' als Ersatz abgeben …</button></span>' : '';
+  /* Abgabe nachtragen: Kopie liegt beim Empfänger, der Eintrag fehlt */
+  const nach = a => { const f = S.can.kopieren ? PROC.abgNachtragFund(S.cfg, row, a) : null; return f ? '<div class="hint abwarn abnach"><b>Kopie beim Empfänger, aber keine Abgabe festgehalten:</b> In «' + esc(f.datei.path || "") + '» liegt eine Kopie von ' + esc(abVer(row, a.pin.f)) + (f.art === "inhalt" ? ' (gleicher Inhalt)' : ' (nach dem Beginn des Abgebens geschrieben)') + ', im Protokoll fehlt aber der Eintrag für «' + esc(a.name) + '». <button class="sm" data-abnach="' + esc(a.key) + '" title="Schreibt nur den fehlenden Eintrag. Es wird nichts nochmals kopiert; im Verlauf steht «nachgetragen».">Abgabe nachtragen …</button></div>' : ''; };
+  let h = '<h2>Abgaben</h2>' + ab.list.map(a => '<div class="vote"><span>' + abChip(a) + ' <span class="mut small">' + abTermin(a) + '</span></span><span>' + abLine(row, a) + '</span>' + (S.can.kopieren && !a.done && abCands(row, a).length > (a.pin ? 1 : 0) ? '<span class="abdb"><button class="sm" data-abpin="' + esc(a.key) + '">Andere Version vormerken …</button></span>' : '') + lkBtn(a) + ersBtn(a) + (S.can.kopieren && !a.done && !a.vorBest && (a.skip || abActive(row, a)) ? '<span class="abdb"><button class="sm" data-abskip="' + esc(a.key) + '" data-on="' + (a.skip ? 0 : 1) + '" title="' + (a.skip ? "Das Dokument zählt wieder zum Paket dieser Abgabe" : "Das Dokument wird für diese Abgabe ausgelassen; neue Versionen laufen direkt für die nächste Abgabe") + '">' + (a.skip ? "Wieder aufnehmen" : "Aus Paket nehmen") + '</button></span>' : '') + '</div>' + nach(a)).join("");
   if (ab.wahl) { const f = ab.forCur; h += '<p class="small" style="margin:6px 0 0">Version ' + VNR(row.rev) + ' läuft für «' + esc(abName(ab.wahl.key)) + '» – gewählt von ' + esc(shortName(f.user)) + ' am ' + fmtDate(f.ts) + '.' + (canChoose(row) ? ' <button class="sm" data-abwahl="1" title="Die Version einer anderen Abgabe zuordnen. Die Prüfung beginnt dann für diese Abgabe neu.">Abgabe ändern …</button>' : '') + '</p>'; }
   if (PROC.eventsOf(row).some(e => e.type === "adone") || PROC.bestList(row).some(e => PROC.bestArt(e) === "abg")) h += '<div id="abNach" data-row="' + row.n + '"><p class="small mut">Abgabe-Nachweis wird geladen …</p></div>';
   const curA = ab.cur && ab.list.find(x => x.key === ab.cur.key), direkt = p.status === "released" && ab.next && curA && curA.skip && !curA.done && ab.next.cands.some(e => isCurF(row, e.versionId));
@@ -1492,30 +1589,40 @@ function ovrFall(row) { if (row.mit || !row.file) return 0; const me = myId(); r
 function ovrDlg(row, fall) {
   return new Promise(res => {
     const p = row.proc, ab = abgOn() ? PROC.abgInfo(S.cfg, row) : null, abg = ab && !ab.choose ? ab.cur : null, bad = p.status === "rejected" || p.stages.some(s => Object.values(s.votes).some(v => v.value === "nok"));
-    const offen = p.stages.slice(Math.max(0, p.index)), cur = offen[0], canAbg = !!(abg && S.can.kopieren), pers = PROC.docPersons(S.cfg, row).filter(u => u !== myId());
+    /* «Gleich abgeben» gibt es nur für eine offene, nicht ausgelassene Abgabe mit Termin – nie für eine, die ausgelassen oder schon abgegeben ist */
+    const curA = abg ? ab.list.find(x => x.key === abg.key) : null, abOffen = !!(curA && !curA.done && !curA.skip && !curA.terminFehlt);
+    const offen = p.stages.slice(Math.max(0, p.index)), cur = offen[0], canAbg = !!(abOffen && S.can.kopieren), pers = PROC.docPersons(S.cfg, row).filter(u => u !== myId());
+    /* Pflicht-Kollisionsprüfung fehlt: eigene Warnung (verhindert nichts) */
+    const pfl = clashPflichtFehlt(row, null, p.stages.map(s => s.key)), pflHtml = pfl ? '<div class="hint abwarn clpf"><b>Pflicht-Kollisionsprüfung fehlt</b><br><span class="small">Für diese Version gibt es keine abgeschlossene Kollisionsprüfung (Pflicht in «' + esc(pfl.name) + '»). Mit dem Übersteuern wird sie übersprungen; in der Übersicht steht bei «Kollisionen» danach «fehlt».</span></div>' : '';
     const stLine = st => esc(st.name) + ': ' + (st.persons.map(u => esc(shortName(u)) + ' ' + (st.votes[u] ? votePill(st.votes[u]) : '<span class="pill p-wait">offen</span>')).join(", ") || '<span class="mut">niemand zugewiesen</span>');
     const d = document.createElement("dialog"); d.className = "ovr" + (fall === 2 ? " f2" : "");
     const form = '<p class="lab">Was übersteuern?</p>' +
       (p.status === "running" && offen.length > 1 ? '<label class="abopt"><input type="radio" name="ou" value="stufe"> <b>Nur die Stufe «' + esc(cur.name) + '» abschliessen</b> <span>· die Prüfung geht danach normal weiter</span></label>' : '') +
-      '<label class="abopt"><input type="radio" name="ou" value="alle" checked> <b>Alle offenen Stufen bis zur Freigabe</b></label>' +
-      '<div id="oP"><p class="lab">Wie geht es mit der Prüfung weiter?</p>' +
-      (abg ? '<label class="abopt"><input type="radio" name="op" value="weiter"' + (bad ? " checked" : "") + '> <b>Abgeben, Prüfung läuft weiter</b> <span>· die Aufgaben bleiben offen' + (p.status === "rejected" ? ", die Zurückweisung bleibt bestehen" : "") + '</span></label>' : '') +
-      '<label class="abopt"><input type="radio" name="op" value="schluss"' + (bad && abg ? "" : " checked") + '> <b>' + (abg ? "Abgeben und Prüfung abschliessen" : "Prüfung abschliessen") + '</b> <span>· Version ' + VNR(row.rev) + ' gilt als freigegeben, offene Aufgaben werden mit Vermerk geschlossen</span></label></div>' +
+      '<label class="abopt"><input type="radio" name="ou" value="alle"> <b>Alle offenen Stufen bis zur Freigabe</b></label>' +
+      '<div id="oP" hidden><p class="lab">Wie geht es mit der Prüfung weiter?</p>' +
+      (canAbg ? '<label class="abopt"><input type="radio" name="op" value="weiter"> <b id="oLw">Prüfung läuft weiter</b> <span>· die Aufgaben bleiben offen' + (p.status === "rejected" ? ", die Zurückweisung bleibt bestehen" : "") + ' <i id="oLwH">(nur zusammen mit «Gleich abgeben»)</i></span></label>' : '') +
+      '<label class="abopt"><input type="radio" name="op" value="schluss"> <b id="oLs">Prüfung abschliessen</b> <span>· Version ' + VNR(row.rev) + ' gilt als freigegeben, offene Aufgaben werden mit Vermerk geschlossen</span></label></div>' +
       (fall === 2 ? '<p class="lab">In Vertretung von (Pflicht)</p><select id="oV"><option value="">– bitte wählen –</option>' + pers.map(u => '<option value="' + esc(u) + '">' + esc(nameOf(u)) + '</option>').join("") + '</select>' : '') +
       '<p class="lab">Grund</p><select id="oG">' + PROC.ovrGruende(S.cfg).map((g, i) => '<option' + ((fall === 2 ? /abwesen/i.test(g) : i === 0) ? " selected" : "") + '>' + esc(g) + '</option>').join("") + '</select>' +
       '<p class="lab">Bemerkung (Pflicht, erscheint im Verlauf)</p><textarea id="oB" rows="3" placeholder="Warum wird die Prüfung übersteuert? (mindestens 10 Zeichen)"></textarea>' +
-      (canAbg ? '<label class="chk1" id="oAl"><input type="checkbox" id="oA" checked> Gleich abgeben für <b>' + esc(abg.name) + '</b> (Termin ' + fmtDate(abg.termin) + ')</label>' : abg ? '<p class="small mut">Abgeben kann danach, wer die Berechtigung «Abgaben» hat.</p>' : '');
+      (canAbg ? '<label class="chk1" id="oAl" hidden><input type="checkbox" id="oA"> Gleich abgeben für <b>' + esc(abg.name) + '</b> (Termin ' + fmtDate(abg.termin) + ')</label>' : abOffen ? '<p class="small mut">Abgeben kann danach, wer die Berechtigung «Abgaben» hat.</p>' : curA && curA.skip && !curA.done ? '<p class="small mut">«' + esc(curA.name) + '» ist für dieses Dokument ausgelassen – es wird nichts abgegeben.</p>' : '');
     const s1 = '<h2 style="margin-top:0">⚠ ' + (fall === 2 ? "Übersteuern · Schritt 1 von 2 · Du bist an diesem Dokument nicht beteiligt" : "Übersteuern: Du überspringst den Prüfprozess") + '</h2><p class="small" style="margin:0 0 8px">' + esc(row.datei) + ' · <b>Version ' + VNR(row.rev) + '</b>' + (abg ? ' · ' + abChip(abg) : '') + (p.status === "rejected" ? ' · <span class="pill p-bad">zurückgewiesen</span>' : '') + '</p>' +
-      '<div class="ovrbox"><b>' + (fall === 2 ? "Zuständig sind" : "Das wird übersprungen") + '</b><br>' + (fall === 2 ? p.stages : offen).map(stLine).join("<br>") + (fall === 2 ? '<br><span class="mut">Du stehst in keiner dieser Stufen.</span>' : '') + '</div>' + form +
+      '<div class="ovrbox"><b>' + (fall === 2 ? "Zuständig sind" : "Das wird übersprungen") + '</b><br>' + (fall === 2 ? p.stages : offen).map(stLine).join("<br>") + (fall === 2 ? '<br><span class="mut">Du stehst in keiner dieser Stufen.</span>' : '') + '</div>' + pflHtml + form +
       '<p class="abbad small" id="oE" hidden></p><div class="btns"><button class="pri" id="oOk">' + (fall === 2 ? "Weiter …" : "Übersteuern") + '</button><button id="oNo">Abbrechen</button><span class="mut small">Die übersprungenen Personen werden über ihre Aufgabe informiert.</span></div>';
     d.innerHTML = s1; document.body.appendChild(d);
     const q = s => d.querySelector(s), fin = v => { d.close(); d.remove(); res(v); };
-    const upd = () => { if (!q("#oP")) return; const st = (q("input[name=ou]:checked") || {}).value === "stufe"; q("#oP").hidden = st; if (q("#oAl")) q("#oAl").hidden = st; const w = (q("input[name=op]:checked") || {}).value === "weiter", ab2 = !!(q("#oA") && q("#oA").checked); S.ovrLbl = st ? "Stufe übersteuern" : w ? "Übersteuern: abgeben, Prüfung läuft weiter" : ab2 ? "Übersteuern: freigeben und abgeben" : "Übersteuern: freigeben"; if (fall !== 2) q("#oOk").textContent = S.ovrLbl; };
+    /* Nichts ist vorgewählt: Umfang und (bei «alle Stufen») der weitere Verlauf müssen gewählt werden. Die Texte sagen nur dann «Abgeben», wenn «Gleich abgeben» angehakt ist. */
+    const upd = () => { if (!q("#oP")) return; const um = (q("input[name=ou]:checked") || {}).value, st = um === "stufe"; q("#oP").hidden = um !== "alle"; if (q("#oAl")) q("#oAl").hidden = um !== "alle";
+      const pr = (q("input[name=op]:checked") || {}).value, w = pr === "weiter", ab2 = um === "alle" && !!(q("#oA") && q("#oA").checked);
+      if (q("#oLw")) { q("#oLw").textContent = ab2 ? "Abgeben, Prüfung läuft weiter" : "Prüfung läuft weiter"; q("#oLwH").hidden = ab2; } q("#oLs").textContent = ab2 ? "Abgeben und Prüfung abschliessen" : "Prüfung abschliessen";
+      S.ovrLbl = !um ? "Übersteuern" : st ? "Stufe übersteuern" : w ? (ab2 ? "Übersteuern: abgeben, Prüfung läuft weiter" : "Übersteuern: Prüfung läuft weiter") : pr === "schluss" ? (ab2 ? "Übersteuern: freigeben und abgeben" : "Übersteuern: freigeben") : "Übersteuern"; if (fall !== 2) q("#oOk").textContent = S.ovrLbl; };
     d.addEventListener("change", upd); upd();
     q("#oNo").onclick = () => fin(null); d.addEventListener("cancel", e => { e.preventDefault(); fin(null); });
     q("#oOk").onclick = () => {
-      const o = { fall, umfang: q("input[name=ou]:checked").value, pruefung: (q("input[name=op]:checked") || {}).value || "schluss", grund: q("#oG").value, bemerkung: q("#oB").value.trim(), vertretung: fall === 2 ? q("#oV").value : null, abgeben: !!(q("#oA") && q("#oA").checked), abgKey: abg ? abg.key : null };
-      const err = fall === 2 && !o.vertretung ? "Bitte wählen, wen du vertrittst." : o.bemerkung.length < 10 ? "Bitte eine Bemerkung mit mindestens 10 Zeichen schreiben." : o.umfang !== "stufe" && o.pruefung === "weiter" && !o.abgeben ? "«Prüfung läuft weiter» ist nur zusammen mit dem Abgeben sinnvoll. Bitte «Gleich abgeben» ankreuzen oder «Prüfung abschliessen» wählen." : "";
+      const um = (q("input[name=ou]:checked") || {}).value || "", pr = (q("input[name=op]:checked") || {}).value || "";
+      /* «Gleich abgeben» zählt nur beim Umfang «alle Stufen» (bei «nur diese Stufe» ist das Feld ausgeblendet und gilt nicht) */
+      const o = { fall, umfang: um, pruefung: um === "stufe" ? "schluss" : pr, grund: q("#oG").value, bemerkung: q("#oB").value.trim(), vertretung: fall === 2 ? q("#oV").value : null, abgeben: um === "alle" && !!(q("#oA") && q("#oA").checked), abgKey: abg ? abg.key : null };
+      const err = !um ? "Bitte wählen, was übersteuert wird." : um === "alle" && !pr ? "Bitte wählen, wie es mit der Prüfung weitergeht." : fall === 2 && !o.vertretung ? "Bitte wählen, wen du vertrittst." : o.bemerkung.length < 10 ? "Bitte eine Bemerkung mit mindestens 10 Zeichen schreiben." : o.umfang !== "stufe" && o.pruefung === "weiter" && !o.abgeben ? "«Prüfung läuft weiter» ist nur zusammen mit dem Abgeben sinnvoll. Bitte «Gleich abgeben» ankreuzen oder «Prüfung abschliessen» wählen." : "";
       if (err) { q("#oE").textContent = err; q("#oE").hidden = false; return; }
       if (fall !== 2) return fin(o);
       /* Fall 2: zweite Nachfrage mit Haken */
@@ -1532,8 +1639,14 @@ function ovrDlg(row, fall) {
 function relBan(row, p) {
   if (p.bestand) { const e = p.bestand, ab = PROC.bestArt(e) === "abg"; return '<b>Bestand: vor der Einführung ' + (ab ? 'abgegeben' : 'freigegeben') + (p.abg ? ' für «' + esc(p.abg.name) + '»' : '') + '.</b><br><span class="small">Nicht in der Extension geprüft. Übernommen von ' + esc(nameOf(e.user)) + ' am ' + fmtDate(e.ts) + (PROC.bestDatum(e) ? ' · Stichtag ' + esc(PROC.bestDatum(e)) : '') + '. ' + (ab ? 'Eine neue Version läuft normal durch die Prüfung.' : 'Die Version kann wie nach einer Freigabe abgegeben werden.') + '</span>'; }
   const ab = abgOn() ? PROC.abgInfo(S.cfg, row) : null; if (!ab || !p.abg) return '<b>Freigegeben.</b> Alle Stufen sind für diese Version abgeschlossen.';
-  const a = ab.list.find(x => x.key === p.abg.key) || p.abg, rest = ab.list.filter(x => x.key !== a.key && !x.done && !x.skip);
-  return '<b>Für «' + esc(a.name) + '» freigegeben' + (a.done && isCurF(row, a.done.versionId) ? " und abgegeben" : a.skip ? " («" + esc(a.name) + "» ist ausgelassen)" : a.pin && isCurF(row, a.pin.f) ? ", vorgemerkt" : "") + '.</b>' + (rest.length ? ' ' + esc(rest.map(x => "«" + x.name + "»").join(", ")) + (rest.length === 1 ? " ist" : " sind") + ' noch offen.' : ' Alle Abgaben sind damit erledigt.');
+  const a = ab.list.find(x => x.key === p.abg.key) || p.abg, rest = ab.list.filter(x => x.key !== a.key && !x.done && !x.skip), tf = ab.list.filter(x => x.terminFehlt && !x.done);
+  /* Für die Abgabe ist schon eine ältere Version abgegeben: sagen, was mit der neuen freigegebenen Version möglich ist (statt «alles erledigt») */
+  const altAb = a.done && !isCurF(row, a.done.versionId), spaeter = ab.list.slice(ab.list.findIndex(x => x.key === a.key) + 1).some(x => x.done);
+  let t = '<b>Für «' + esc(a.name) + '» freigegeben' + (a.done && isCurF(row, a.done.versionId) ? " und abgegeben" : a.skip ? " («" + esc(a.name) + "» ist ausgelassen)" : a.pin && isCurF(row, a.pin.f) ? ", vorgemerkt" : "") + '.</b>';
+  if (altAb) t += ' Für «' + esc(a.name) + '» ist schon ' + esc(abVer(row, a.done.versionId, a.key)) + ' abgegeben. ' + (a.ersatz ? (S.can.kopieren ? 'Version ' + VNR(row.rev) + ' kann unten bei den Abgaben <b>als Ersatz</b> abgegeben werden.' : 'Version ' + VNR(row.rev) + ' kann als Ersatz abgegeben werden (Berechtigung «Abgaben»).') : spaeter ? 'Ein Ersatz ist nicht mehr möglich, weil inzwischen eine spätere Abgabe erfolgt ist. Für eine weitere Abgabe braucht es einen neuen Termin (Index) im Modellplan.' : 'Für eine weitere Abgabe braucht es einen neuen Termin (Index) im Modellplan.');
+  if (rest.length) t += ' ' + esc(rest.map(x => "«" + x.name + "»").join(", ")) + (rest.length === 1 ? " ist" : " sind") + ' noch offen.'; else if (!altAb) t += a.done || a.skip ? ' Alle Abgaben sind damit erledigt.' : ' Weitere Abgaben sind für dieses Dokument nicht geplant.';
+  if (tf.length) t += ' <span class="abw">Für ' + esc(tf.map(x => "«" + x.name + "»").join(", ")) + ' fehlt der Termin im Modellplan.</span>';
+  return t;
 }
 /* Wahl der Abgabe nachträglich ändern */
 function wahlDlg(row, w) {
@@ -1555,9 +1668,11 @@ async function fillNachweis(row) {
   const box = $("abNach"); if (!box) return;
   let list; try { list = await PROC.nachweis(row); } catch (e) { box.innerHTML = '<p class="small mut">Abgabe-Nachweis nicht lesbar: ' + esc(e.message) + '</p>'; return; }
   if ($("abNach") !== box || box.dataset.row !== String(row.n)) return;
-  const warn = list.filter(n => n.fremd || n.fehlt).map(n => '<div class="hint abwarn"><b>' + (n.fehlt ? "Kopie nicht mehr vorhanden" : "Version ohne Abgabe") + ':</b> ' + (n.fehlt ? 'Die abgegebene Datei in «' + esc(n.c.zielPfad || "") + '» wurde beim Empfänger nicht mehr gefunden.' + (S.can.kopieren ? ' <button class="sm" data-abrest="' + esc(n.ev.stage) + '" title="Dieselbe abgegebene Version nochmals in den Ordner des Empfängers legen. Das wird im Verlauf und in der Abgabeliste festgehalten.">Wiederherstellen …</button>' : '') : 'In «' + esc(n.c.zielPfad || "") + '» liegt inzwischen ' + (n.jetzt ? "Version " + VNR(n.jetzt) : "eine neuere Version") + ', zu der es keine Abgabe gibt (abgegeben wurde zuletzt V' + VNR(n.rev || "?") + '). Sie wurde von Hand hochgeladen oder ersetzt.') + '</div>').join("");
+  /* «Wiederherstellen» nur bei der neusten Abgabe je Empfänger */
+  const nUeb = n => abUeb(row, n.ev.type === "adone" ? n.ev : (PROC.eventsOf(row).filter(e => e.type === "adone" && e.stage === n.ev.stage && e.ts <= n.ev.ts).pop() || n.ev));
+  const warn = list.filter(n => n.fremd || n.fehlt).map(n => '<div class="hint abwarn"><b>' + (n.fehlt ? "Kopie nicht mehr vorhanden" : "Version ohne Abgabe") + ':</b> ' + (n.fehlt ? 'Die abgegebene Datei in «' + esc(n.c.zielPfad || "") + '» wurde beim Empfänger nicht mehr gefunden.' + (nUeb(n) ? ' <button class="sm" disabled>Wiederherstellen …</button> <span class="mut">überholt durch «' + esc(nUeb(n).name) + '»</span>' : S.can.kopieren ? ' <button class="sm" data-abrest="' + esc(n.ev.stage) + '" title="Dieselbe abgegebene Version nochmals in den Ordner des Empfängers legen. Das wird im Verlauf und in der Abgabeliste festgehalten.">Wiederherstellen …</button>' : '') : 'In «' + esc(n.c.zielPfad || "") + '» liegt inzwischen ' + (n.jetzt ? "Version " + VNR(n.jetzt) : "eine neuere Version") + ', zu der es keine Abgabe gibt (abgegeben wurde zuletzt V' + VNR(n.rev || "?") + '). Sie wurde von Hand hochgeladen oder ersetzt.') + '</div>').join("");
   box.innerHTML = '<h3 style="margin:10px 0 4px">Versionen und Abgaben</h3>' + warn + '<table class="plain abn"><tr><th>Unsere Version</th><th>Abgabe</th><th>Abgegeben</th><th>Beim Empfänger</th></tr>' +
-    list.map(n => n.ev.type === "best" ? '<tr class="mut"><td class="nw">' + esc(n.c.revision ? "Version " + VNR(n.c.revision) : abVer(row, n.ev.versionId)) + '</td><td>' + abChip({ key: n.ev.stage, name: n.c.abgabe || abName(n.ev.stage) }) + ' <span class="pill p-best">Bestand</span></td><td class="nw">vor ' + esc(PROC.bestDatum(n.ev) || "Einführung") + '</td><td>' + (n.c.fund && n.c.fund.pfad ? 'Kopie gefunden in ' + esc(n.c.fund.pfad) + ' · ' : '') + 'vor Einführung abgegeben, ohne Nachweis der Extension</td></tr>' : '<tr><td class="nw">' + esc(n.c.revision ? "Version " + VNR(n.c.revision) : abVer(row, n.ev.versionId)) + '</td><td>' + abChip({ key: n.ev.stage, name: n.c.abgabe || abName(n.ev.stage) }) + (n.ev.type === "alink" ? ' <span class="mut small">Nachtrag Links</span>' : n.ev.type === "arest" ? ' <span class="mut small">wiederhergestellt</span>' : '') + (n.c.linkText ? '<div class="small mut">' + esc(n.c.linkText) + '</div>' : '') + '</td><td class="nw">' + fmtTime(n.ev.ts) + ' · ' + esc(shortName(n.ev.user)) + '</td><td>' +
+    list.map(n => n.ev.type === "best" ? '<tr class="mut"><td class="nw">' + esc(n.c.revision ? "Version " + VNR(n.c.revision) : abVer(row, n.ev.versionId)) + '</td><td>' + abChip({ key: n.ev.stage, name: n.c.abgabe || abName(n.ev.stage) }) + ' <span class="pill p-best">Bestand</span></td><td class="nw">vor ' + esc(PROC.bestDatum(n.ev) || "Einführung") + '</td><td>' + (n.c.fund && n.c.fund.pfad ? 'Kopie gefunden in ' + esc(n.c.fund.pfad) + ' · ' : '') + 'vor Einführung abgegeben, ohne Nachweis der Extension</td></tr>' : '<tr><td class="nw">' + esc(n.c.revision ? "Version " + VNR(n.c.revision) : abVer(row, n.ev.versionId)) + '</td><td>' + abChip({ key: n.ev.stage, name: n.c.abgabe || abName(n.ev.stage) }) + (n.ev.type === "alink" ? ' <span class="mut small">Nachtrag Links</span>' : n.ev.type === "arest" ? ' <span class="mut small">wiederhergestellt</span>' : n.c.nachgetragen ? ' <span class="mut small">nachgetragen</span>' : n.c.ersetzt ? ' <span class="mut small">Ersatz</span>' : '') + (n.c.linkText ? '<div class="small mut">' + esc(n.c.linkText) + '</div>' : '') + '</td><td class="nw">' + fmtTime(n.ev.ts) + ' · ' + esc(shortName(n.ev.user)) + '</td><td>' +
       (n.c.zielPfad ? (n.rev ? '<b>V' + VNR(n.rev) + '</b> · ' : '<span class="mut" title="Die Version der Kopie wurde bei dieser Abgabe noch nicht festgehalten">Version unbekannt</span> · ') + esc(n.c.zielPfad) : '<span class="mut">nur festgehalten, ohne Kopie</span>') + '</td></tr>').join("") + '</table>';
 }
 
@@ -1577,6 +1692,10 @@ function show() {
   viewLoad(); linkNachScan();
   if (!TC.isPopout && abgOn()) PROC.wahlTodos(S.cfg, S.rows).then(r => { if (r.sent) toast(r.sent + " Aufgabe(n) «Abgabe wählen» in Trimble Connect erstellt."); if (r.errors.length) console.warn("ToDo «Abgabe wählen»", r.errors); }).catch(e => console.warn(e));
   if (!TC.isPopout) PROC.closeOldTodos(S.rows, S.can.verwalten).then(r => { if (r.errors.length) console.warn("ToDos nicht geschlossen", r.errors); }).catch(e => console.warn(e));
+  /* Im Hintergrund, einmal je Öffnen: Aufgaben zu erledigten Stufen schliessen und fehlende Aufgaben «Zurückgewiesen» nachholen (für Berechtigte) */
+  if (!TC.isPopout && !show.aufg) { show.aufg = true; const rows = S.rows.slice();
+    (async () => { try { await PROC.bgIdle(); const c = await PROC.closeDoneTodos(S.cfg, rows, S.can.verwalten); if (c.errors.length) console.warn("Aufgaben erledigter Stufen", c.errors);
+      if (S.can.verwalten) { const n = await PROC.rejNachholen(S.cfg, rows); if (n.sent) toast(n.sent + " fehlende Aufgabe(n) «Zurückgewiesen» in Trimble Connect nachgeholt."); if (n.errors.length) console.warn("Aufgaben «Zurückgewiesen»", n.errors); } } catch (e) { console.warn("Aufgaben nachführen", e); } finally { show.aufg = false; } })(); }
   $("sub").textContent = "Modellplan abgeglichen: " + fmtTime(Date.now());
   if (!TC.isPopout && !show.verGeprueft) { show.verGeprueft = true; verStand().catch(e => console.warn("Versionsstand", e)); }
 }
@@ -1657,7 +1776,10 @@ async function renderDetail(msg) {
   else if (p.status === "released") h += '<div class="dban ' + (p.bestand ? "best" : "ok") + '"><div>' + relBan(row, p) + '</div><span class="sp"></span><div class="btns">' + openBtn + open2d + '</div></div>';
   else if (p.status === "rejected") h += '<div class="dban bad"><div><b>Zurückgewiesen in «' + esc(cur.name) + '».</b><br><span class="small">Die Prüfung beginnt wieder bei der ersten Stufe, sobald eine neue Version hochgeladen ist.</span></div><span class="sp"></span><div class="btns">' + openBtn + open2d + '</div></div>';
   else if (p.status === "unassigned") h += '<div class="dban"><div><b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b><br><span class="small">' + (S.can.verwalten ? "Unter «Verwalten» Personen zuweisen oder die Kürzel in den Einstellungen zuordnen." : "Bitte an die Projektadministration wenden.") + '</span></div><span class="sp"></span><div class="btns">' + openBtn + open2d + '</div></div>';
-  if (msg) h += '<div class="hint">' + esc(msg) + '</div>';
+  if (msg) h += '<div class="hint' + (/^(Fehler|Nicht gespeichert)|Abgeben nicht möglich:|wurde nicht gespeichert/.test(msg) ? ' err" role="alert' : '') + '">' + esc(msg) + '</div>';
+  /* Nicht gespeicherter Text einer abgewiesenen Meldung bleibt erhalten (im Formular, oder – wenn es das Formular nicht mehr gibt – zum Kopieren) */
+  const ent = S.voteEntwurf && S.voteEntwurf.n === row.n && S.voteEntwurf.f === row.fassung ? S.voteEntwurf : (S.voteEntwurf = null);
+  if (ent && ent.com && !iAm) h += '<div class="hint"><b>Dein Text wurde nicht gespeichert.</b> Zum Kopieren:<textarea readonly rows="3" id="dEntwurf" style="width:100%;margin-top:4px">' + esc(ent.com) + '</textarea></div>';
   { const of = ovrFall(row); if (of && !p.choose && p.status !== "none" && (p.status !== "released" || false)) h += '<p class="small ovrp"><button class="sm" data-ovr="' + of + '" title="Bewusste Ausnahme: das Dokument ohne vollständige Prüfung freigeben oder abgeben. Wird mit Grund und Bemerkung im Verlauf festgehalten.">Übersteuern …</button> <span class="mut">' + (of === 1 ? "Ausnahme: ohne vollständige Prüfung freigeben oder abgeben." : "Als Vertretung: Du bist an diesem Dokument nicht beteiligt.") + '</span></p>'; }
   /* Einführung im laufenden Projekt: einzelnes Dokument als Bestand übernehmen oder die Übernahme zurücknehmen */
   if (S.can.einstellungen && !row.mit) { const bl = PROC.bestList(row);
@@ -1701,7 +1823,8 @@ async function renderDetail(msg) {
   }
   const old = PROC.otherVersions(row);
   if (old.length) h += '<h2>Frühere Versionen</h2>' + old.map(vid => { const o = PROC.state(S.cfg, row, vid), last = o.stages[Math.min(o.index, o.stages.length - 1)];
-    const ra = ((abgOn() && PROC.abgInfo(S.cfg, row)) || { list: [] }).list.filter(a => a.rels.some(e => e.versionId === vid));
+    const ra = ((abgOn() && PROC.abgInfo(S.cfg, row)) || { list: [] }).list.filter(a => a.rels.some(e => e.versionId === vid && e.type !== "ovr")), fa = ra.length ? "" : altFrei(row, vid);
+    if (fa) return '<div class="vote"><span>' + esc(abVer(row, vid)) + '</span><span>' + fa + '</span></div>';
     return '<div class="vote"><span>' + esc(abVer(row, vid)) + '</span><span class="pill ' + (ra.length ? "p-ok" : o.status === "rejected" ? "p-bad" : o.status === "released" ? "p-ok" : "p-n") + '">' + (ra.length ? "für " + esc(ra.map(a => "«" + a.name + "»").join(", ")) + " freigegeben" : o.status === "rejected" ? "zurückgewiesen in " + esc(last.name) : o.status === "released" ? "freigegeben" : "nicht abgeschlossen (" + esc(last.name) + ")") + '</span></div>'; }).join("");
   /* Verwalten: alles, was den Ablauf verändert – eingeklappt und nur für Berechtigte */
   let adm = "";
@@ -1720,8 +1843,22 @@ async function renderDetail(msg) {
   $("dlgBody").innerHTML = h; fillNachweis(row);
   for (const id of ["dAdm", "dLog"]) { const el = $(id); if (el) el.ontoggle = () => { S[id] = el.open; }; }
   const w = $("dWhat"); if (w) $("dlgBody").querySelectorAll("input[name=vote]").forEach(r => r.onchange = () => { w.textContent = PROC.voteHint(p, r.value); });
+  if (ent && iAm && $("dComment")) { $("dComment").value = ent.com || ""; const rb = ent.val && $("dlgBody").querySelector('input[name=vote][value="' + ent.val + '"]'); if (rb) { rb.checked = true; if (w) w.textContent = PROC.voteHint(p, ent.val); } }
 }
-async function openDetail(row) { detailRow = row; $("dlgBody").textContent = "Lade…"; if (!$("dlg").open) $("dlg").showModal(); try { await renderDetail(); } catch (e) { $("dlgBody").textContent = "Fehler: " + e.message; } }
+/* Pflicht-Kollisionsprüfung vor dem Melden: derselbe Befund wie die Rückfrage CLASHSTATE.vorMelden, aber ohne eigenes Fenster (für das gemeinsame Fenster «Vor dem Melden»).
+   Ergebnis: null (nichts zu fragen) oder { text, detail, ohne, extra } */
+async function clashPunkt(row) {
+  if (typeof CLASHSTATE === "undefined") return null; const cfg = S.cfg, P = CLASHSTATE.pflicht(cfg, row);
+  if (!P || (row.art || "Modell") !== "Modell" || !CLASHSTATE.cfg(cfg).regeln.some(r => r.active !== false)) return null;
+  const p = PROC.state(cfg, row), cur = p.stages[Math.min(Math.max(p.index, 0), p.stages.length - 1)]; if (p.status !== "running" || !cur || cur.key !== P.key) return null;
+  const l0 = CLASHSTATE.lastCheck(row.keys, row.fassungen); if (l0) await PROC.content(l0.event);
+  const z = CLASHSTATE.zustand(cfg, row, S.rows), alt = z.art === "veraltet", last = z.last, offen = last ? last.offen + last.unbeurteilt : 0; if (last && !offen && !alt) return null;
+  const wer = c => shortName(c.user) + ", " + fmtDate(c.ts), pf = " In «" + P.name + "» ist die Kollisionsprüfung Pflicht.";
+  if (alt) return { text: "Kollisionsprüfung veraltet", detail: (last ? "Die letzte Kollisionsprüfung dieser Version (" + wer(last) + ") ist veraltet: " + CLASHSTATE.veraltetText(z) + "." : "Geprüft wurde nur eine frühere Version (" + wer(z.alt) + ").") + pf, ohne: [last ? "aktuelle Kollisionsprüfung" : "abgeschlossene Kollisionsprüfung"], extra: last ? { kollisionen: { veraltet: CLASHSTATE.veraltetText(z) } } : null };
+  if (last) return { text: offen + (offen === 1 ? " offene Kollision" : " offene Kollisionen"), detail: "Letzte Kollisionsprüfung: " + wer(last) + (last.unbeurteilt ? " (davon " + last.unbeurteilt + " nicht beurteilt)" : "") + "." + pf, ohne: [], extra: { kollisionen: { offen: last.offen, unbeurteilt: last.unbeurteilt } } };
+  return { text: "Kollisionsprüfung fehlt", detail: "Für diese Modellversion gibt es keine abgeschlossene Kollisionsprüfung." + pf, ohne: ["abgeschlossene Kollisionsprüfung"], extra: null };
+}
+async function openDetail(row) { if (detailRow !== row) S.voteEntwurf = null; detailRow = row; $("dlgBody").textContent = "Lade…"; if (!$("dlg").open) $("dlg").showModal(); try { await renderDetail(); } catch (e) { $("dlgBody").textContent = "Fehler: " + e.message; } }
 async function afterChange(text, notified) {
   /* Zuerst sofort die Ansicht nachführen; Benachrichtigungen folgen danach */
   detailRow.proc = PROC.state(S.cfg, detailRow); revInfo(detailRow); PLAN.linkProc(S.rows);
@@ -1741,19 +1878,26 @@ $("dlg").addEventListener("click", async e => {
     if (t.dataset.abdir) { await PROC.abgPin(row, t.dataset.abdir, row.fassung); abRefresh(); await renderDetail("Version " + VNR(row.rev) + " ist für «" + abName(t.dataset.abdir) + "» vorgemerkt."); return; }
     if (t.dataset.abrest) { const a = PROC.abgInfo(S.cfg, row).list.find(x => x.key === t.dataset.abrest) || (() => { const g = PROC.abgaben(S.cfg).find(x => x.key === t.dataset.abrest), d = abFree(row).find(e => e.stage === t.dataset.abrest); return g && d ? { key: g.key, name: g.name, zielOrdnerId: g.zielOrdnerId, done: d } : null; })();
       if (!a) return; if (!await confirmDlg("Datei beim Empfänger wiederherstellen?", "<p>Die für «" + esc(a.name) + "» abgegebene Version von «" + esc(row.datei) + "» wird nochmals in den Ordner des Empfängers gelegt. Unsere Version und die Prüfung bleiben unverändert; der Vorgang steht im Verlauf und in der Abgabeliste.</p>", "Wiederherstellen")) return;
-      t.disabled = true; t.textContent = "Wird wiederhergestellt…"; await PROC.abgRestore(S.cfg, row, a); const lt = await abListe([a.zielOrdnerId]); abRefresh(); await renderDetail("Die Datei wurde beim Empfänger wiederhergestellt." + lt); return; }
+      t.disabled = true; t.textContent = "Wird wiederhergestellt…"; const re = await PROC.abgRestore(S.cfg, row, a); const lt = await abListe([a.zielOrdnerId]);
+      /* Die wiederhergestellte Datei hat beim Empfänger eine neue interne Nummer: Links in schon abgegebenen Modellen zeigen noch auf die gelöschte Datei */
+      let bt = ""; if (re.content && re.content.neueDatei !== false && PROC.linkOn(S.cfg)) { try { const b = await PROC.linkBetroffen(S.cfg, row, a); if (b.length) bt = " Achtung: In " + b.length + (b.length === 1 ? " abgegebenen Modell" : " abgegebenen Modellen") + " zeigt der Link auf dieses Dokument noch auf die gelöschte Datei: " + b.map(x => x.row.datei).join(", ") + ". Dort im Detailfenster «Links nachliefern …» wählen (in der Übersicht steht «Link nachlieferbar»)."; } catch (x) { console.warn(x); } }
+      abRefresh(); await renderDetail("Die Datei wurde beim Empfänger wiederhergestellt." + lt + bt); return; }
+    if (t.dataset.abers) { if (await abErsatz(row, t.dataset.abers)) await renderDetail("Als Ersatz abgegeben."); return; }
+    if (t.dataset.abnach) { if (await abNachtrag(row, t.dataset.abnach)) await renderDetail("Die Abgabe wurde nachgetragen. Es wurde nichts kopiert."); return; }
     if (t.dataset.ablink) { const a = PROC.abgInfo(S.cfg, row).list.find(x => x.key === t.dataset.ablink);
       let st = null; try { st = await PROC.linksStand(S.cfg, row, a); } catch (err) { console.warn(err); }
       const li = l => '<ul class="small" style="margin:2px 0 8px;max-height:22vh;overflow:auto">' + l.join("") + '</ul>';
-      const was = !st ? '' : (st.jetzt.length ? '<p style="margin:0"><b>Jetzt möglich (' + st.jetzt.length + ')</b> – das Dokument liegt beim Empfänger:</p>' + li(st.jetzt.map(n => '<li>' + esc(n) + '</li>')) : '<p class="abw">Im Moment lässt sich kein Link nachliefern.</p>') + (st.weiter.length ? '<p style="margin:0"><b>Fehlt weiterhin (' + st.weiter.length + ')</b>:</p>' + li(st.weiter.map(f => '<li>' + esc(f.name) + ' – ' + esc(f.stand) + '</li>')) : '');
+      const was = !st ? '' : (st.jetzt.length ? '<p style="margin:0"><b>Jetzt möglich (' + st.jetzt.length + ')</b> – das Dokument liegt beim Empfänger:</p>' + li(st.jetzt.map(n => '<li>' + esc(n) + ((st.ersetzt || []).includes(n) ? ' <span class="mut">– beim Empfänger wiederhergestellt, der bisherige Link zeigt auf die gelöschte Datei</span>' : '') + '</li>')) : '<p class="abw">Im Moment lässt sich kein Link nachliefern.</p>') + (st.weiter.length ? '<p style="margin:0"><b>Fehlt weiterhin (' + st.weiter.length + ')</b>:</p>' + li(st.weiter.map(f => '<li>' + esc(f.name) + ' – ' + esc(f.stand) + '</li>')) : '');
       if (st && !st.jetzt.length) { await confirmDlg("Links nachliefern", was + '<p class="small mut">Sobald die fehlenden Dokumente abgegeben sind, erscheint in der Übersicht der Vermerk «Links nachlieferbar».</p>', "Schliessen"); return; }
       if (!await confirmDlg("Links nachliefern?", was + "<p>Das für «" + esc(a.name) + "» abgegebene Modell wird nochmals mit den heute bekannten Links geschrieben. Beim Empfänger entsteht eine <b>neue Version</b> («Nachtrag Links»); unsere Version und die Prüfung bleiben unverändert.</p>", "Nachliefern")) return;
       t.disabled = true; t.textContent = "Wird geschrieben…"; const r = await PROC.linksNach(S.cfg, row, a);
       if (r.nichts) { await renderDetail("Es gibt noch keinen neuen Link einzutragen: Die fehlenden Dokumente sind noch nicht abgegeben oder stehen nicht im Modellplan."); return; }
       const lt = await abListe([a.zielOrdnerId]); abRefresh(); await renderDetail(PROC.linkText(r.links, true) + "." + lt); return; }
     if (t.dataset.ovr) { const o = await ovrDlg(row, +t.dataset.ovr); if (!o) return;
-      if (o.abgeben) { const ag = PROC.abgaben(S.cfg).find(x => x.key === o.abgKey) || {}, fo = ((TC.folders || []).find(f => f.id === ag.zielOrdnerId) || {}).path;
-        if (!await confirmDlg("Übersteuern und direkt abgeben?", '<div class="hint abwarn"><b>Das Dokument wird sofort abgegeben.</b><br>«' + esc(row.datei) + '» · ' + esc(revTxt(row.rev)) + ' geht ohne abgeschlossene Prüfung für «' + esc(ag.name || "Abgabe") + '» an den Empfänger' + (fo ? ' und wird in den Ordner «' + esc(fo) + '» kopiert' : '') + '.</div><p class="small">Die abgegebene Version ist danach gesperrt und lässt sich nicht mehr tauschen. Übersteuerung und Abgabe stehen mit deinem Namen im Verlauf und in der Auswertung.</p><p class="small mut">Mit «Abbrechen» geschieht nichts: weder übersteuert noch abgegeben.</p>', "Übersteuern und abgeben")) return; }
+      if (o.abgeben) { const ag = PROC.abgaben(S.cfg).find(x => x.key === o.abgKey) || {}, fo = ((TC.folders || []).find(f => f.id === ag.zielOrdnerId) || {}).path, xi = [{ r: row, a: { key: o.abgKey, stufen: ag.stufen || [], pin: { f: row.fassung } } }];
+        /* dieselben Hinweise wie beim normalen Abgeben: offene Bemerkungen auf dem Plan, Kollisionsprüfung */
+        const hw = await abBemWarn(xi) + abClashWarn(xi);
+        if (!await confirmDlg("Übersteuern und direkt abgeben?", '<div class="hint abwarn"><b>Das Dokument wird sofort abgegeben.</b><br>«' + esc(row.datei) + '» · ' + esc(revTxt(row.rev)) + ' geht ohne abgeschlossene Prüfung für «' + esc(ag.name || "Abgabe") + '» an den Empfänger' + (fo ? ' und wird in den Ordner «' + esc(fo) + '» kopiert' : '') + '.</div>' + hw + '<p class="small">Die abgegebene Version ist danach gesperrt und lässt sich nicht mehr tauschen. Übersteuerung und Abgabe stehen mit deinem Namen im Verlauf und in der Auswertung.</p><p class="small mut">Mit «Abbrechen» geschieht nichts: weder übersteuert noch abgegeben.</p>', "Übersteuern und abgeben")) return; }
       await PROC.override(S.cfg, row, o); row.proc = PROC.state(S.cfg, row);
       let txt = o.umfang === "stufe" ? "Übersteuert: Die Stufe ist abgeschlossen." : o.pruefung === "weiter" ? "Übersteuert: Die Prüfung läuft weiter." : "Übersteuert: Das Dokument ist freigegeben.";
       if (o.umfang !== "stufe" && abgOn()) { try { await PROC.markRel(S.cfg, row); const a = ((PROC.abgInfo(S.cfg, row) || {}).list || []).find(x => x.key === o.abgKey);
@@ -1803,19 +1947,34 @@ $("dlg").addEventListener("click", async e => {
       const val = ($("dlg").querySelector("input[name=vote]:checked") || {}).value, com = $("dComment").value.trim(), msg = $("dMsg");
       if (!val) { msg.textContent = "Bitte ein Ergebnis wählen."; return; }
       if (val !== "ok" && !com) { msg.textContent = "Bitte eine Bemerkung bzw. den Befund eintragen."; return; }
-      let ohne = [];
-      if (row.art === "Modell") { ohne = await PROC.askSkipped(row.keys, row.fassungen, myId(), S.cfg); if (!ohne) { msg.textContent = "Nicht gemeldet."; return; } }
-      else if (isPdf(row) && !PROC.cmpsOf(row.keys, row.fassungen).some(c => c.user === myId())) { // PDF: nach dem Versionsvergleich fragen, wenn es eine ältere Version gibt
-        let older = 0; try { older = (await PDFCMP.versions(row.file)).older.length; } catch (x) { older = 0; }
-        if (older) { if (!await PROC.askNoCompare()) { msg.textContent = "Nicht gemeldet."; return; } ohne = ["Versionsvergleich"]; }
-      }
-      /* Pflicht-Stufe der Kollisionsprüfung: Rückfrage, wenn sie fehlt oder Kollisionen offen sind */
-      const ck = await CLASHSTATE.vorMelden(S.cfg, row, S.rows); if (!ck) { msg.textContent = "Nicht gemeldet."; return; } ohne = ohne.concat(ck.ohne);
-      t.disabled = true; msg.textContent = "Speichere…";
-      const r = await PROC.vote(S.cfg, row, val, com, { extra: ohne.length || ck.extra ? Object.assign({}, ohne.length ? { ohne } : null, ck.extra) : null, askBcf: d => BCFUI.open(Object.assign(d, { people: PROC.people() })) });
-      if (r.cancelled) { t.disabled = false; msg.textContent = r.message; return; }
-      if (!r.saved) { await renderDetail(r.message); return; }
-      return afterChange(r.message, r.notified);
+      /* Knopf sofort sperren – nicht erst nach den Rückfragen (sonst meldet ein Doppelklick zweimal) */
+      if (t.disabled || S.voteBusy) return; t.disabled = true; S.voteBusy = true;
+      const nein = text => { t.disabled = false; msg.textContent = text || "Nicht gemeldet."; }, stufeJetzt = row.proc && row.proc.status === "running" ? row.proc.stages[row.proc.index].key : null;
+      try {
+        let ohne = [], ck = { ohne: [], extra: null };
+        const pdfOhne = async () => { if (!isPdf(row) || PROC.cmpsOf(row.keys, row.fassungen).some(c => c.user === myId())) return false; try { return (await PDFCMP.versions(row.file)).older.length > 0; } catch (x) { return false; } };
+        if (typeof VORMELDEN !== "undefined" && VORMELDEN && typeof VORMELDEN.frage === "function") {
+          /* Ein einziges Fenster «Vor dem Melden» mit allen offenen Punkten (statt mehrerer Rückfragen nacheinander) */
+          const punkte = [], frw = "Diese Prüfung ist freiwillig. Meldest du ohne sie, steht das bei deiner Prüfung im Verlauf.";
+          if (row.art === "Modell") for (const x of PROC.fehlendePruefungen(row.keys, row.fassungen, myId(), S.cfg)) { punkte.push({ text: "Ohne " + x, detail: frw + " Du machst sie im 3D-Viewer in der Extension «Prüfung»." }); ohne.push(x); }
+          else if (await pdfOhne()) { punkte.push({ text: "Ohne Versionsvergleich", detail: "Von diesem Dokument gibt es eine ältere Version, du hast sie aber nicht verglichen. " + frw }); ohne.push("Versionsvergleich"); }
+          const cp = await clashPunkt(row); if (cp) { punkte.push({ text: cp.text, detail: cp.detail + " Meldest du trotzdem, steht das im Verlauf." }); ck = { ohne: cp.ohne, extra: cp.extra }; }
+          if (punkte.length && !await VORMELDEN.frage({ titel: "Vor dem Melden", punkte })) return nein();
+        } else {
+          if (row.art === "Modell") { ohne = await PROC.askSkipped(row.keys, row.fassungen, myId(), S.cfg); if (!ohne) return nein(); }
+          else if (await pdfOhne()) { if (!await PROC.askNoCompare()) return nein(); ohne = ["Versionsvergleich"]; } // PDF: nach dem Versionsvergleich fragen, wenn es eine ältere Version gibt
+          /* Pflicht-Stufe der Kollisionsprüfung: Rückfrage, wenn sie fehlt oder Kollisionen offen sind */
+          ck = await CLASHSTATE.vorMelden(S.cfg, row, S.rows); if (!ck) return nein();
+        }
+        ohne = ohne.concat(ck.ohne);
+        msg.textContent = "Speichere…";
+        const r = await PROC.vote(S.cfg, row, val, com, { stufe: stufeJetzt, extra: ohne.length || ck.extra ? Object.assign({}, ohne.length ? { ohne } : null, ck.extra) : null, askBcf: d => BCFUI.open(Object.assign(d, { people: PROC.people() })) });
+        if (r.cancelled) return nein(r.message);
+        /* abgewiesen (z. B. hat ein anderes Fenster inzwischen gemeldet): Der eingetippte Text bleibt stehen */
+        if (!r.saved) { S.voteEntwurf = { n: row.n, f: row.fassung, val, com }; await renderDetail(r.message); return; }
+        S.voteEntwurf = null;
+        return await afterChange(r.message, r.notified);
+      } catch (err) { S.voteEntwurf = { n: row.n, f: row.fassung, val, com }; throw err; } finally { S.voteBusy = false; }
     }
     if (t.dataset.skip) {
       const p = row.proc, all = t.dataset.skip === "all", todo = p.stages.slice(p.index, all ? undefined : p.index + 1);
