@@ -170,7 +170,7 @@ async function renderJob(msg) {
     const mine = cur.votes[me], nSv = (V.svViews || []).length, nIds = V.ids ? V.ids.specs.length : 0, locked = !!myCheck() && !(PROC.can && PROC.can.superadmin);
     const st = (n, cls, body) => '<div class="dst"><span class="ci ' + cls + '">' + (cls === "g" ? "✓" : n) + '</span><div>' + body + '</div></div>';
     h += '<h2 style="margin:10px 0 0">So gehst du vor</h2>' +
-      st(1, allDone ? "g" : "c", '<b>Automatisch prüfen</b><div class="mut">' + (nSv || nIds ? [nSv ? nSv + " Farbansichten" : "", nIds ? nIds + " IDS-Regeln" : ""].filter(Boolean).join(" und ") + " in einem Durchgang" : "Es sind noch keine Prüfdateien geladen (unten «Prüfdateien»).") + '</div><div class="btns" style="margin:6px 0 0"><button class="' + (allDone ? "sm" : "pri") + '" id="jAll"' + (!(nSv || nIds) || (locked && !nSv) ? " disabled" : "") + '>' + (allDone ? "Erneut prüfen" : "Alles prüfen") + '</button><span class="mut" id="jAllMsg"></span></div>') +
+      st(1, allDone ? "g" : "c", '<b>Automatisch prüfen</b><div class="mut">' + (nSv || nIds ? [nSv ? PLUR(nSv + " Farbansichten") : "", nIds ? nIds + (nIds === 1 ? " IDS-Regel" : " IDS-Regeln") : ""].filter(Boolean).join(" und ") + " in einem Durchgang" : "Es sind noch keine Prüfdateien geladen (unten «Prüfdateien»).") + '</div><div class="btns" style="margin:6px 0 0"><button class="' + (allDone ? "sm" : "pri") + '" id="jAll"' + (!(nSv || nIds) || (locked && !nSv) ? " disabled" : "") + '>' + (allDone ? "Erneut prüfen" : "Alles prüfen") + '</button><span class="mut" id="jAllMsg"></span></div>') +
       st(2, allDone ? "g" : "", '<b>Auffälliges ansehen</b>' + (stand || '<div class="mut">Ergebnisse erscheinen hier.</div>')) +
       st(3, mine ? "g" : allDone ? "c" : "", '<b>Ergebnis melden</b>' + (mine ? ' <span class="mut">(bereits gemeldet, änderbar bis alle gemeldet haben)</span>' : '') + '<div class="form" style="margin:6px 0 0"><div>' +
         Object.entries(PROC.VOTES).map(([k, t]) => '<label><input type="radio" name="vote" value="' + k + '"' + (mine && mine.value === k ? " checked" : "") + '> ' + t + '</label>').join("") +
@@ -182,7 +182,7 @@ async function renderJob(msg) {
   }
   h += '<details class="fold" id="jSteps"' + (V.jSteps ? " open" : "") + ' style="margin-top:10px;border-top:1px solid var(--line)"><summary>Alle Stufen <span class="mut small">· wer hat was gemeldet</span></summary>' + PROC.stepsHtml(p, null, PROC.checksByUser(row.keys, row.fassungen.concat(V.fassung))).replace(/(<span class="mut">|: )undefined(?= · \d|<|")/g, "$1übersteuert") + // übersteuerte Stufe: stepsHtml kennt keinen Text dafür
     (cur && p.status !== "released" ? cur.persons.map(u => { const v = cur.votes[u], c = v && v.content && v.content.kommentar;
-      return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b></span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut">Gemeldet ohne ' + esc(v.content.ohne.join(" und ")) + '</span>' : '') + (v && CLASHSTATE.meldeVermerk(v.content) ? '<span class="c mut">' + esc(CLASHSTATE.meldeVermerk(v.content)) + '</span>' : '') + '</div>'; }).join("") : "") + '</details>';
+      return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b></span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut" style="white-space:pre-wrap">' + esc(OHNE(v.content.ohne)) + '</span>' : '') + (v && CLASHSTATE.meldeVermerk(v.content) ? '<span class="c mut">' + esc(CLASHSTATE.meldeVermerk(v.content)) + '</span>' : '') + '</div>'; }).join("") : "") + '</details>';
   box.className = "small"; box.innerHTML = h + lastTxt;
   { const d = $("jSteps"); if (d) d.ontoggle = () => { V.jSteps = d.open; }; const w = $("jWhat"); if (w) box.querySelectorAll("input[name=vote]").forEach(r => r.addEventListener("change", () => { w.textContent = PROC.voteHint(p, r.value); })); }
   if (canVote && !cur.votes[me]) { // angefangene Meldung (Ergebnis, Bemerkung) wiederherstellen
@@ -242,8 +242,9 @@ $("job").addEventListener("click", async e => {
   }
   if (t.id !== "jVote") return;
   const val = ($("job").querySelector("input[name=vote]:checked") || {}).value, com = $("jComment").value.trim(), msg = $("jMsg");
-  if (!val) { msg.textContent = "Bitte ein Ergebnis wählen."; return; }
-  if (val !== "ok" && !com) { msg.textContent = "Bitte eine Bemerkung bzw. den Befund eintragen."; return; }
+  PFLICHT(msg);
+  if (!val) return PFLICHT(msg, "Bitte ein Ergebnis wählen.", $("job").querySelector("input[name=vote]").closest("div"));
+  if (val !== "ok" && !com) return PFLICHT(msg, "Bitte eine Bemerkung bzw. den Befund eintragen.", $("jComment"));
   /* Ablauf: 1. offene Punkte sammeln (nichts wird gespeichert) · 2. EIN Fenster «Vor dem Melden» · 3. erst nach der letzten Bestätigung
      (bei «mit Bemerkungen» / «nicht i.O.» ist das das BCF-Fenster) IDS-Ergebnis und Kollisionslauf verbindlich speichern · 4. Meldung speichern.
      Bei «Abbrechen» bleibt alles Zwischenstand. */
@@ -361,7 +362,7 @@ function svLoad() {
 }
 function svRenderList() {
   const sets = new Set(V.svViews.map(x => x.set)).size;
-  $("svMsg").textContent = V.svViews.length + " Farbansichten in " + sets + (sets === 1 ? " Satz" : " Sätzen") + ". Anklicken färbt das Modell ein.";
+  $("svMsg").textContent = PLUR(V.svViews.length + " Farbansichten") + " in " + sets + (sets === 1 ? " Satz" : " Sätzen") + ". Anklicken färbt das Modell ein.";
   const groups = []; for (const [i, x] of V.svViews.entries()) { let g = groups[groups.length - 1]; if (!g || g.set !== x.set) groups.push(g = { set: x.set, file: x.file, items: [] }); g.items.push([i, x]); }
   const closed = groups.length > 3;
   $("svFind").hidden = V.svViews.length < 12; $("svFind").value = "";
@@ -410,7 +411,7 @@ function svLegend() {
   const r = V.svRes, view = V.svView;
   $("svLegend").innerHTML = '<h2>' + esc(view.title) + '</h2>' + (r.unsupported.length ? '<div class="warn small">Nicht unterstützt und darum übersprungen: ' + esc(r.unsupported.join(", ")) + '</div>' : '') +
     (!r.shown.size ? '<p><span class="pill p-none">keine Elemente</span> <span class="small mut">Diese Farbansicht trifft im gewählten Modell auf kein Bauteil zu.</span></p>' : '') +
-    '<p class="small mut" style="margin:2px 0">' + r.shown.size + ' Bauteile' + (r.missing ? ' · <b style="color:var(--bad)">' + r.missing + ' ohne Wert</b>' : ' · alle mit Wert') +  ' · Klick auf eine Zeile wählt die Bauteile aus.' +
+    '<p class="small mut" style="margin:2px 0">' + PLUR(r.shown.size + ' Bauteile') + (r.missing ? ' · <b style="color:var(--bad)">' + r.missing + ' ohne Wert</b>' : ' · alle mit Wert') +  ' · Klick auf eine Zeile wählt die Bauteile aus.' +
     (V.isolated !== null && V.isolated !== undefined ? ' <button class="sm" id="svUndo">Isolierung aufheben</button>' : '') + (r.missing ? ' <button class="sm" id="svBcf1" title="BCF-Thema für die Bauteile ohne Wert in dieser Farbansicht">BCF-Thema …</button>' : '') + '</p>' +
     '<div class="lst">' + r.groups.map((g, k) => '<div class="lgr"><button class="tw2" data-x="' + k + '" aria-expanded="' + (V.svOpen === k) + '" title="Bauteile dieser Gruppe einzeln durchgehen"' + (g.els.length ? '' : ' disabled') + '>' + (V.svOpen === k ? "▾" : "▸") + '</button><button class="it' + (V.isolated === k ? " on" : "") + '" data-g="' + k + '"><span class="sw" style="background:' + (g.color ? SV.hex(g.color) : "#fff") + ';opacity:' + (g.color && g.color.a < 255 ? .45 : 1) + '"></span><span class="n">' + esc(g.label) + '</span><span class="c">' + g.els.length + '</span></button><button class="ic" data-iso="' + k + '" title="' + (V.isolated === k ? "Isolierung aufheben" : "Nur diese Bauteile zeigen (isolieren)") + '" aria-label="' + (V.isolated === k ? "Isolierung aufheben" : "Isolieren") + ': ' + esc(g.label) + '"' + (g.els.length ? "" : " disabled") + '>' + (V.isolated === k ? "◉" : "◎") + '</button></div>' + (V.svOpen === k ? svElsHtml(g, k) : "")).join("") + '</div>';
 }
@@ -570,7 +571,7 @@ async function revVersions() {
   const label = v => (v.revision ? "Version " + VNR(v.revision) + " · " : "") + (v.modifiedOn ? fmtTime(v.modifiedOn) : "Version " + String(v.versionId).slice(0, 8)) + (v.modifiedBy ? " · " + ((v.modifiedBy.firstName || "") + " " + (v.modifiedBy.lastName || "")).trim() : "");
   sel0.innerHTML = V.revList.length ? V.revList.map((v, i) => '<option value="' + esc(v.versionId) + '">' + esc(label(v)) + (i === 0 ? " (vorherige Version)" : "") + '</option>').join("") : '<option value="">Keine ältere Version vorhanden</option>';
   $("revRun").disabled = !V.revList.length;
-  if (!$("revMsg").textContent) $("revMsg").textContent = V.revList.length ? "Geöffnet: " + (V.revCur ? label(V.revCur) : "aktuelle Version") + ". " + V.revList.length + " ältere Version(en) zur Auswahl." : "Von dieser Datei gibt es nur eine Version – es gibt nichts zu vergleichen.";
+  if (!$("revMsg").textContent) $("revMsg").textContent = V.revList.length ? "Geöffnet: " + (V.revCur ? label(V.revCur) : "aktuelle Version") + ". " + (V.revList.length === 1 ? "1 ältere Version" : V.revList.length + " ältere Versionen") + " zur Auswahl." : "Von dieser Datei gibt es nur eine Version – es gibt nichts zu vergleichen.";
 }
 /* Ältere Version wieder aus dem Viewer nehmen (und die Rahmen der gelöschten Bauteile entfernen) */
 async function revUnload() {
@@ -697,7 +698,7 @@ function idsLoad() {
     V.ids = { specs: [], warnings: [] };
     for (const f of fl) { for (const sp of f.data.specs) { sp.src = f.name; V.ids.specs.push(sp); } V.ids.warnings.push(...f.data.warnings); }
     V.idsName = fl.map(f => f.name).join(", ");
-    $("idsMsg").textContent = (fl.length === 1 ? (fl[0].data.title || fl[0].name) + (fl[0].data.date ? " · Stand " + fl[0].data.date : "") : fl.length + " IDS-Dateien") + " · " + V.ids.specs.length + " Regeln" + (V.ids.warnings.length ? " · " + V.ids.warnings.length + " Hinweise beim Lesen" : "");
+    $("idsMsg").textContent = (fl.length === 1 ? (fl[0].data.title || fl[0].name) + (fl[0].data.date ? " · Stand " + fl[0].data.date : "") : fl.length + " IDS-Dateien") + " · " + PLUR(V.ids.specs.length + " Regeln") + (V.ids.warnings.length ? " · " + V.ids.warnings.length + (V.ids.warnings.length === 1 ? " Hinweis beim Lesen" : " Hinweise beim Lesen") : "");
   } else $("idsMsg").textContent = "IDS-Datei hinzufügen und Prüfung starten.";
   updateButtons(); if (V.model) renderJob();
 }
@@ -773,7 +774,7 @@ function idsRender() {
   const ro = V.ro; for (const id of ["idsBcfAll", "idsXls", "idsXlsUp"]) $(id).hidden = !!ro; $("idsMenu").hidden = false;
   $("idsRo").hidden = !ro;
   if (ro) $("idsRo").innerHTML = '<b>Gespeichertes Ergebnis · nur Ansicht</b><br>Abgeschlossen von ' + esc(ro.von) + ' am ' + fmtTime(ro.ts) + (ro.ids ? ' · IDS: ' + esc(ro.ids) : '') + '. Es kann nichts geändert werden.' +
-    (ro.lost ? '<br>' + ro.lost + ' gespeicherte Befunde betreffen Bauteile, die im geladenen Modell nicht vorkommen (andere Version geöffnet?).' : '') +
+    (ro.lost ? '<br>' + PLUR(ro.lost + ' gespeicherte Befunde betreffen Bauteile, die im geladenen Modell nicht vorkommen (andere Version geöffnet?).') : '') +
     (ro.alt ? '<br>Älteres Ergebnis: gespeichert sind nur die nicht erfüllten Regeln.' : '') + ' <button class="lk" id="idsRoX">Ansicht schliessen</button>';
   /* Kacheln sind Filter für die Liste; «Bauteile mit Fehlern» zeigt alle fehlerhaften Bauteile im Modell */
   const cur = $("idsFilter").value;
@@ -781,7 +782,7 @@ function idsRender() {
     .map(k => '<button type="button" class="kpi kb' + (k[3] === cur ? " on" : "") + '" data-kf="' + k[3] + '"' + (k[3] === "@els" ? (s.failedElements ? "" : " disabled") + ' title="Alle Bauteile mit Fehlern im Modell rot zeigen und auswählen"' : ' aria-pressed="' + (k[3] === cur) + '" title="Liste filtern: ' + k[0] + ' (erneuter Klick zeigt alle)"') + '><b style="color:var(--' + k[2] + ')">' + k[1] + '</b>' + k[0] + '</button>').join("");
   const flt = $("idsFilter").value, q = $("idsSearch").value.trim().toLowerCase();
   const rows = R.results.map((r, i) => [r, i]).filter(([r]) => (!flt || eff(r) === flt) && (!q || r.spec.name.toLowerCase().includes(q)));
-  $("idsCount").textContent = rows.length + " von " + R.results.length + " Regeln";
+  $("idsCount").textContent = PLUR(rows.length + " von " + R.results.length + " Regeln");
   const pill = r => ({ pass: '<span class="pill p-ok" title="erfüllt">✓</span>', fail: '<span class="pill p-bad" title="nicht erfüllt">✕</span>', acc: '<span class="pill p-wait" title="Fehler akzeptiert">akzeptiert</span>', na: '<span class="pill p-n" title="Die Regel betrifft kein Bauteil dieses Modells">–</span>' })[eff(r)];
   $("idsList").innerHTML = rows.slice(0, 600).map(([r, i]) => '<button class="it' + (i === V.open ? " on" : "") + '" data-i="' + i + '">' + pill(r) + '<span class="n"' + (r.status === "na" ? ' style="color:var(--mut)"' : '') + ' title="' + esc(r.spec.name + (r.spec.src ? " · " + r.spec.src : "")) + '">' + plainTitle(r) + '</span><span class="c">' +
     (r.status === "na" ? "" : r.failEls.length ? r.failEls.length + " / " + r.applicable : r.applicable) + '</span></button>' + (i === V.open ? idsDetail(r, i) : "")).join("") || '<div class="det2">Keine Anforderung in dieser Auswahl.</div>';
@@ -802,7 +803,7 @@ function idsDetail(r, i) {
     (r.failEls.length ? '<b>' + r.failEls.length + ' von ' + r.applicable + ' Bauteilen nicht in Ordnung</b><ul>' + order.slice(0, 30).map(([c, k]) => '<li><a href="#" data-why="' + k + '" data-i="' + i + '" title="Diese Objekte im Viewer auswählen">' + c + ' ×</a> ' + whyHtml(r, k) + '</li>').join("") + (order.length > 30 ? '<li>… ' + (order.length - 30) + ' weitere Begründungen (siehe Excel)</li>' : '') + '</ul>' +
       '<div class="btns"><button class="sm" data-act="show" data-i="' + i + '">Im Modell zeigen</button><button class="sm" data-act="select" data-i="' + i + '">Nur auswählen</button>' + (V.ro ? '' : '<button class="sm" data-act="bcf" data-i="' + i + '">BCF-Thema …</button>') +
       (PROC.can.verwalten && !V.ro ? '<button class="sm" data-act="accept" data-i="' + i + '">' + (acc ? "Akzeptieren aufheben" : "Fehler akzeptieren …") + '</button>' : '') + '</div><span class="mut" id="idsAct' + i + '"></span>'
-      : (r.status === "pass" ? '<p>Alle ' + r.applicable + ' Bauteile erfüllen die Anforderung.</p>' : '')) + '</div>';
+      : (r.status === "pass" ? (r.applicable === 1 ? '<p>Das Bauteil erfüllt die Anforderung.</p>' : '<p>Alle ' + r.applicable + ' Bauteile erfüllen die Anforderung.</p>') : '')) + '</div>';
 }
 /* Begründung lesbar: welche Objekte (IFC-Klasse · Name) betroffen sind, darunter je Merkmal eine Zeile */
 const clsName = c => String(c || "?");
@@ -910,7 +911,7 @@ function showSelection(data) {
   if (!V.failIndex) { V.failIndex = new Map(); V.res.results.forEach((r, si) => { if (eff(r) === "fail") r.failEls.forEach((x, n) => { const l = V.failIndex.get(x); l ? l.push([si, r.failWhy[n]]) : V.failIndex.set(x, [[si, r.failWhy[n]]]); }); }); }
   const f = V.failIndex.get(el.i) || [];
   box.hidden = false;
-  box.innerHTML = '<b>' + esc(el.name || "(ohne Name)") + '</b> · ' + esc(el.cls) + '<br>' + (f.length ? f.length + ' Anforderung(en) nicht erfüllt:<ul style="margin:4px 0;padding-left:18px">' + f.slice(0, 12).map(([si, w]) => '<li><b>' + esc(V.res.results[si].spec.name) + '</b>: ' + esc(V.res.results[si].reasons[w]) + '</li>').join("") + (f.length > 12 ? '<li>… ' + (f.length - 12) + ' weitere</li>' : '') + '</ul>' : 'Alle geprüften Anforderungen sind erfüllt.');
+  box.innerHTML = '<b>' + esc(el.name || "(ohne Name)") + '</b> · ' + esc(el.cls) + '<br>' + (f.length ? PLUR(f.length + ' Anforderung(en)') + ' nicht erfüllt:<ul style="margin:4px 0;padding-left:18px">' + f.slice(0, 12).map(([si, w]) => '<li><b>' + esc(V.res.results[si].spec.name) + '</b>: ' + esc(V.res.results[si].reasons[w]) + '</li>').join("") + (f.length > 12 ? '<li>… ' + (f.length - 12) + ' weitere</li>' : '') + '</ul>' : 'Alle geprüften Anforderungen sind erfüllt.');
 }
 /* Excel-Bericht */
 function workbook() {

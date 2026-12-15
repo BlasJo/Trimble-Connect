@@ -485,3 +485,33 @@ html.vpanel{scrollbar-gutter:stable}
 .hint.clpf { border-left: 4px solid #b91c1c; }
 .hint.abnach { margin: 4px 0 8px; }
 .hint.abnach button { margin-left: 6px; }
+/* ---- Paket 3: Rückmeldung und Lesbarkeit ---- */
+/* Bleibende Meldung oben (bis «Schliessen»); liegt über der Seite, damit darunter nichts verrutscht */
+.okslot{flex:1 1 0;min-width:0;align-self:stretch;position:relative}
+.okbar{position:absolute;top:0;right:0;width:100%;min-width:min(380px,calc(100vw - 40px));max-width:760px;z-index:55;display:flex;gap:10px;align-items:flex-start;background:#EAF6EE;border:1px solid var(--ok);border-left-width:5px;border-radius:6px;padding:8px 10px 8px 12px;box-shadow:0 3px 14px rgba(0,0,0,.22);font-size:13px;line-height:1.4}
+.okbar[hidden]{display:none}.okbar .okic{color:var(--ok);font-weight:700}.okbar .okt{flex:1;min-width:0;overflow-wrap:anywhere;max-height:30vh;overflow:auto}.okbar .okz{color:var(--mut)}.okbar button{flex:0 0 auto;white-space:nowrap}
+/* Zeile unter dem Titel: immer gleich hoch, auch wenn sie leer ist */
+#sub{display:inline-block;min-height:1.45em}
+.abbusy{display:inline-block;color:var(--wait,#9A6400);font-weight:600}.abact .abbusy{color:#FFD479}
+h3.dlgh{font-size:13px;margin:12px 0 2px;padding-bottom:2px;border-bottom:1px solid var(--line)}h3.dlgh:first-of-type{margin-top:4px}
+/* Pflichtfeld fehlt: Feld rot umrandet, Meldung rot */
+.pfl-bad,textarea.pfl-bad,input.pfl-bad,select.pfl-bad{outline:2px solid var(--bad)!important;outline-offset:1px;border-color:var(--bad)!important;border-radius:5px}
+.pfl-err{color:var(--bad)!important;font-weight:600;font-size:13px!important}
+/* Verlauf im Detailfenster: feste Spaltenbreiten, alles bricht um (nichts läuft senkrecht) */
+#dLog .tblwrap table.logt{table-layout:fixed;width:100%;min-width:560px}#dLog .tblwrap table.logt th{white-space:normal}
+#dLog table.logt col.c1{width:92px}#dLog table.logt col.c2{width:15%}#dLog table.logt col.c3{width:29%}#dLog table.logt col.c4{width:21%}
+#dLog .tblwrap table.logt td,#dLog .tblwrap table.logt th{white-space:normal;overflow-wrap:break-word;word-break:normal;hyphens:manual;vertical-align:top}
+#dLog table.logt .pill{white-space:normal;border-radius:9px;display:inline-block}#dLog table.logt .lb{white-space:pre-wrap}#dLog table.logt button.lk{text-align:left}
+/* Detailfenster › Abgaben: Name und Termin bleiben lesbar; Stand und Marken brechen um und rutschen bei wenig Platz darunter */
+.vote.abv{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 12px}.vote.abv>span:first-child{flex:0 0 auto;white-space:nowrap}
+.vote.abv>span:nth-child(2){flex:1 1 280px;min-width:0;text-align:right;overflow-wrap:break-word;line-height:1.7}.vote.abv>span:nth-child(2) .pill{margin:1px 0}
+.vote.abv .abdb{flex:1 1 100%;text-align:right}
+.hint.samec{margin:8px 0 0;padding:7px 12px;font-size:13px;border-left:4px solid var(--mut)}
+.setline{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.setline label{flex:0 0 auto;white-space:nowrap}.setline select{flex:0 1 auto;min-width:0;max-width:100%}
+/* Alle Dokumente bei wenig Platz: Die Tabelle rollt seitlich, «Dokument» (links) und die Spalte mit den Knöpfen (rechts) bleiben stehen. Wörter werden nicht mitten durch getrennt. */
+#tPlan{min-width:0}#tPlan td,#tPlan th{hyphens:manual;-webkit-hyphens:manual;overflow-wrap:break-word;word-break:normal}#tPlan thead tr:first-child th{hyphens:manual;-webkit-hyphens:manual;max-width:none}
+#tPlan td.dt{overflow:visible;text-overflow:clip}
+#tPlan td.dcol{position:sticky;left:0;z-index:1;background:#fff;box-shadow:6px 0 6px -6px #0003}#tPlan tbody tr.clk:hover td.dcol{background:#F3F3F7}
+#tPlan thead th.dcol{position:sticky;left:0;z-index:4;background:var(--pan);box-shadow:6px 0 6px -6px #0003}
+#tPlan tr.grp td .gl{position:sticky;left:6px;display:inline-block}
+.aehn{display:block;margin-top:3px;font-size:12px;color:var(--wait);font-weight:400;overflow-wrap:anywhere}#tExtra .aehn{margin-top:1px}#tExtra tr.ignk td{background:var(--pan)}

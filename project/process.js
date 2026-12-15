@@ -1019,16 +1019,16 @@ const PROC = {
     if (out.sent) await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "remind", value: "n" + out.sent }, { an, datei: row.datei });
     return out;
   },
-  remindText(r) { return (r.sent ? r.sent + " Erinnerung(en) in die bestehende Aufgabe geschrieben." : "Keine Erinnerung geschrieben.") + (r.ohne.length ? " Keine Aufgabe vorhanden für: " + r.ohne.join(", ") + "." : "") + (r.errors.length ? " Fehler: " + r.errors.join("; ") : ""); },
+  remindText(r) { return (r.sent ? PLUR(r.sent + " Erinnerung(en) in die bestehende Aufgabe geschrieben.") : "Keine Erinnerung geschrieben.") + (r.ohne.length ? " Keine Aufgabe vorhanden für: " + r.ohne.join(", ") + "." : "") + (r.errors.length ? " Fehler: " + r.errors.join("; ") : ""); },
   notifyText(n) {
     let t = "";
-    if (n.sent) t += n.stage === "rej" ? " Die Modellierenden wurden mit einer Aufgabe über die Rückweisung informiert." : " " + n.sent + " Aufgabe(n) für die nächste Stufe angelegt.";
+    if (n.sent) t += n.stage === "rej" ? " Die Erstellenden wurden mit einer Aufgabe über die Rückweisung informiert." : " " + PLUR(n.sent + " Aufgabe(n) für die nächste Stufe angelegt.");
     if (n.errors && n.errors.length) t += " Nicht benachrichtigt: " + n.errors.join("; ");
     return t;
   },
 
   /* Prüfung melden: Ergebnis speichern, eigenes ToDo schliessen, nächste Stufe benachrichtigen.
-     Bei «i.O. mit Bemerkungen» und «nicht i.O.» geht ein BCF-Thema an die Modellierenden: opt.askBcf(vorschlag) öffnet das Fenster
+     Bei «i.O. mit Bemerkungen» und «nicht i.O.» geht ein BCF-Thema an die Erstellenden: opt.askBcf(vorschlag) öffnet das Fenster
      zum Ausarbeiten und liefert das erstellte Thema – oder null bei Abbruch (dann wird nichts gespeichert). */
   async vote(cfg, row, val, comment, opt) {
     opt = opt || {};
@@ -1058,7 +1058,7 @@ const PROC = {
           title: (val === "nok" ? "Nicht i.O.: " : "Bemerkungen: ") + row.datei + " (" + st.name + ")",
           description: comment,
           assignedTo: this.emailOf(before.stages[0].persons[0]), dueDays: 7,
-          intro: (val === "nok" ? "Das Dokument wird zurückgewiesen." : "Das Dokument geht mit Bemerkungen weiter.") + " Die Bemerkungen gehen als BCF-Thema an die Modellierenden. Bitte prüfen und bei Bedarf ergänzen."
+          intro: (val === "nok" ? "Das Dokument wird zurückgewiesen." : "Das Dokument geht mit Bemerkungen weiter.") + " Die Bemerkungen gehen als BCF-Thema an die Erstellenden. Bitte prüfen und bei Bedarf ergänzen."
         });
         if (!t) return { saved: false, cancelled: true, message: "Abgebrochen – es wurde nichts gespeichert." };
         content.bcf = { guid: t.guid, titel: t.title };

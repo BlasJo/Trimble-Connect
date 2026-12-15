@@ -261,8 +261,31 @@ document.addEventListener("DOMContentLoaded", () => { const v = document.getElem
     document.body.insertBefore(b, document.body.firstChild); } });
 /* Versionen in der Anzeige: als Zahl oder – wenn in den Einstellungen gewählt – als Buchstabe (1 = A, 26 = Z, 27 = AA). Was keine ganze Zahl ist, bleibt unverändert. */
 function VNR(n) { const z = parseInt(n, 10); if (!(z > 0) || String(n).trim() !== String(z) || !TC.verBuchst) return n; let s = ""; for (let k = z; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(65 + (k - 1) % 26) + s; return s; }
+/* Pflichtfeld nicht ausgefüllt: Feld rot umranden und die Meldung rot zeigen. PFLICHT(meldung, text, feld1, feld2 …) markiert, PFLICHT(meldung) nimmt alles zurück.
+   Die Markierung verschwindet, sobald im Feld etwas eingegeben oder gewählt wird. Gibt immer false zurück. */
+function PFLICHT(msg, text, ...felder) {
+  const wurzel = (msg && msg.closest && (msg.closest("dialog") || msg.closest(".form"))) || document;
+  wurzel.querySelectorAll(".pfl-bad").forEach(e => { e.classList.remove("pfl-bad"); e.removeAttribute("aria-invalid"); });
+  if (msg) { msg.textContent = text || ""; msg.classList.toggle("pfl-err", !!text); if (text) { msg.hidden = false; msg.setAttribute("role", "alert"); } else msg.removeAttribute("role"); }
+  const l = felder.flat().filter(Boolean); if (!text || !l.length) return false;
+  const weg = () => { for (const f of l) { f.classList.remove("pfl-bad"); f.removeAttribute("aria-invalid"); f.removeEventListener("input", weg); f.removeEventListener("change", weg); } if (msg && msg.classList.contains("pfl-err") && msg.textContent === text) { msg.textContent = ""; msg.classList.remove("pfl-err"); msg.removeAttribute("role"); } };
+  for (const f of l) { f.classList.add("pfl-bad"); f.setAttribute("aria-invalid", "true"); f.addEventListener("input", weg); f.addEventListener("change", weg); }
+  const erst = l[0].matches("input, textarea, select") ? l[0] : l[0].querySelector("input, textarea, select"); if (erst) { try { erst.focus(); } catch (e) { /* nicht fokussierbar */ } }
+  return false;
+}
+/* Vermerk «Gemeldet ohne …»: ein Punkt in einem Satz, mehrere als Aufzählung (je Punkt eine Zeile; die Stelle zeigt Zeilenumbrüche an) */
+function OHNE(l) { l = (l || []).filter(Boolean); return !l.length ? "" : l.length === 1 ? "Gemeldet ohne " + l[0] : "Gemeldet ohne:\n" + l.map(x => "– " + x).join("\n"); }
 function PLUR(t) {
   return String(t).replace(/(^|[^\d.])(\d+) ((?:[A-Za-zÄÖÜäöü]+(?:\((?:s|r|m)\))? )?)([A-Za-zÄÖÜäöü-]+)\((n|e|s|en|er)\)/g, (m, vor, n, adj, w, suf) => {
     const eins = n === "1"; if (adj) { const a = /^(.*)\((s|r|m)\) $/.exec(adj); if (a) adj = a[1] + (eins ? a[2] : "") + " "; }
-    return vor + n + " " + (adj || "") + w + (eins ? "" : suf); }).replace(/(^|[^\d.])1 Bauteile\b/g, "$11 Bauteil");
+    return vor + n + " " + (adj || "") + w + (eins ? "" : suf); }).replace(PLUR.re, (m, vor, adj, w, verb) => {
+    /* Einzahl nach «1»: «1 Dokumente haben» → «1 Dokument hat», «1 gelöschte Bauteile» → «1 gelöschtes Bauteil», «1 Vorschläge» → «1 Vorschlag».
+       Eigenschaftswörter auf -en (z. B. «mit 1 offenen Kollision») bleiben, wie sie sind. */
+    const e = PLUR.eins[w]; if (adj && /e $/.test(adj) && !/^(von|ohne|alle|die|keine|eine|meine|deine|ihre|diese|jede) $/i.test(adj)) adj = adj.slice(0, -1) + (e[1] === "n" ? "s " : e[1] === "m" ? "r " : " ");
+    return vor + "1 " + (adj || "") + e[0] + (verb ? " " + PLUR.verb[verb] : ""); });
 }
+PLUR.eins = { Bauteile: ["Bauteil", "n"], Bauteilen: ["Bauteil", "n"], Dokumente: ["Dokument", "n"], Dokumenten: ["Dokument", "n"], Modelle: ["Modell", "n"], Modellen: ["Modell", "n"], Dateien: ["Datei", "f"], Kollisionen: ["Kollision", "f"], Aufgaben: ["Aufgabe", "f"], Prüfungen: ["Prüfung", "f"], Seiten: ["Seite", "f"], Regeln: ["Regel", "f"], Stufen: ["Stufe", "f"],
+  Bemerkungen: ["Bemerkung", "f"], Farbansichten: ["Farbansicht", "f"], Anforderungen: ["Anforderung", "f"], Beurteilungen: ["Beurteilung", "f"], Abgaben: ["Abgabe", "f"], Zeilen: ["Zeile", "f"], Personen: ["Person", "f"], "IDS-Dateien": ["IDS-Datei", "f"], Übersteuerungen: ["Übersteuerung", "f"],
+  Vorschläge: ["Vorschlag", "m"], Einträge: ["Eintrag", "m"], Links: ["Link", "m"], Befunde: ["Befund", "m"], Punkte: ["Punkt", "m"] };
+PLUR.verb = { sind: "ist", haben: "hat", werden: "wird", bleiben: "bleibt", betreffen: "betrifft", erfüllen: "erfüllt", waren: "war", liegen: "liegt", fehlen: "fehlt", wurden: "wurde", lassen: "lässt", stehen: "steht", können: "kann" };
+PLUR.re = new RegExp("(^|[^\\d.,:/-])1 ((?:[a-zäöü]+ )?)(" + Object.keys(PLUR.eins).join("|") + ")(?![A-Za-zÄÖÜäöüß-])(?: (" + Object.keys(PLUR.verb).join("|") + ")(?![A-Za-zÄÖÜäöüß]))?", "g");

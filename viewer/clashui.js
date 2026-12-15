@@ -300,7 +300,7 @@ const CLASHUI = {
       d.innerHTML = '<h2 style="margin-top:0">' + this.esc(titel) + '</h2><p class="small">' + this.esc(text) + '</p><label class="f">Bemerkung' + (pflicht ? " (Pflicht)" : " (freiwillig)") + '<textarea id="cfT" rows="3"></textarea></label><div class="btns"><button class="pri" id="cfOk">Übernehmen</button><button id="cfNo">Abbrechen</button><span class="mut small" id="cfM"></span></div>';
       document.body.appendChild(d); d.querySelector("#cfT").value = vor || "";
       const done = v => { d.close(); d.remove(); res(v); };
-      d.querySelector("#cfOk").onclick = () => { const v = d.querySelector("#cfT").value.trim(); if (pflicht && !v) { d.querySelector("#cfM").textContent = "Bitte eine Bemerkung eintragen."; return; } done(v); };
+      d.querySelector("#cfOk").onclick = () => { const v = d.querySelector("#cfT").value.trim(); if (pflicht && !v) { PFLICHT(d.querySelector("#cfM"), "Bitte eine Bemerkung eintragen.", d.querySelector("#cfT")); return; } done(v); };
       d.querySelector("#cfNo").onclick = () => done(null);
       d.addEventListener("cancel", ev => { ev.preventDefault(); done(null); });
       d.showModal(); d.querySelector("#cfT").focus();

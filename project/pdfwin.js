@@ -338,7 +338,7 @@ function ask(o) {
     d.innerHTML = '<h2 style="margin-top:0">' + esc(o.title) + '</h2>' + (o.body || "") + '<p class="small" id="akMsg" style="color:var(--bad)" hidden></p><div class="btns"><button class="pri" id="akOk">' + esc(o.ok) + '</button><button id="akNo">Abbrechen</button></div>';
     document.body.appendChild(d);
     const done = v => { d.close(); d.remove(); res(v); }, inp = d.querySelector("#akIn");
-    const go = () => { const v = o.value ? o.value(inp ? inp.value : "") : true; if (v === null || v === undefined) { const m = d.querySelector("#akMsg"); m.hidden = false; m.textContent = o.need || ""; if (inp) inp.focus(); return; } done(v); };
+    const go = () => { const v = o.value ? o.value(inp ? inp.value : "") : true; if (v === null || v === undefined) { PFLICHT(d.querySelector("#akMsg"), o.need || "Bitte ausfüllen.", inp); return; } done(v); };
     d.querySelector("#akOk").onclick = go; d.querySelector("#akNo").onclick = () => done(null);
     if (inp) inp.addEventListener("keydown", e => { if (e.key === "Enter" && (inp.tagName === "INPUT" || e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); } });
     d.addEventListener("cancel", e => { e.preventDefault(); done(null); });
@@ -631,10 +631,10 @@ async function renderProc(text) {
   for (const st of p.stages.slice(0, p.status === "released" ? p.stages.length : p.index + 1)) {
     const isCur = st === cur && p.status !== "released", list = isCur ? st.persons : Object.keys(st.votes); if (!list.length && !isCur) continue;
     h += '<h2>' + esc(st.name) + (isCur ? ' <span class="mut small">· aktuelle Stufe</span>' : '') + '</h2>' + (list.map(u => { const v = st.votes[u], c = v && v.content && v.content.kommentar;
-      return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b>' + (v ? ' <span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + '</span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut">Gemeldet ohne ' + esc(v.content.ohne.join(" und ")) + '</span>' : '') + '</div>'; }).join("") || '<p class="mut">Niemand zugewiesen.</p>');
+      return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b>' + (v ? ' <span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + '</span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut" style="white-space:pre-wrap">' + esc(OHNE(v.content.ohne)) + '</span>' : '') + '</div>'; }).join("") || '<p class="mut">Niemand zugewiesen.</p>');
   }
   const cm = new Map(); for (const x of PROC.cmpsOf(row.keys, row.fassungen)) cm.set(x.user, x);
-  h += '<h2>Versionsvergleich</h2>' + ([...cm.values()].reverse().map(x => '<div class="vote"><span><b>' + esc(x.user === me ? "Du" : PROC.nameOf(x.user)) + '</b> <span class="mut small">' + fmtTime(x.ts) + '</span></span><span class="pill ' + (x.diff ? "p-wait" : "p-ok") + '">' + (x.diff ? x.diff + ' von ' + x.pages + ' Seiten mit Unterschieden' : 'keine Unterschiede') + '</span></div>').join("") || '<p class="mut">Noch niemand hat diese Fassung mit einer älteren verglichen.</p>');
+  h += '<h2>Versionsvergleich</h2>' + ([...cm.values()].reverse().map(x => '<div class="vote"><span><b>' + esc(x.user === me ? "Du" : PROC.nameOf(x.user)) + '</b> <span class="mut small">' + fmtTime(x.ts) + '</span></span><span class="pill ' + (x.diff ? "p-wait" : "p-ok") + '">' + (x.diff ? PLUR(x.diff + ' von ' + x.pages + ' Seiten mit Unterschieden') : 'keine Unterschiede') + '</span></div>').join("") || '<p class="mut">Noch niemand hat diese Fassung mit einer älteren verglichen.</p>');
   const canVote = p.status === "running" && cur.persons.includes(me) && massgebend();
   if (canVote) {
     const mine = cur.votes[me];
@@ -760,8 +760,9 @@ $("pp").addEventListener("click", async e => {
   const t = e.target.closest("button"); if (t && t.id === "pBem") return befundUebernehmen();
   if (!t || t.id !== "pVote") return;
   const row = W.row, val = ($("pp").querySelector("input[name=vote]:checked") || {}).value, com = $("pComment").value.trim(), m = $("pMsg");
-  if (!val) { m.textContent = "Bitte ein Ergebnis wählen."; return; }
-  if (val !== "ok" && !com) { m.textContent = "Bitte eine Bemerkung bzw. den Befund eintragen."; return; }
+  PFLICHT(m);
+  if (!val) return PFLICHT(m, "Bitte ein Ergebnis wählen.", $("pp").querySelector("input[name=vote]").closest("div"));
+  if (val !== "ok" && !com) return PFLICHT(m, "Bitte eine Bemerkung bzw. den Befund eintragen.", $("pComment"));
   /* Ein Fenster «Vor dem Melden» mit allen offenen Punkten (statt mehrerer Rückfragen nacheinander); der Knopf ist dabei gesperrt (kein doppeltes Melden) */
   if (W.melden) return; W.melden = true; t.disabled = true;
   const ohne = [], punkte = [], extra = {};

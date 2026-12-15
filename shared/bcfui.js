@@ -21,7 +21,7 @@ const BCFUI = {
       '<label class="f">Priorität<select id="bcP">' + opts(ext.priority, prio, "– keine –") + '</select></label>' +
       '<label class="f">Status<select id="bcS">' + opts(ext.topic_status, stat, "– Standard –") + '</select></label></div>' +
       (d.view && d.view.bild ? '<div class="chk small"><input type="checkbox" id="bcV" checked><label for="bcV">' + esc(d.view.label || "Bildausschnitt anhängen") + '</label></div>' + (d.view.wahl || []).map((w, i) => '<div class="chk small"><input type="checkbox" id="bcW' + i + '"' + (w.checked ? " checked" : "") + '><label for="bcW' + i + '">' + esc(w.label) + '</label></div>').join("") : d.view ? '<div class="chk small"><input type="checkbox" id="bcV" checked><label for="bcV">Aktuelle Ansicht mit Bild anhängen</label></div>' +
-        '<div class="chk small"><input type="checkbox" id="bcC" checked><label for="bcC">' + (d.view.count ? d.view.count + " Bauteile anhängen" : "Im Viewer ausgewählte Bauteile anhängen") + '</label></div>' : '') +
+        '<div class="chk small"><input type="checkbox" id="bcC" checked><label for="bcC">' + (d.view.count ? PLUR(d.view.count + " Bauteile anhängen") : "Im Viewer ausgewählte Bauteile anhängen") + '</label></div>' : '') +
       '<div class="btns"><button type="button" class="pri" id="bcOk">BCF erstellen</button><button type="button" id="bcNo">Abbrechen</button><span class="mut small" id="bcMsg"></span></div></form>';
     document.body.appendChild(dlg);
     const q = id => dlg.querySelector("#" + id);
@@ -37,8 +37,8 @@ const BCFUI = {
       q("bcNo").onclick = () => done(null);
       dlg.addEventListener("cancel", e => { e.preventDefault(); done(null); });
       q("bcOk").onclick = async () => {
-        const title = q("bcT").value.trim(); if (!title) { q("bcMsg").textContent = "Bitte einen Titel eintragen."; return; }
-        if (!len()) { q("bcMsg").textContent = "Die Beschreibung ist zu lang (höchstens " + MAXD + " Zeichen). Bitte kürzen."; return; }
+        const title = q("bcT").value.trim(); PFLICHT(q("bcMsg")); if (!title) { PFLICHT(q("bcMsg"), "Bitte einen Titel eintragen.", q("bcT")); return; }
+        if (!len()) { PFLICHT(q("bcMsg"), "Die Beschreibung ist zu lang (höchstens " + MAXD + " Zeichen). Bitte kürzen.", q("bcD")); return; }
         q("bcOk").disabled = true; q("bcMsg").textContent = "Erstelle Thema…";
         try {
           const t = await BCF.createTopic({ title, description: q("bcD").value, assignedTo: q("bcA").value, dueDate: q("bcDue").value ? new Date(q("bcDue").value + "T12:00:00").toISOString() : null,
