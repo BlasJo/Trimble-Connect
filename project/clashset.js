@@ -49,6 +49,8 @@ const CLASHSET = {
   geaendert() { this.render(); this.H.changed(); },
   msg(t, bad) { const m = this.$("clMsg"); if (!m) return; m.hidden = !t; m.className = (bad ? "warn" : "hint") + " small"; m.style.whiteSpace = "pre-line"; m.textContent = t || ""; },
   fach() { const l = CLASHSTATE.fachmodelle((this.H.S.plan && this.H.S.plan.items) || []), k = new Set(l.map(x => x.k)); for (const r of CLASHRULES.normalisiere(this.cfg.regeln)) for (const g of [1, 2]) for (const m of r.modelle[g]) if (!k.has(m)) { k.add(m); l.push({ k: m, name: "", n: 0 }); } return l; },
+  /* Wirksam ist eine Regel, wenn sie eingeschaltet ist und beide Gruppen mindestens eine Einschlussbedingung haben (sonst erfasst sie keine Bauteile) */
+  wirksam(r) { return !!(r && r.active !== false && r.groups && [1, 2].every(g => r.groups[g] && (r.groups[g].include || []).length > 0)); },
   /* Kurzinfo für die Kapitelliste */
   kapitel() {
     const c = CLASHSTATE.cfg(this.H.S.cfg), n = c.regeln.length, a = c.regeln.filter(r => r.active !== false).length, st = PROC.stages(this.H.S.cfg).find(s => s.key === c.pflichtStufe);
@@ -85,17 +87,18 @@ const CLASHSET = {
     const lines = pr.fehler.map(f => "✕ " + f).concat(pr.hinweise.filter(h => !/keine Regel vorhanden/.test(h)).map(h => "ⓘ " + h));
     const box = this.$("clPruef"); box.hidden = !lines.length; box.className = (pr.ok ? "hint" : "warn") + " small"; box.textContent = lines.join("\n");
     /* Matrix */
-    const F = this.fach(), M = CLASHRULES.matrix(c.regeln, F.map(f => f.k)), fuerAlle = N.filter(r => r.active && !r.modelle[1].length && !r.modelle[2].length).length;
+    const F = this.fach(), M = CLASHRULES.matrix(c.regeln, F.map(f => f.k)), wirkt = r => this.wirksam(r), fuerAlle = N.filter(r => wirkt(r) && !r.modelle[1].length && !r.modelle[2].length).length;
     let felder = 0;
     const zelle = (z, i, j) => {
       if (j < i) return '<td class="lo"></td>';
-      const rs = N.filter(r => z.regeln.includes(r.name)), a = rs.filter(r => r.active).length; if (a) felder++;
-      const t = rs.length ? rs.map(r => (r.active ? "" : "(aus) ") + r.name).join("\n") + "\n\nKlick: Regel öffnen" : "Keine Regel. Klick: Regel für dieses Paar erstellen";
-      return '<td><button class="mx' + (a ? " on" : rs.length ? " aus" : "") + '" data-clmx="' + esc(z.a) + '|' + esc(z.b) + '" title="' + esc(t) + '">' + (a ? a + (a === 1 ? " Regel" : " Regeln") : rs.length ? "aus" : "–") + '</button></td>';
+      /* Gezählt werden nur wirksame Regeln: eingeschaltet und mit Bedingungen in beiden Gruppen. Eine leere Regel erfasst keine Bauteile und prüft darum nichts. */
+      const rs = N.filter(r => z.regeln.includes(r.name)), a = rs.filter(wirkt).length, leer = rs.filter(r => r.active && !wirkt(r)).length; if (a) felder++;
+      const t = rs.length ? rs.map(r => (!r.active ? "(aus) " : wirkt(r) ? "" : "(leer, prüft nichts) ") + r.name).join("\n") + "\n\nKlick: Regel öffnen" : "Keine Regel. Klick: Regel für dieses Paar erstellen";
+      return '<td><button class="mx' + (a ? " on" : rs.length ? " aus" : "") + '" data-clmx="' + esc(z.a) + '|' + esc(z.b) + '" title="' + esc(t) + '">' + (a ? a + (a === 1 ? " Regel" : " Regeln") : leer ? "leer" : rs.length ? "aus" : "–") + '</button></td>';
     };
     this.$("clMatrix").innerHTML = F.length ? '<div class="clmxw"><table class="clmx"><tr><th></th>' + F.map(f => '<th title="' + esc(f.name) + '">' + esc(f.k) + '</th>').join("") + '</tr>' +
       M.zeilen.filter(z => F.some(f => f.k === z.fach)).map((z, i) => '<tr><th title="' + esc(F[i].name) + '">' + esc(z.fach) + (F[i].name ? ' <span class="mut">' + esc(F[i].name) + '</span>' : '') + '</th>' + z.zellen.filter(x => F.some(f => f.k === x.b)).map((x, j) => zelle(x, i, j)).join("") + '</tr>').join("") + '</table></div>' +
-      '<p class="small mut" style="margin:6px 0 0">Feld = Anzahl aktiver Regeln für dieses Paar von Fachmodellen. Die Diagonale steht für die Prüfung innerhalb eines Fachmodells. Klick auf ein Feld öffnet die Regel oder erstellt eine neue.' + (fuerAlle ? ' ' + fuerAlle + (fuerAlle === 1 ? " Regel gilt" : " Regeln gelten") + ' für alle Fachmodelle und zählt in jedem Feld mit.' : '') + '</p>'
+      '<p class="small mut" style="margin:6px 0 0">Feld = Anzahl wirksamer Regeln für dieses Paar von Fachmodellen (eingeschaltet und mit Bedingungen in beiden Gruppen; «leer» = Regel ohne Bedingungen, sie prüft nichts). Die Diagonale steht für die Prüfung innerhalb eines Fachmodells. Klick auf ein Feld öffnet die Regel oder erstellt eine neue.' + (fuerAlle ? ' ' + fuerAlle + (fuerAlle === 1 ? " Regel gilt" : " Regeln gelten") + ' für alle Fachmodelle und zählt in jedem Feld mit.' : '') + '</p>'
       : '<div class="empty">Der Modellplan enthält noch keine Fachmodelle (Spalte «Fachmodell …»). Regeln ohne Fachmodell-Paar gelten für alle Modelle.</div>';
     this.set("stClMatrix", "mut2", F.length ? F.length + " Fachmodelle · " + felder + (felder === 1 ? " Feld" : " Felder") + " mit Prüfung" : "kein Fachmodell");
   },

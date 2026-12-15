@@ -8,7 +8,16 @@ const chunk = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.
 const fmtDate = d => d ? new Date(d).toLocaleDateString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
 const fmtTime = d => new Date(d).toLocaleString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 /* Statuszeile: eine Zeile; der volle Text erscheint auf Klick (und als Tooltip) */
-const status = t => { t = PLUR(t); const el = $("status"); el.textContent = t; el.title = String(t).length > 60 ? t + " (Klick zeigt den ganzen Text)" : ""; el.classList.remove("full"); };
+const status = t => { t = PLUR(t); const el = $("status"); el.textContent = t; el.title = String(t).length > 60 ? t + " (Klick zeigt den ganzen Text)" : ""; el.classList.remove("full"); statusUnten(t); };
+/* Ist die Statuszeile aus dem Bild gerollt, erscheint dieselbe Meldung kurz unten im Panel – dort, wo man gerade arbeitet */
+let stTimer = null;
+function statusUnten(t) {
+  let b = $("stToast"); const el = $("status"), weg = !!t && el.getBoundingClientRect().bottom < 0;
+  if (!weg) { if (b) b.hidden = true; return; }
+  if (!b) { b = document.createElement("div"); b.id = "stToast"; b.className = "sttoast"; b.setAttribute("role", "status"); b.title = "Klick schliesst die Meldung"; b.onclick = () => { b.hidden = true; }; document.body.appendChild(b); }
+  b.textContent = t; b.hidden = false; clearTimeout(stTimer); stTimer = setTimeout(() => { b.hidden = true; }, 8000);
+}
+document.documentElement.classList.add("vpanel"); // Platz für den Rollbalken fest vorsehen: die Reiter springen nicht, wenn er erscheint
 $("status").onclick = () => $("status").classList.toggle("full");
 const bar = f => { $("bar").hidden = f === null; if (f !== null) $("bar").firstElementChild.style.width = Math.round(f * 100) + "%"; };
 const fail = e => { const b = $("err"); b.hidden = false; b.textContent = "Fehler: " + PLUR((e && e.message) || e); console.error(e); };
@@ -32,7 +41,9 @@ async function loadModels() {
   let list = []; try { list = await TC.api.viewer.getModels("loaded") || []; } catch (e) { list = []; }
   V.models = list.filter(m => /\.ifc$/i.test(m.name || "") && !(V.revOld && m.versionId && m.versionId === V.revOld.versionId) && !CLASHUI.istPartner(m)); // die zum Vergleich eingeblendete ältere Version ist kein eigenes Prüfmodell
   const prev = $("model").value, known = V.known || [];
-  const fresh = V.models.filter(m => !known.includes(m.id)); V.known = V.models.map(m => m.id);
+  /* Neu eingeblendet und als Prüfmodell gemeint – nicht aber das Partnermodell des offenen Kollisionslaufs oder die ältere Version des Vergleichs,
+     die jemand von Hand dazulädt: Sonst spränge das Panel auf dieses Modell und der Lauf wäre weg. Wählbar bleiben sie in der Liste. */
+  const fresh = V.models.filter(m => !known.includes(m.id) && !CLASHUI.zumLauf(m) && !(V.rev && V.rev.old && m.versionId && m.versionId === V.rev.old.versionId)); V.known = V.models.map(m => m.id);
   $("model").innerHTML = V.models.length ? V.models.map(m => '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>').join("") : '<option value="">Kein IFC-Modell eingeblendet</option>';
   if (known.length && fresh.length) $("model").value = fresh[fresh.length - 1].id; // neu eingeblendetes Modell direkt wählen
   else if (V.models.some(m => m.id === prev)) $("model").value = prev;
@@ -169,7 +180,7 @@ async function renderJob(msg) {
     if (p.status === "running") h += '<p class="mut">Du bist in dieser Stufe nicht als prüfende Person eingetragen.</p>';
     if (stand) h += '<p style="margin-bottom:0"><b>Mein Prüfstand für diese Modellversion</b></p>' + stand;
   }
-  h += '<details class="fold" id="jSteps"' + (V.jSteps ? " open" : "") + ' style="margin-top:10px;border-top:1px solid var(--line)"><summary>Alle Stufen <span class="mut small">· wer hat was gemeldet</span></summary>' + PROC.stepsHtml(p, null, PROC.checksByUser(row.keys, row.fassungen.concat(V.fassung))) +
+  h += '<details class="fold" id="jSteps"' + (V.jSteps ? " open" : "") + ' style="margin-top:10px;border-top:1px solid var(--line)"><summary>Alle Stufen <span class="mut small">· wer hat was gemeldet</span></summary>' + PROC.stepsHtml(p, null, PROC.checksByUser(row.keys, row.fassungen.concat(V.fassung))).replace(/(<span class="mut">|: )undefined(?= · \d|<|")/g, "$1übersteuert") + // übersteuerte Stufe: stepsHtml kennt keinen Text dafür
     (cur && p.status !== "released" ? cur.persons.map(u => { const v = cur.votes[u], c = v && v.content && v.content.kommentar;
       return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b></span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut">Gemeldet ohne ' + esc(v.content.ohne.join(" und ")) + '</span>' : '') + (v && CLASHSTATE.meldeVermerk(v.content) ? '<span class="c mut">' + esc(CLASHSTATE.meldeVermerk(v.content)) + '</span>' : '') + '</div>'; }).join("") : "") + '</details>';
   box.className = "small"; box.innerHTML = h + lastTxt;
@@ -233,24 +244,48 @@ $("job").addEventListener("click", async e => {
   const val = ($("job").querySelector("input[name=vote]:checked") || {}).value, com = $("jComment").value.trim(), msg = $("jMsg");
   if (!val) { msg.textContent = "Bitte ein Ergebnis wählen."; return; }
   if (val !== "ok" && !com) { msg.textContent = "Bitte eine Bemerkung bzw. den Befund eintragen."; return; }
-  /* Offenes IDS-Ergebnis wird mit der Meldung verbindlich gespeichert (kein eigener Schritt «abschliessen» mehr) */
-  if (V.res && !V.ro && V.key && !myCheck()) { t.disabled = true; msg.textContent = "Speichere IDS-Ergebnis…"; try { await idsFinalize(false); } catch (x) { t.disabled = false; msg.textContent = "Das IDS-Ergebnis konnte nicht gespeichert werden: " + x.message; return; } t.disabled = false; msg.textContent = ""; }
-  const ohne = await PROC.askSkipped(V.row.keys, V.row.fassungen.concat(V.fassung), TC.user.id, V.ctx.cfg);
-  if (!ohne) { msg.textContent = "Nicht gemeldet."; return; }
-  /* Kollisionsprüfung: offenen Lauf abschliessen; in der Pflicht-Stufe Rückfrage, wenn sie fehlt oder Kollisionen offen sind */
-  let ck = null; try { ck = PROC.viewerOn(V.ctx.cfg, "clash") ? await CLASHUI.vorMelden() : { ohne: [], extra: null }; } catch (x) { msg.textContent = "Die Kollisionsprüfung konnte nicht gespeichert werden: " + x.message; return; }
-  if (!ck) { msg.textContent = "Nicht gemeldet."; return; } ohne.push(...ck.ohne);
-  /* Dokumentnamen im Modell: Rückfrage, wenn welche nicht im Modellplan stehen */
-  const dk = PROC.viewerOn(V.ctx.cfg, "docs") ? await DOCSUI.vorMelden() : { ohne: [] }; if (!dk) { msg.textContent = "Nicht gemeldet."; return; } ohne.push(...dk.ohne);
-  await revLog(); // ausgeführten Revisionsvergleich im Verlauf festhalten
-  t.disabled = true; msg.textContent = "Speichere…";
+  /* Ablauf: 1. offene Punkte sammeln (nichts wird gespeichert) · 2. EIN Fenster «Vor dem Melden» · 3. erst nach der letzten Bestätigung
+     (bei «mit Bemerkungen» / «nicht i.O.» ist das das BCF-Fenster) IDS-Ergebnis und Kollisionslauf verbindlich speichern · 4. Meldung speichern.
+     Bei «Abbrechen» bleibt alles Zwischenstand. */
+  if (V.melden) return; V.melden = true; t.disabled = true; msg.textContent = "Prüfe, was noch offen ist …";
+  const frei = text => { V.melden = false; const b = $("jVote"); if (b) b.disabled = false; const m = $("jMsg"); if (m) m.textContent = text; };
   try {
-    const s = idsSummary(), extra = Object.assign({}, s ? { ids: s } : null, ohne.length ? { ohne } : null, ck.extra);
-    const r = await PROC.vote(V.ctx.cfg, V.row, val, com, { extra: Object.keys(extra).length ? extra : null, askBcf: d => askBcf(d, null) });
-    if (r.cancelled) { t.disabled = false; msg.textContent = r.message; return; }
-    draft(null);
+    const cfg = V.ctx.cfg, row = V.row, keys = row.keys, fs = row.fassungen.concat(V.fassung), me = TC.user.id;
+    const idsOffen = !!(V.res && !V.ro && V.key && !myCheck()); // offenes IDS-Ergebnis: wird mit der Meldung gespeichert und zählt darum als gemacht
+    /* Farbansichten und IDS: nach Farbansichten wird nur gefragt, wenn im Projekt welche hinterlegt sind */
+    let fehlt;
+    if (typeof PROC.fehlendePruefungen === "function") fehlt = (PROC.fehlendePruefungen(keys, fs, me, cfg) || []).slice();
+    else { const mc = PROC.myChecks(keys, fs, me), svDa = (cfg.svFileIds || []).length > 0 || !!cfg.svFileId; fehlt = [!mc.sv && PROC.viewerOn(cfg, "sv") && svDa ? "Prüfung der Farbansichten" : null, !mc.ids && PROC.viewerOn(cfg, "ids") ? "IDS-Prüfung" : null].filter(Boolean); }
+    if (idsOffen) fehlt = fehlt.filter(x => !/IDS/.test(x));
+    const punkte = fehlt.map(x => ({ text: "Keine " + x, detail: "Für diese Modellversion hast du keine " + x + " gemacht. Sie ist freiwillig." }));
+    const ck = PROC.viewerOn(cfg, "clash") ? await CLASHUI.vorMeldenPunkte() : { punkte: [], ohne: [], extra: null, abschliessen: async () => ({ ohne: [], extra: null }) };
+    const dk = PROC.viewerOn(cfg, "docs") ? await DOCSUI.vorMeldenPunkte() : { punkte: [], ohne: [] };
+    punkte.push(...ck.punkte, ...dk.punkte);
+    msg.textContent = "";
+    if (!await VORMELDEN.frage({ titel: "Vor dem Melden", punkte })) return frei("Nicht gemeldet.");
+    /* Verbindlich speichern: IDS-Ergebnis, Kollisionslauf, Revisionsvergleich. Läuft höchstens einmal. */
+    let fertig = false, ckFest = null;
+    const abschluss = async () => {
+      if (fertig) return; fertig = true;
+      if (idsOffen) { $("jMsg").textContent = "Speichere IDS-Ergebnis…"; try { await idsFinalize(false); } catch (x) { throw new Error("Das IDS-Ergebnis konnte nicht gespeichert werden: " + x.message); } }
+      try { ckFest = await ck.abschliessen(); } catch (x) { throw new Error("Die Kollisionsprüfung konnte nicht gespeichert werden: " + x.message); }
+      await revLog(); // ausgeführten Revisionsvergleich im Verlauf festhalten
+      const m = $("jMsg"); if (m) m.textContent = "Speichere…";
+    };
+    /* Fragt die Meldung noch nach einem BCF-Thema? (nur bei «mit Bemerkungen» / «nicht i.O.» ohne bestehendes Thema) Dann ist das BCF-Fenster die letzte Bestätigung. */
+    let mitBcf = false;
+    if (val !== "ok") { const p = PROC.state(cfg, row), st = p.stages[Math.min(p.index, p.stages.length - 1)], prev = st && st.votes[me]; mitBcf = !(prev && (await PROC.content(prev)).bcf); }
+    if (!mitBcf) await abschluss();
+    const k = ckFest || ck, ohne = fehlt.concat(k.ohne, dk.ohne);
+    const s = idsSummary(), extra = Object.assign({}, s ? { ids: s } : null, ohne.length ? { ohne } : null, k.extra);
+    { const b = $("jVote"), m = $("jMsg"); if (b) b.disabled = true; if (m) m.textContent = "Speichere…"; } // das Panel kann beim Abschliessen neu gezeichnet worden sein
+    const r = await PROC.vote(cfg, row, val, com, { extra: Object.keys(extra).length ? extra : null, askBcf: async d => { const th = await askBcf(d, null); if (th) await abschluss(); return th; } });
+    if (r.cancelled) return frei(r.message);
+    if (r.saved !== false && !fertig) await abschluss(); // Sicherheitsnetz: die Meldung ist gespeichert, also auch die Prüfungen
+    V.melden = false;
+    if (r.saved !== false) draft(null);
     await renderJob(r.message);
-  } catch (err) { t.disabled = false; msg.textContent = "Fehler: " + err.message; }
+  } catch (err) { frei("Fehler: " + err.message); }
 });
 
 /* ---------- Dateien laden (mehrere je Art; aus dem Projekt oder vom Computer) ---------- */
@@ -537,20 +572,31 @@ async function revVersions() {
   $("revRun").disabled = !V.revList.length;
   if (!$("revMsg").textContent) $("revMsg").textContent = V.revList.length ? "Geöffnet: " + (V.revCur ? label(V.revCur) : "aktuelle Version") + ". " + V.revList.length + " ältere Version(en) zur Auswahl." : "Von dieser Datei gibt es nur eine Version – es gibt nichts zu vergleichen.";
 }
-/* Ältere Version wieder aus dem Viewer nehmen */
+/* Ältere Version wieder aus dem Viewer nehmen (und die Rahmen der gelöschten Bauteile entfernen) */
 async function revUnload() {
-  const o = V.revOld; V.revOld = null; if (!o) return;
-  try { await TC.api.viewer.toggleModelVersion({ modelId: o.fileId, versionId: o.versionId }, false); } catch (e) { /* war nicht eingeblendet */ }
+  const o = V.revOld; V.revOld = null;
+  if (V.revMarks && V.revMarks.length) { try { await TC.api.markup.removeMarkups(V.revMarks); } catch (e) { /* egal */ } } V.revMarks = [];
+  if (!o) return;
+  try { await TC.api.viewer.toggleModelVersion({ id: o.fileId, modelId: o.fileId, versionId: o.versionId }, false); } catch (e) { /* war nicht eingeblendet */ }
+}
+/* Ersatz, wenn die ältere Version nicht im Viewer erscheint: gelöschte Bauteile als rote Rahmen (Hüllquader aus dem Geometrievergleich) einzeichnen.
+   Gibt die Zahl der Rahmen zurück. Braucht den Haken «Geometrie vergleichen» (nur dann sind die Abmessungen bekannt). */
+const REV_RAHMEN_MAX = 60;
+async function revRahmen(deleted) {
+  const mk = TC.api.markup; V.revMarks = [];
+  if (!mk || typeof mk.addLineMarkups !== "function") return 0;
+  const mit = deleted.filter(e => e.geo && e.geo.min && e.geo.max).slice(0, REV_RAHMEN_MAX); let n = 0;
+  for (const e of mit) { try { const r = await mk.addLineMarkups(CLASHUI.kanten(e.geo, RED)); V.revMarks.push(...(r || []).map(x => x && x.id).filter(x => x !== undefined && x !== null)); n++; } catch (x) { console.warn("Rahmen nicht gezeichnet", x); break; } }
+  return n;
 }
 /* Gelöschte Bauteile zeigen: ältere Version zusätzlich einblenden, dort alles ausser den gelöschten ausblenden und diese rot färben. Gibt die Zahl der gezeigten Bauteile zurück, oder einen Hinweistext. */
 async function revShowDeleted(versionId, oldEls, deleted) {
   const v = TC.api.viewer;
-  if (typeof v.toggleModelVersion !== "function") return "Der Viewer kann keine zweite Version einblenden.";
   V.revOld = { fileId: V.fileId, versionId };
-  try { await v.toggleModelVersion({ modelId: V.fileId, versionId }, true, false); } catch (e) { V.revOld = null; return "Die ältere Version liess sich nicht einblenden (" + e.message + ")."; }
-  let om = null;
-  for (let t = 0; t < 20 && !om; t++) { await new Promise(r => setTimeout(r, 500)); try { om = ((await v.getModels("loaded")) || []).find(m => m.versionId === versionId) || null; } catch (e) { om = null; } }
-  if (!om) return "Die ältere Version wurde vom Viewer nicht als eigenes Modell gemeldet.";
+  status("Ältere Version wird in den Viewer geladen …");
+  const r = await CLASHUI.ladeModell({ fileId: V.fileId, versionId, neuste: false });
+  if (!r.m) { V.revOld = null; return "Die ältere Version liess sich nicht einblenden (" + r.grund + ")."; }
+  const om = r.m;
   if (om.id === V.read) { await revUnload(); return "Der Viewer unterscheidet die beiden Versionen nicht (gleiche Modell-Kennung)."; }
   const conv = async (els, f) => { const out = []; for (const part of chunk(els, 1000)) { let ids = []; try { ids = await v.convertToObjectRuntimeIds(om.id, part.map(e => f(e.guid))); } catch (e) { ids = []; } for (const id of ids) if (id !== undefined && id !== null) out.push(id); } return out; };
   const both = async els => { let r = await conv(els, g => g); if (!r.length && els.length) r = await conv(els, g => toUuid(g) || g); return r; };
@@ -575,9 +621,9 @@ $("revRun").onclick = async () => {
     status("Modell wird eingefärbt…"); bar(0.8);
     await resetColors(); markView(null); V.isolated = null; V.painted = true; $("svLegend").innerHTML = ""; V.svRes = null;
     await paint(kept, GREY); await paint(guid, GREY); await paint(chg, ORANGE); await paint(geo, VIOLET); await paint(neu, GREEN);
-    let shown = null; if (del.length && $("revShowOld").checked) shown = await revShowDeleted(versionId, oldEls, del);
+    let shown = null, rahmen = 0; if (del.length && $("revShowOld").checked) { shown = await revShowDeleted(versionId, oldEls, del); if (typeof shown === "string") rahmen = await revRahmen(del); }
     /* guidMap: Zuordnung alt → neu der nur über die Geometrie zugeordneten Bauteile [{ alt, neu, gleich }] – Grundlage für spätere Vorschläge (Kollisionen, BCF, IDS) */
-    V.rev = { neu, chg, geo, kept, guid, del, old, shown, changes: c.changes, geoChanges: c.geoChanges, pairs: c.pairs, guidMap: c.guidMap, withGeo: useGeo, tol: tolMm, ms: c.ms, open: geo.length ? "geo" : chg.length ? "chg" : null, sel: -1 }; bar(null); revRender();
+    V.rev = { neu, chg, geo, kept, guid, del, old, shown, rahmen, changes: c.changes, geoChanges: c.geoChanges, pairs: c.pairs, guidMap: c.guidMap, withGeo: useGeo, tol: tolMm, ms: c.ms, open: geo.length ? "geo" : chg.length ? "chg" : null, sel: -1 }; bar(null); revRender();
     const sec = (c.ms / 1000).toFixed(c.ms < 10000 ? 1 : 0);
     $("revLegend").hidden = true; /* die Ergebnisliste zeigt dieselben Farben */
     status("Revisionsvergleich: " + neu.length + " neu, " + chg.length + " mit geänderten Attributen, " + (useGeo ? geo.length + " mit geänderter Geometrie, " : "") + kept.length + " unverändert, " + (useGeo ? guid.length + " nur mit neuer GUID, " : "") + del.length + " gelöscht." + (+sec >= 0.1 ? " Rechenzeit " + sec + " s" : "") + (useGeo ? " (Toleranz " + tolMm + " mm)." : "."));
@@ -607,9 +653,11 @@ function revRender() {
       const pill = k === "geo" ? ' <span class="pill p-geo">Geometrie' + (nc ? " + " + nc + (nc === 1 ? " Attribut" : " Attribute") : "") + '</span>' : nc ? ' <span class="pill p-wait">' + nc + (nc === 1 ? " Änderung" : " Änderungen") + '</span>' : '';
       return '<button class="el' + (on ? " on" : "") + '" data-re="' + k + '|' + n + '"><span class="n">' + esc(el.name || "(ohne Name)") + pill + (k === "chg" && r.pairs.has(el) ? ' <span class="pill">GUID neu</span>' : '') + '</span><span class="c">' + esc(el.cls || "") + '</span></button>' + (on ? table(el) : ''); }).join("") + (list.length > 300 ? '<div class="mut small">… ' + (list.length - 300) + ' weitere</div>' : '') + '</div>' : '');
   const nGuid = r.guid.length, nGuidChg = r.guidMap.length - nGuid;
-  const delHint = !r.del.length ? "" : typeof r.shown === "number" ? (r.shown < r.del.length ? "(" + r.shown + " im Viewer rot gezeigt)" : "") : "(nur als Liste)";
+  const delHint = !r.del.length ? "" : typeof r.shown === "number" ? (r.shown < r.del.length ? "(" + r.shown + " im Viewer rot gezeigt)" : "") : r.rahmen ? "(" + r.rahmen + " als roter Rahmen)" : "(nur als Liste)";
   box.hidden = false;
-  box.innerHTML = (r.del.length && typeof r.shown === "string" ? '<div class="warn small">Die gelöschten Bauteile können nicht im Modell gezeigt werden: ' + esc(r.shown) + ' Sie stehen unten als Liste.</div>' : '') +
+  box.innerHTML = (r.del.length && typeof r.shown === "string" ? '<div class="warn small" id="revDelWarn">Die gelöschten Bauteile können nicht im Modell gezeigt werden: ' + esc(r.shown) + ' Sie stehen unten als Liste.' +
+      (r.rahmen ? ' <b>' + (r.rahmen === 1 ? "1 gelöschtes Bauteil ist" : r.rahmen + " gelöschte Bauteile sind") + ' als roter Rahmen eingezeichnet (Umriss aus dem Geometrievergleich' + (r.rahmen < r.del.length ? ", die übrigen haben keine Geometrie oder es sind zu viele" : "") + ').</b>' : r.withGeo ? '' : ' Mit dem Haken «Geometrie vergleichen» werden sie als rote Rahmen eingezeichnet.') +
+      '</div><div class="hint small">Du kannst die ältere Version auch selbst dazuladen: In Trimble Connect bei der Datei die Versionen öffnen und die ältere Version im 3D-Viewer zusätzlich einblenden.</div>' : '') +
     (r.del.length && r.shown === null ? '<div class="hint small">Die gelöschten Bauteile sind nur in der älteren Version vorhanden. Mit dem Haken oben werden sie im Viewer rot gezeigt.</div>' : '') +
     (nGuid ? '<div class="hint small" id="revGuidHint">' + (nGuid === 1 ? "1 Bauteil hat eine neue GUID, ist aber sonst gleich." : nGuid + " Bauteile haben eine neue GUID, sind aber sonst gleich.") + ' Vermutlich hat das CAD die GUIDs beim Export neu vergeben.' + (nGuidChg ? ' ' + (nGuidChg === 1 ? "1 weiteres Bauteil mit neuer GUID hat geänderte Attribute und steht" : nGuidChg + " weitere Bauteile mit neuer GUID haben geänderte Attribute und stehen") + ' unter «geändert (Attribute)».' : '') + '</div>'
       : nGuidChg ? '<div class="hint small" id="revGuidHint">' + (nGuidChg === 1 ? "1 Bauteil hat eine neue GUID und geänderte Attribute. Es steht" : nGuidChg + " Bauteile haben eine neue GUID und geänderte Attribute. Sie stehen") + ' unter «geändert (Attribute)».</div>' : '') +
@@ -878,7 +926,7 @@ function workbook() {
   outer: for (const r of s.valid) for (let n = 0; n < r.failEls.length; n++) { const el = MODEL.elements[r.failEls[n]]; rows.push([r.spec.name, el.guid, el.cls, el.name, r.reasons[r.failWhy[n]]]); if (rows.length > MAX) { rows.push(["… gekürzt nach " + MAX + " Zeilen"]); break outer; } }
   const ws2 = XLSX.utils.aoa_to_sheet(rows); ws2["!cols"] = [{ wch: 50 }, { wch: 24 }, { wch: 22 }, { wch: 30 }, { wch: 90 }];
   XLSX.utils.book_append_sheet(wb, ws2, "Fehler");
-  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "_");
+  const stamp = CLASHUI.stempel(false); // Ortszeit
   return { bytes: XLSX.write(wb, { bookType: "xlsx", type: "array" }), name: "IDS-Bericht_" + String(V.model.name).replace(/\.ifc$/i, "") + "_" + stamp + ".xlsx" };
 }
 $("idsXls").onclick = () => {
@@ -960,7 +1008,7 @@ async function idsFinalize(ask) {
     if (ask && !await askOk("Ergebnis speichern", "Das Ergebnis wird zum Modell gespeichert: " + s.pass + " erfüllt, " + s.fail + " nicht erfüllt" + (s.acc ? ", " + s.acc + " Fehler akzeptiert" : "") + ".\n\n" +
       (sa ? "Als Super Admin kannst du diese Modellversion danach trotzdem erneut prüfen." : "Danach kannst du diese Modellversion nicht noch einmal prüfen. Eine neue Prüfung ist erst mit einer neuen Modellversion möglich.") + "\n\nBCF-Themen zu den Fehlern kannst du auch danach noch erstellen.", "Speichern")) { updateButtons(); return false; }
     /* Vollständiges Ergebnis (alle Anforderungen, alle betroffenen Bauteile) als eigene Datei, dazu der Excel-Bericht */
-    const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15), base = String(V.model.name).replace(/\.ifc$/i, "").replace(/[^\wäöüÄÖÜ .-]+/g, "_");
+    const stamp = CLASHUI.stempel(true), base = String(V.model.name).replace(/\.ifc$/i, "").replace(/[^\wäöüÄÖÜ .-]+/g, "_");
     const failed = R.results.filter(r => r.failEls.length), detail = snapshot();
     status("Speichere Ergebnis…");
     /* Ergebnisdatei und Excel-Bericht gleichzeitig hochladen; abgeschlossen ist die Prüfung, sobald Ergebnis und Protokolleintrag stehen – der Excel-Bericht folgt */

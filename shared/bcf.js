@@ -4,9 +4,21 @@ const BCF = {
   base: null, ext: null, trace: [],
   FALLBACK: { europe: "open21", northamerica: "open11", asia: "open31", australia: "open32" },
 
+  STOERUNG: "Trimble Connect antwortet im Moment nicht. Bitte später nochmals versuchen.",
+  stoerung(status, text) { console.warn("Trimble Connect: HTTP " + status + " " + String(text || "").slice(0, 400)); const e = new Error(this.STOERUNG); e.status = status; e.stoerung = true; return e; },
+  /* Deutsche Bezeichnungen für Art, Status und Priorität – nur für die Anzeige. An Trimble geht immer der Wert aus dem Projekt. */
+  DE: { issue: "Problem", request: "Anfrage", fault: "Fehler", error: "Fehler", clash: "Kollision", remark: "Bemerkung", comment: "Kommentar", inquiry: "Rückfrage", solution: "Lösung", info: "Information", information: "Information", warning: "Warnung", undefined: "Unbestimmt", unknown: "Unbekannt",
+    new: "Neu", open: "Offen", "in progress": "In Arbeit", inprogress: "In Arbeit", active: "Aktiv", assigned: "Zugewiesen", pending: "Wartet", waiting: "Wartet", done: "Erledigt", closed: "Geschlossen", resolved: "Gelöst", reopened: "Wieder geöffnet",
+    low: "Tief", normal: "Normal", medium: "Mittel", high: "Hoch", critical: "Kritisch", major: "Wichtig", minor: "Gering", "on hold": "Zurückgestellt" },
+  label(x) { const k = String(x === undefined || x === null ? "" : x).trim().toLowerCase().replace(/[_-]+/g, " "); return this.DE[k] || this.DE[k.replace(/\s+/g, "")] || String(x); },
+
   async call(url, opt = {}) {
-    const res = await fetch(url, { method: opt.method || "GET", headers: Object.assign({ Authorization: "Bearer " + await TC.getToken() }, opt.body ? { "Content-Type": "application/json" } : {}), body: opt.body ? JSON.stringify(opt.body) : undefined });
+    let res;
+    try { res = await fetch(url, { method: opt.method || "GET", headers: Object.assign({ Authorization: "Bearer " + await TC.getToken() }, opt.body ? { "Content-Type": "application/json" } : {}), body: opt.body ? JSON.stringify(opt.body) : undefined }); }
+    catch (e) { if (e && e.name === "TypeError") throw this.stoerung(0, (e && e.message) || ""); throw e; } // keine Verbindung
     const text = await res.text();
+    /* Störung bei Trimble (HTTP 5xx): verständliche Meldung statt des rohen Technik-Texts; dieser steht in der Konsole */
+    if (res.status >= 500) throw this.stoerung(res.status, text);
     if (!res.ok) throw new Error("HTTP " + res.status + " " + text.slice(0, 200));
     try { return text ? JSON.parse(text) : null; } catch (e) { return text; }
   },
@@ -28,10 +40,12 @@ const BCF = {
     if (this.base) return this.base;
     const pid = TC.project.id, cands = [];
     for (const r of await this.roots()) { if (/\/bcf\/\d/.test(r)) cands.push(r); cands.push(r + "/bcf/3.0", r + "/bcf/2.1", r); }
+    let stoer = null;
     for (const c of cands) {
       try { await this.call(c + "/projects/" + encodeURIComponent(pid) + "/extensions"); this.trace.push("OK " + c); return (this.base = c); }
-      catch (e) { this.trace.push("nein " + c + " (" + e.message.slice(0, 80) + ")"); }
+      catch (e) { if (e && e.stoerung) stoer = e; this.trace.push("nein " + c + " (" + e.message.slice(0, 80) + ")"); }
     }
+    if (stoer) throw stoer; // Störung bei Trimble: nicht als «Schnittstelle nicht gefunden» melden
     throw new Error("BCF-Schnittstelle nicht gefunden. Versucht: " + this.trace.join(" | "));
   },
   async extensions() {
@@ -51,6 +65,7 @@ const BCF = {
     if (body.labels && !body.labels.length) delete body.labels;
     try { return await this.call(base + "/projects/" + encodeURIComponent(TC.project.id) + "/topics", { method: "POST", body }); }
     catch (e) {
+      if (e && e.stoerung) throw e; // Störung bei Trimble: nicht ohne Zuweisung nochmals versuchen
       if (!body.assigned_to && !body.due_date) throw e;
       delete body.assigned_to; delete body.due_date; // zweiter Versuch ohne die heikleren Felder
       const t = await this.call(base + "/projects/" + encodeURIComponent(TC.project.id) + "/topics", { method: "POST", body });

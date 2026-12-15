@@ -497,7 +497,9 @@ const CLASH = {
     return { min: [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.min(p[2], q[2])], max: [Math.max(p[0], q[0]), Math.max(p[1], q[1]), Math.max(p[2], q[2])] };
   },
   _eintrag(hit, rule, nr, ctx) {
-    const seite = r => ({ modell: r.model.id, modellName: r.model.name || String(r.model.id), guid: r.el.guid || "", klasse: r.el.klasse || "", name: r.el.name || "", expressId: r.el.expressId !== undefined ? r.el.expressId : null });
+    /* box: Hüllquader des Bauteils in Weltkoordinaten (Meter, auf mm gerundet) – damit lässt sich ein Bauteil als Rahmen zeigen, wenn sein Modell im Viewer nicht geladen ist */
+    const rund = b => ({ min: b.min.map(x => Math.round(x * 1000) / 1000), max: b.max.map(x => Math.round(x * 1000) / 1000) });
+    const seite = r => ({ modell: r.model.id, modellName: r.model.name || String(r.model.id), guid: r.el.guid || "", klasse: r.el.klasse || "", name: r.el.name || "", expressId: r.el.expressId !== undefined ? r.el.expressId : null, box: r.bb && r.bb.min && r.bb.max ? rund(this._weltBox(r.bb, ctx)) : null });
     const a = seite(hit.a), b = seite(hit.b), v = hit.volume || null;
     /* Ort: Quader um die Schnittstellen, auf den gemeinsamen Hüllquader begrenzt. Ohne Flächenkontakt (Duplikat, oder ein
        Bauteil liegt ganz im anderen) gilt der gemeinsame Hüllquader. */
