@@ -921,8 +921,11 @@ const PROC = {
     return { sv: this.svChecksOf(keys, fassungen).filter(c => c.user === user).pop() || null, ids: this.checksOf(keys, fassungen).filter(c => c.user === user).pop() || null };
   },
   /* Vor dem Melden nachfragen, wenn Farb- oder IDS-Prüfung fehlen. Ergebnis: Liste der bewusst ausgelassenen Prüfungen, oder null bei Abbruch */
-  async askSkipped(keys, fassungen, user) {
-    const m = this.myChecks(keys, fassungen, user), miss = [m.sv ? null : "Prüfung der Farbansichten", m.ids ? null : "IDS-Prüfung"].filter(Boolean);
+  /* Prüfmöglichkeiten im 3D-Viewer (Farben sv, IDS ids, Vergleich rev, Dokumente docs, Kollisionen clash): je Projekt ein- oder ausgeschaltet; Vorgabe ein */
+  VIEWER: { sv: "Farben (Farbansichten)", ids: "IDS-Prüfung", rev: "Vergleich mit älterer Version", docs: "Dokumente im Modell", clash: "Kollisionsprüfung" },
+  viewerOn(cfg, key) { return !(cfg && cfg.viewer && cfg.viewer[key] === false); },
+  async askSkipped(keys, fassungen, user, cfg) {
+    const m = this.myChecks(keys, fassungen, user), miss = [m.sv || !this.viewerOn(cfg, "sv") ? null : "Prüfung der Farbansichten", m.ids || !this.viewerOn(cfg, "ids") ? null : "IDS-Prüfung"].filter(Boolean);
     if (!miss.length) return [];
     const esc = TC.esc, both = miss.length === 2;
     return new Promise(res => {

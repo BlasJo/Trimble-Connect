@@ -456,3 +456,6 @@ dialog.abflow{max-width:min(760px,94vw)}.absteps{list-style:none;display:flex;ga
 .pdfwin .pm-rf{display:flex;gap:6px}.pdfwin .pm-re{flex:1;min-width:0;font:inherit;font-size:12.5px;padding:3px 7px;border:1px solid var(--line);border-radius:5px;background:#fff}
 .pdfwin .pm-li:not(.sel) .pm-rf button{display:none}.pdfwin .pm-li:not(.sel) .pm-re:not(:focus){border-color:transparent;background:transparent;padding-left:0}.pdfwin .pm-li:not(.sel) .pm-rf:focus-within button{display:inline-block}
 .pdfwin .pp-bem{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
+
+/* Meine Aufgaben: Sammel-Prüfung */
+.minebar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 8px}.minecb{width:17px;height:17px}

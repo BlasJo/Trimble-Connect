@@ -234,13 +234,13 @@ $("job").addEventListener("click", async e => {
   if (val !== "ok" && !com) { msg.textContent = "Bitte eine Bemerkung bzw. den Befund eintragen."; return; }
   /* Offenes IDS-Ergebnis wird mit der Meldung verbindlich gespeichert (kein eigener Schritt «abschliessen» mehr) */
   if (V.res && !V.ro && V.key && !myCheck()) { t.disabled = true; msg.textContent = "Speichere IDS-Ergebnis…"; try { await idsFinalize(false); } catch (x) { t.disabled = false; msg.textContent = "Das IDS-Ergebnis konnte nicht gespeichert werden: " + x.message; return; } t.disabled = false; msg.textContent = ""; }
-  const ohne = await PROC.askSkipped(V.row.keys, V.row.fassungen.concat(V.fassung), TC.user.id);
+  const ohne = await PROC.askSkipped(V.row.keys, V.row.fassungen.concat(V.fassung), TC.user.id, V.ctx.cfg);
   if (!ohne) { msg.textContent = "Nicht gemeldet."; return; }
   /* Kollisionsprüfung: offenen Lauf abschliessen; in der Pflicht-Stufe Rückfrage, wenn sie fehlt oder Kollisionen offen sind */
-  let ck = null; try { ck = await CLASHUI.vorMelden(); } catch (x) { msg.textContent = "Die Kollisionsprüfung konnte nicht gespeichert werden: " + x.message; return; }
+  let ck = null; try { ck = PROC.viewerOn(V.ctx.cfg, "clash") ? await CLASHUI.vorMelden() : { ohne: [], extra: null }; } catch (x) { msg.textContent = "Die Kollisionsprüfung konnte nicht gespeichert werden: " + x.message; return; }
   if (!ck) { msg.textContent = "Nicht gemeldet."; return; } ohne.push(...ck.ohne);
   /* Dokumentnamen im Modell: Rückfrage, wenn welche nicht im Modellplan stehen */
-  const dk = await DOCSUI.vorMelden(); if (!dk) { msg.textContent = "Nicht gemeldet."; return; } ohne.push(...dk.ohne);
+  const dk = PROC.viewerOn(V.ctx.cfg, "docs") ? await DOCSUI.vorMelden() : { ohne: [] }; if (!dk) { msg.textContent = "Nicht gemeldet."; return; } ohne.push(...dk.ohne);
   await revLog(); // ausgeführten Revisionsvergleich im Verlauf festhalten
   t.disabled = true; msg.textContent = "Speichere…";
   try {
@@ -1044,6 +1044,8 @@ async function start() {
       } catch (e) { V.ctx = { files: [], cfg: {}, plan: null, rows: [] }; fail(new Error("Der Freigabestand konnte nicht geladen werden (" + e.message + "). Farbansichten und IDS-Prüfung funktionieren mit Dateien vom Computer trotzdem.")); }
     })();
     await ctxReady;
+    /* In den Einstellungen ausgeschaltete Prüfmöglichkeiten: Reiter ausblenden */
+    for (const k of Object.keys(PROC.VIEWER)) { const b = document.querySelector('.tabs button[data-tab="' + k + '"]'); if (b) b.hidden = !PROC.viewerOn(V.ctx.cfg, k); }
     await PROC.loadRights(V.ctx.cfg);
     if (!PROC.can.nutzen) { document.querySelector("main").innerHTML = '<h1>Prüfung</h1><div class="warn">Du hast keine Berechtigung für diese Extension. Bitte wende dich an die Projektadministration.</div>'; return; }
     matchRow(); await renderJob(); renderSrc("sv"); renderSrc("ids");
