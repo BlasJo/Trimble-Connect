@@ -37,6 +37,7 @@ const CLASHUI = {
       if (V.row) C.partner = CLASHSTATE.partner(V.ctx.rows, V.row).map(r => { const f = CLASHSTATE.fachOf(r), rn = CLASHSTATE.regelnPaar(this.regelnAlle, this.fach(), f); return { row: r, fach: f, regeln: rn, on: rn.length > 0, stand: "neuste", rel: undefined }; });
       this.render();
       try { C.stand = await CLASHSTATE.stand(this.keys().concat(...C.partner.map(p => p.row.keys))); } catch (e) { console.warn("Kollisionen: Stand nicht lesbar", e); }
+      await this.standLaden();
       for (const p of C.partner) this.freigegeben(p).then(() => { if (C.sig === sig) this.renderSetup(); });
       this.entwurfPruefen();
     }
@@ -87,7 +88,7 @@ const CLASHUI = {
     this.$("clStop").hidden = !C.running; this.$("clDone").hidden = !C.res || C.running; this.$("clDone").disabled = !C.dirty; this.$("clMenu").hidden = !C.res || C.running;
     /* Gespeichertes Ergebnis derselben Versionen übernehmen (statt neu zu rechnen) */
     const last = !C.res && !C.running && CLASHSTATE.lastCheck(this.keys(), this.fassungen());
-    if (last) { const b = this.$("clLast"); b.hidden = false; b.dataset.ts = last.ts; b.textContent = "Gespeichertes Ergebnis laden (" + PROC.shortName(last.user) + ", " + this.P.fmtTime(last.ts) + ")"; }
+    if (last) { const b = this.$("clLast"); b.hidden = false; b.dataset.ts = last.ts; b.textContent = (this.istZwischenstand(last) ? "Gespeicherten Zwischenstand laden (" : "Gespeichertes Ergebnis laden (") + PROC.shortName(last.user) + ", " + this.P.fmtTime(last.ts) + ")"; }
     /* Veraltet: seit dem gespeicherten Ergebnis liegt ein Partnermodell (oder das Modell selbst) in neuer Version vor */
     const z = this.zustand();
     if (z && z.art === "veraltet" && !C.running && (!C.res || C.res.geladen)) { const a = this.$("clAlt"); a.hidden = false; a.textContent = "Das gespeicherte Ergebnis ist veraltet: " + CLASHSTATE.veraltetText(z) + " – bitte erneut prüfen."; }
@@ -226,9 +227,12 @@ const CLASHUI = {
     let h = '<div class="cld">' + seite(k.a, "a", "Bauteil A") + seite(k.b, "b", "Bauteil B") +
       '<div class="mut">' + esc(this.mass(k)) + (k.enthalten ? " · ein Bauteil liegt ganz im anderen" : "") + ' · Kollisionspunkt E ' + k.punkt[0].toFixed(2) + ' / N ' + k.punkt[1].toFixed(2) + ' / H ' + k.punkt[2].toFixed(2) + '</div>';
     h += '<div class="hint clload"' + (C.viewLaedt === k.id ? "" : " hidden") + '>Wird geladen …</div>';
+    if (C.viewErsetzt && C.viewFor === k.id && C.viewLaedt !== k.id) h += '<div class="hint small">' + esc(C.viewErsetzt) + '</div>';
     if (C.viewNote && C.viewFor === k.id && C.viewLaedt !== k.id) {
       h += '<div class="warn">' + esc(C.viewNote) + (C.viewBox ? ' <b>' + esc(C.viewBox) + '</b>' : '') + '</div>';
-      if (C.viewFehlt) h += '<div class="hint clfehlt"><div class="btns" style="margin:0 0 4px"><button class="sm" data-both="' + k.id + '">Beide Modelle im Viewer öffnen</button></div>' +
+      if (C.viewFehlt && C.viewFehlt.ersetzt) h += '<div class="hint clfehlt"><div class="btns" style="margin:0 0 4px"><button class="sm" data-both="' + k.id + '">Geprüfte Version im Viewer laden</button></div>' +
+        'Die geprüfte Version von «' + esc(C.viewFehlt.datei) + '» ersetzt dann im Viewer die Version, die jetzt geladen ist. «Farben zurücksetzen» lädt diese wieder.</div>';
+      else if (C.viewFehlt) h += '<div class="hint clfehlt"><div class="btns" style="margin:0 0 4px"><button class="sm" data-both="' + k.id + '">Beide Modelle im Viewer öffnen</button></div>' +
         'Geht das nicht, blendest du das zweite Modell selbst ein: In Trimble Connect links die Liste «Modelle» öffnen und bei «' + esc(C.viewFehlt.datei) + '» das Auge anklicken' + (C.viewFehlt.neuste ? '' : ' (geprüft wurde eine ältere Version: Sie lässt sich über die Versionen der Datei wählen)') + '. Danach die Kollision hier nochmals anklicken.</div>';
     }
     const st = new Set(i.vor.map(v => v.status)), gleich = i.vor.length > 0 && st.size === 1;
@@ -415,7 +419,11 @@ const CLASHUI = {
     for (const f of [g => g, g => this.P.toUuid(g) || g]) { try { const ids = ((await v.convertToObjectRuntimeIds(modelId, guids.map(f))) || []).filter(x => x !== undefined && x !== null); if (ids.length) return ids; } catch (e) { /* nächste Schreibweise */ } }
     return [];
   },
+  /* Ist das die Datei des geöffneten Modells? Von ihr wird NIE eine andere Version geladen: Der Viewer zeigt von einer Datei nur eine Version,
+     toggleModelVersion würde das geöffnete Modell ersetzen (Testbericht Runde 2, F56). */
+  eigeneDatei(fileId) { const V = this.P.V; return !!fileId && !!V.model && (fileId === V.model.id || fileId === V.fileId || (V.cand || []).some(c => c[0] === fileId)); },
   /* Ein weiteres Modell (eine bestimmte Version) in den Viewer laden und warten, bis der Viewer es meldet.
+     Nur für Partnermodelle (andere Datei als das geöffnete Modell). Ist von der Datei schon eine andere Version geladen, ersetzt der Viewer sie.
      o = { fileId, versionId, name, neuste }. Ergebnis: { m: Modell im Viewer } oder { grund: Text }.
      Workspace-API: toggleModelVersion({ id, versionId }, laden, einpassen) und toggleModel(id, laden, einpassen).
      «id» ist die Datei-ID; «modelId» wird zusätzlich mitgegeben, weil frühere Fassungen dieser Extension es so nannten. */
@@ -423,15 +431,19 @@ const CLASHUI = {
     const v = TC.api.viewer;
     const such = async () => { try { const l = (await v.getModels("loaded")) || []; return l.find(m => m.versionId && m.versionId === o.versionId) || l.find(m => m.id === o.fileId && !m.versionId) || (o.neuste ? l.find(m => m.id === o.fileId && m.isLatestVersion === true) : null) || null; } catch (e) { return null; } };
     let m = await such(); if (m) return { m };
+    if (this.eigeneDatei(o.fileId)) return { grund: "es ist eine andere Version des geöffneten Modells; der Viewer zeigt von einer Datei nur eine Version" };
+    if (this.P.eigen) this.P.eigen(); // dem Panel sagen, dass gleich ein eigener Ladebefehl folgt (Sicherung in viewer/app.js)
     const warte = async n => { for (let t = 0; t < n && !m; t++) { await new Promise(r => setTimeout(r, 500)); m = await such(); } return m; };
     let fehler = "", versucht = false;
-    if (typeof v.toggleModelVersion === "function" && o.versionId) { try { await v.toggleModelVersion({ id: o.fileId, modelId: o.fileId, versionId: o.versionId }, true, false); versucht = true; await warte(warten || 12); } catch (x) { fehler = (x && x.message) || String(x); } }
-    /* Die neuste Version lässt sich auch ohne Versionsangabe laden */
-    if (!m && o.neuste && typeof v.toggleModel === "function") { try { await v.toggleModel(o.fileId, true, false); versucht = true; fehler = ""; await warte(warten ? Math.ceil(warten / 2) : 8); } catch (x) { fehler = fehler || (x && x.message) || String(x); } }
+    /* Die neuste Version zuerst ohne Versionsangabe laden: toggleModel ist im echten Viewer bestätigt (Testbericht Runde 2, N19); toggleModelVersion nur für ältere Versionen oder als Ersatz */
+    let schonDa = false; try { schonDa = ((await v.getModels("loaded")) || []).some(x => x.id === o.fileId); } catch (e) { /* egal */ } // eine andere Version ist geladen: toggleModel änderte nichts
+    const perDatei = async n => { if (m || schonDa || !o.neuste || typeof v.toggleModel !== "function") return; try { await v.toggleModel(o.fileId, true, false); versucht = true; fehler = ""; await warte(n); } catch (x) { fehler = fehler || (x && x.message) || String(x); } };
+    await perDatei(warten || 12);
+    if (!m && typeof v.toggleModelVersion === "function" && o.versionId) { try { await v.toggleModelVersion({ id: o.fileId, modelId: o.fileId, versionId: o.versionId }, true, false); versucht = true; fehler = ""; await warte(warten ? Math.ceil(warten / 2) : 8); } catch (x) { fehler = fehler || (x && x.message) || String(x); } }
     if (m) return { m };
     return { grund: fehler || (versucht ? "der Viewer hat es nicht als Modell gemeldet" : "der Viewer kann kein weiteres Modell einblenden") };
   },
-  /* Viewer-Modell zu einer Seite der Kollision; Partnermodell bei Bedarf einblenden (wie die ältere Version beim Revisionsvergleich).
+  /* Viewer-Modell zu einer Seite der Kollision; Partnermodell (andere Datei) bei Bedarf einblenden.
      Schlägt das Einblenden fehl, wird es für diese Version nicht bei jedem Klick neu versucht (sonst wartet man jedes Mal) – nur über den Knopf «Beide Modelle im Viewer öffnen». */
   async viewerModell(s, erneut) {
     const V = this.P.V, v = TC.api.viewer, C = this.C;
@@ -440,16 +452,22 @@ const CLASHUI = {
     const ver = C.res.versionen.find(x => x.key === s.modell); if (!ver) return { note: "Bauteil " + seite + " liegt in einem Modell, das nicht zu diesem Lauf gehört." };
     const nicht = grund => ({ fehlt: ver, note: "Bauteil " + seite + " liegt im Modell «" + ver.datei + "» und ist im Viewer nicht geladen" + (grund ? " (" + grund + ")" : "") + "." });
     const o = { fileId: ver.fileId, versionId: ver.versionId, name: ver.datei, neuste: ver.stand === "neuste" }, kennung = ver.fileId + "|" + ver.versionId;
-    let m = null; try { const l = (await v.getModels("loaded")) || []; m = l.find(x => x.versionId && x.versionId === ver.versionId) || l.find(x => x.id === ver.fileId && !x.versionId) || (o.neuste ? l.find(x => x.id === ver.fileId && x.isLatestVersion === true) : null) || null; } catch (e) { m = null; }
+    let m = null, andere = null; try { const l = (await v.getModels("loaded")) || []; m = l.find(x => x.versionId && x.versionId === ver.versionId) || l.find(x => x.id === ver.fileId && !x.versionId) || (o.neuste ? l.find(x => x.id === ver.fileId && x.isLatestVersion === true) : null) || null;
+      if (!m) andere = l.find(x => x.id === ver.fileId && x.versionId && x.versionId !== ver.versionId) || null; } catch (e) { m = null; }
     if (!m) {
+      /* Der Viewer zeigt von einer Datei nur eine Version. Geprüft wurde eine andere Version, als geladen ist:
+         nie beim geöffneten Modell laden, und eine von Hand geladene Version nur auf ausdrücklichen Wunsch (Knopf) ersetzen. */
+      if (this.eigeneDatei(ver.fileId)) return { note: "Bauteil " + seite + " liegt in einer anderen Version des geöffneten Modells «" + ver.datei + "». Der Viewer zeigt von einer Datei nur eine Version." };
+      if (andere && !erneut) return { fehlt: Object.assign({}, ver, { ersetzt: true }), note: "Bauteil " + seite + " liegt im Modell «" + ver.datei + "». Im Viewer ist davon eine andere Version geladen, als geprüft wurde" + (ver.revision ? " (geprüft: Version " + VNR(ver.revision) + ")" : "") + ". Der Viewer zeigt von einer Datei nur eine Version." };
       if (!this.$("clShow").checked && !erneut) return nicht("Einblenden ist ausgeschaltet");
       C.nichtLadbar = C.nichtLadbar || new Map();
       if (C.nichtLadbar.has(kennung) && !erneut) return nicht(C.nichtLadbar.get(kennung));
       this.P.status("«" + ver.datei + "» wird in den Viewer geladen …");
-      const e = { fileId: ver.fileId, versionId: ver.versionId }; C.shown.push(e);
+      const e = { fileId: ver.fileId, versionId: ver.versionId, vorher: andere ? andere.versionId : null }; C.shown.push(e);
       const r = await this.ladeModell(o);
       if (!r.m) { C.shown = C.shown.filter(y => y !== e); C.nichtLadbar.set(kennung, r.grund); return nicht(r.grund); }
       m = r.m; e.modelId = m.id; C.nichtLadbar.delete(kennung);
+      if (andere) C.viewErsetzt = "Im Viewer ist jetzt die geprüfte Version von «" + ver.datei + "» geladen" + (ver.revision ? " (Version " + VNR(ver.revision) + ")" : "") + "; sie ersetzt die Version, die vorher geladen war. «Farben zurücksetzen» lädt diese wieder.";
     }
     if (m.id === V.model.id && m.versionId && V.versionId && m.versionId !== V.versionId) return nicht("der Viewer unterscheidet die Versionen nicht");
     return { id: m.id };
@@ -457,14 +475,14 @@ const CLASHUI = {
   /* Hüllquader einer Seite (Weltkoordinaten in Metern): aus dem Lauf; bei älteren gespeicherten Ergebnissen nur der Bereich der Überschneidung */
   quader(k, s) { const b = s.box || null; return b && b.min && b.max ? { box: b, ganz: true } : k.ueberlappung && k.ueberlappung.min ? { box: k.ueberlappung, ganz: false } : null; },
   async zeigen(k, erneut) {
-    const v = TC.api.viewer, C = this.C, P = this.P; C.viewFor = k.id; C.viewNote = ""; C.viewFehlt = null; C.viewBox = "";
+    const v = TC.api.viewer, C = this.C, P = this.P; C.viewFor = k.id; C.viewNote = ""; C.viewFehlt = null; C.viewBox = ""; C.viewErsetzt = "";
     /* Sofort zeigen, dass der Klick angekommen ist: Das Einblenden des Partnermodells kann einige Sekunden dauern */
     C.viewLaedt = k.id; P.status("Wird geladen …"); { const el = this.$("clOut").querySelector(".cld .clload"); if (el) el.hidden = false; }
     try {
       const seiten = [], ersatz = [];
       for (const [s, farbe] of [[k.a, this.BLAU], [k.b, this.ROT]]) {
         const m = await this.viewerModell(s, erneut); let ids = [];
-        if (m.note) { C.viewNote = (C.viewNote ? C.viewNote + " " : "") + m.note; if (m.fehlt) C.viewFehlt = { fileId: m.fehlt.fileId, versionId: m.fehlt.versionId, datei: m.fehlt.datei, neuste: m.fehlt.stand === "neuste" }; }
+        if (m.note) { C.viewNote = (C.viewNote ? C.viewNote + " " : "") + m.note; if (m.fehlt) C.viewFehlt = { fileId: m.fehlt.fileId, versionId: m.fehlt.versionId, datei: m.fehlt.datei, neuste: m.fehlt.stand === "neuste", ersetzt: !!m.fehlt.ersetzt }; }
         else { ids = await this.rt(m.id, [s.guid]); if (!ids.length) C.viewNote = (C.viewNote ? C.viewNote + " " : "") + "«" + (s.name || s.guid) + "» hat im Viewer keine Darstellung."; }
         if (ids.length) seiten.push({ modelId: m.id, objectRuntimeIds: ids, farbe }); else { const q = this.quader(k, s); if (q) ersatz.push(Object.assign(q, { seite: s === k.a ? "A" : "B", farbe })); }
       }
@@ -481,7 +499,7 @@ const CLASHUI = {
       }
       const gez = await this.markiere(k, ersatz);
       if (gez.length) C.viewBox = gez.map(q => "Bauteil " + q.seite + " ist als " + (q.seite === "A" ? "blauer" : "roter") + " Rahmen eingezeichnet (" + (q.ganz ? "Umriss aus der Kollisionsberechnung" : "nur der Bereich der Überschneidung") + ").").join(" ");
-      P.status("Kollision gezeigt: A blau, B rot, übrige Bauteile grau." + (C.viewBox ? " " + C.viewBox : "") + (C.viewNote ? " " + C.viewNote : ""));
+      P.status("Kollision gezeigt: A blau, B rot, übrige Bauteile grau." + (C.viewErsetzt ? " " + C.viewErsetzt : "") + (C.viewBox ? " " + C.viewBox : "") + (C.viewNote ? " " + C.viewNote : ""));
     } catch (e) { P.fail(e); }
     finally { if (C.viewLaedt === k.id) C.viewLaedt = null; }
   },
@@ -517,8 +535,14 @@ const CLASHUI = {
   async zurueck() {
     const C = this.C, v = TC.api.viewer;
     await this.markiere(null);
-    for (const s of C.shown.splice(0)) { try { await v.toggleModelVersion({ id: s.fileId, modelId: s.fileId, versionId: s.versionId }, false); } catch (e) { try { await v.toggleModel(s.fileId, false); } catch (x) { /* war nicht eingeblendet */ } } }
-    await this.P.resetColors(); C.sel = null; C.viewNote = ""; C.viewFehlt = null; C.viewBox = ""; this.renderOut(); this.P.status("Farben zurückgesetzt.");
+    /* selbst geladene Partnermodelle wieder entfernen; war vorher eine andere Version derselben Datei geladen, kommt diese zurück. Nie für die Datei des geöffneten Modells. */
+    for (const s of C.shown.splice(0)) {
+      if (this.eigeneDatei(s.fileId)) continue;
+      if (this.P.eigen) this.P.eigen();
+      if (s.vorher) { try { await v.toggleModelVersion({ id: s.fileId, modelId: s.fileId, versionId: s.vorher }, true, false); continue; } catch (e) { /* dann nur entfernen */ } }
+      try { await v.toggleModelVersion({ id: s.fileId, modelId: s.fileId, versionId: s.versionId }, false); } catch (e) { try { await v.toggleModel(s.fileId, false); } catch (x) { /* war nicht eingeblendet */ } }
+    }
+    await this.P.resetColors(); C.sel = null; C.viewNote = ""; C.viewFehlt = null; C.viewBox = ""; C.viewErsetzt = ""; this.renderOut(); this.P.status("Farben zurückgesetzt.");
   },
 
   /* ---- Abschliessen: Ergebnisdatei, Excel-Bericht, Ereignis im Protokoll (wie die IDS-Prüfung) ---- */
@@ -541,11 +565,11 @@ const CLASHUI = {
   async finalize(ask) {
     const C = this.C, V = this.P.V, P = this.P, R = C.res; if (!R || !C.dirty) return false;
     if (!V.key) throw new Error("Das Modell konnte keiner Datei im Projekt zugeordnet werden.");
-    const z = this.zahlen(), ents = C.role.entscheid, b = [...C.mine.values()];
-    if (ask && !await P.askOk("Kollisionsprüfung abschliessen", "Der Lauf wird zum Modell gespeichert: " + this.zahlenText(z) + ".\n\n" + (b.length ? b.length + (b.length === 1 ? " Beurteilung wird" : " Beurteilungen werden") + " als " + (ents ? "Entscheid" : "Einschätzung (Vorschlag für «" + C.role.pflicht.name + "»)") + " festgehalten." : "Du hast keine Kollision beurteilt.") + "\n\nDas Ergebnis steht danach im Verlauf des Modells. Weiter beurteilen und erneut abschliessen ist möglich.", "Abschliessen")) return false;
+    const z = this.zahlen(), ents = C.role.entscheid, b = [...C.mine.values()], zuTun = this.zuBeurteilen(), zw = zuTun > 0;
+    if (ask && !await P.askOk(zw ? "Zwischenstand speichern" : "Kollisionsprüfung abschliessen", (zw ? (zuTun === 1 ? "1 Kollision ist" : zuTun + " Kollisionen sind") + " noch zu beurteilen. Der Lauf wird darum als Zwischenstand zum Modell gespeichert; im Verlauf steht «Zwischenstand gespeichert». Abgeschlossen ist die Kollisionsprüfung, sobald alles beurteilt ist.\n\nStand: " : "Der Lauf wird zum Modell gespeichert: ") + this.zahlenText(z) + ".\n\n" + (b.length ? b.length + (b.length === 1 ? " Beurteilung wird" : " Beurteilungen werden") + " als " + (ents ? "Entscheid" : "Einschätzung (Vorschlag für «" + C.role.pflicht.name + "»)") + " festgehalten." : "Du hast keine Kollision beurteilt.") + "\n\nDas Ergebnis steht danach im Verlauf des Modells. Weiter beurteilen und erneut " + (zw ? "speichern" : "abschliessen") + " ist möglich.", zw ? "Zwischenstand speichern" : "Abschliessen")) return false;
     P.status("Speichere Kollisionsprüfung…"); this.$("clDone").disabled = true;
     const stamp = this.stempel(true), dName = "Kollision-Ergebnis_" + this.basis() + "_" + stamp + ".json";
-    const detail = { art: "kollision", modell: V.model.name, key: V.key, version: V.fassung, zeit: R.zeit, gespeichert: new Date().toISOString(), von: TC.user && TC.user.email, stufe: C.role.stufe ? C.role.stufe.name : "", entscheid: ents, versionen: R.versionen, regeln: R.regeln, statistik: R.statistik, zahlen: z,
+    const detail = { art: "kollision", modell: V.model.name, key: V.key, version: V.fassung, zeit: R.zeit, gespeichert: new Date().toISOString(), von: TC.user && TC.user.email, stufe: C.role.stufe ? C.role.stufe.name : "", entscheid: ents, zwischenstand: zw, zuBeurteilen: zuTun, versionen: R.versionen, regeln: R.regeln, statistik: R.statistik, zahlen: z,
       kollisionen: R.kollisionen.map(k => { const i = this.info(k), x = i.bind || i.eigene; return Object.assign({}, k, { auto: i.auto, status: i.status, bewertung: this.bewertung(k), bemerkung: x ? x.bemerkung || "" : "" }); }), behoben: R.behoben || [], ruhend: R.ruhend || [],
       hinweis: "id = Kennung der Kollision (Regel + Modelle + GlobalIds, gleich über alle Versionen). a/b.modell = Schlüssel des Modells. punkt/bbox: Weltkoordinaten in Metern." };
     const ef = await P.subFolder("Ergebnisse"), up = await TC.uploadText(ef.id, dName, JSON.stringify(detail));
@@ -553,14 +577,16 @@ const CLASHUI = {
     try { const w = this.workbook(), bf = await P.subFolder("Berichte"); await TC.uploadText(bf.id, w.name, w.bytes); xName = w.name; } catch (x) { console.warn("Excel-Bericht nicht abgelegt", x); }
     const themen = [...new Map([...C.bcf.entries()].map(([id, t]) => [t.guid, t])).values()].map(t => ({ guid: t.guid, titel: t.titel, ids: [...C.bcf.entries()].filter(e => e[1].guid === t.guid).map(e => e[0]) }));
     await PROC.write({ fileId: V.key, versionId: V.fassung, stage: C.role.stufe ? C.role.stufe.key : "clash", type: CLASHSTATE.TYPE, value: CLASHSTATE.value(z) }, {
-      datei: V.model.name, stufe: C.role.stufe ? C.role.stufe.name : "", art: ents ? "entscheid" : "einschaetzung", pflichtStufe: C.role.pflicht ? C.role.pflicht.key : "", abgeschlossen: true,
+      datei: V.model.name, stufe: C.role.stufe ? C.role.stufe.name : "", art: ents ? "entscheid" : "einschaetzung", pflichtStufe: C.role.pflicht ? C.role.pflicht.key : "", abgeschlossen: !zw,
+      /* zwischenstand: Es war noch etwas zu beurteilen (zuBeurteilen = Anzahl) – der Verlauf schreibt dann «Zwischenstand gespeichert» statt «Kollisionsprüfung abgeschlossen» */
+      zwischenstand: zw, zuBeurteilen: zuTun,
       versionen: R.versionen, regeln: (R.regeln || []).map(r => r.name), zahlen: z, beurteilungen: b, bcfThemen: themen, lauf: R.zeit,
       ergebnisId: (up && (up.fileId || (up.file && up.file.id) || up.id)) || "", ergebnisDatei: TC.DATA_PATH + "/Ergebnisse/" + dName, bericht: xName ? TC.DATA_PATH + "/Berichte/" + xName : "" });
     C.stand = await CLASHSTATE.stand(this.keys().concat(...C.partner.map(p => p.row.keys)));
     C.mine = new Map(); C.dirty = false; C.prev = detail; this.entwurfWeg();
     if (P.revLog) await P.revLog(); // ausgeführten Revisionsvergleich im Verlauf festhalten
     this.render(); P.renderJob();
-    P.status("Kollisionsprüfung gespeichert: " + this.zahlenText(z) + (xName ? " · Excel-Bericht in «Berichte»" : " · Excel-Bericht konnte nicht abgelegt werden") + ".");
+    P.status("Kollisionsprüfung gespeichert" + (zw ? " (Zwischenstand: noch " + zuTun + " zu beurteilen)" : "") + ": " + this.zahlenText(z) + (xName ? " · Excel-Bericht in «Berichte»" : " · Excel-Bericht konnte nicht abgelegt werden") + ".");
     return true;
   },
 
@@ -589,15 +615,25 @@ const CLASHUI = {
   },
 
   /* ---- Anbindung an «Meine Prüfung» ---- */
-  /* Zeile im eigenen Prüfstand */
+  /* Inhalt der letzten gespeicherten Läufe nachladen (für «Zwischenstand» in den Texten) */
+  async standLaden() {
+    const V = this.P.V; if (!V.ctx || !V.key) return;
+    const alle = CLASHSTATE.checksOf(this.keys(), this.fassungen());
+    for (const c of [alle[alle.length - 1], alle.filter(c => c.user === TC.user.id).pop()]) if (c && !c.event.content) { try { await PROC.content(c.event); } catch (e) { /* ohne Inhalt: gilt als abgeschlossen */ } }
+  },
+  /* Zeile im eigenen Prüfstand – nur wenn die Kollisionsprüfung in den Einstellungen eingeschaltet ist (Testbericht Runde 2, F59) */
   standZeile() {
-    const V = this.P.V; if (!V.ctx || !V.key) return "";
+    const V = this.P.V; if (!V.ctx || !V.key || !PROC.viewerOn(this.cfg, "clash")) return "";
     const C = this.C, mine = CLASHSTATE.checksOf(this.keys(), this.fassungen()).filter(c => c.user === TC.user.id).pop(), P = CLASHSTATE.pflicht(this.cfg, V.row);
     if (!mine && !C.res && !this.regelnAlle.some(r => r.active !== false)) return "";
     const offen = z => z.offen + z.unbeurteilt, txt = z => (offen(z) ? '<b style="color:var(--bad)">' + this.esc(this.zahlenText(z)) + '</b>' : this.esc(this.zahlenText(z)));
     const live = C.res && C.dirty ? this.zahlen() : null, zu = this.zustand(), alt = zu && zu.art === "veraltet" && zu.last ? zu : null;
-    return '<li class="' + (mine || live ? "y" : "n") + '">Kollisionen: ' + (live ? txt(live) + ' <span class="mut">(noch nicht abgeschlossen)</span>' : mine ? txt(mine) + ' <span class="mut">(gespeichert ' + this.P.fmtTime(mine.ts) + ')</span>' + (alt ? ' <span class="pill p-wait" title="' + this.esc(CLASHSTATE.veraltetText(alt)) + '">veraltet</span>' : '') : 'noch nicht geprüft' + (P ? ' <span class="mut">(Pflicht in «' + this.esc(P.name) + '»)</span>' : '')) + ' <button class="lk" data-go="clash">ansehen</button></li>';
+    return '<li class="' + (mine || live ? "y" : "n") + '">Kollisionen: ' + (live ? txt(live) + ' <span class="mut">(noch nicht abgeschlossen)</span>' : mine ? txt(mine) + ' <span class="mut">(' + (this.istZwischenstand(mine) ? "Zwischenstand, gespeichert " : "gespeichert ") + this.P.fmtTime(mine.ts) + ')</span>' + (alt ? ' <span class="pill p-wait" title="' + this.esc(CLASHSTATE.veraltetText(alt)) + '">veraltet</span>' : '') : 'noch nicht geprüft' + (P ? ' <span class="mut">(Pflicht in «' + this.esc(P.name) + '»)</span>' : '')) + ' <button class="lk" data-go="clash">ansehen</button></li>';
   },
+  /* Was hat diese Person noch zu beurteilen? Kollisionen ohne Entscheid und ohne eigene Einschätzung.
+     Solange es welche gibt, ist ein gespeicherter Lauf ein «Zwischenstand», keine abgeschlossene Kollisionsprüfung (Testbericht Runde 2, U58). */
+  zuBeurteilen() { const R = this.C.res; return R ? R.kollisionen.filter(k => { const i = this.info(k); return !i.status && !i.eigene; }).length : 0; },
+  istZwischenstand(c) { return !!(c && c.event && c.event.content && c.event.content.zwischenstand); },
   /* Zahlen als Text. Getrennt gezählt: «zu beurteilen» = noch nicht beurteilt, «offen» = als Fehler beurteilt und nicht behoben */
   zahlenText(z) {
     if (!z) return "";
@@ -621,7 +657,7 @@ const CLASHUI = {
     if (alt && last) punkte.push({ text: "Die Kollisionsprüfung ist veraltet", detail: CLASHSTATE.veraltetText(z) + ". Bitte erneut prüfen. " + pfl });
     else if (alt) punkte.push({ text: "Keine abgeschlossene Kollisionsprüfung für diese Modellversion", detail: "Geprüft wurde eine frühere Version (" + wer(z.alt) + "); dieses Ergebnis ist veraltet. " + pfl });
     else if (last) {
-      const von = live ? "Stand deines Laufs; er wird mit der Meldung gespeichert. " : "Letzte Kollisionsprüfung: " + wer(last) + ". ";
+      const von = live ? "Stand deines Laufs; er wird mit der Meldung gespeichert. " : (this.istZwischenstand(last) ? "Letzter Zwischenstand der Kollisionsprüfung: " : "Letzte Kollisionsprüfung: ") + wer(last) + ". ";
       if (last.unbeurteilt) punkte.push({ text: n(last.unbeurteilt, "Kollision ist", "Kollisionen sind") + " noch nicht beurteilt", detail: von + pfl });
       if (last.offen) punkte.push({ text: n(last.offen, "offene Kollision", "offene Kollisionen") + " (als Fehler beurteilt, noch nicht behoben)", detail: von + pfl });
     } else punkte.push({ text: "Keine abgeschlossene Kollisionsprüfung", detail: "Für diese Modellversion liegt keine abgeschlossene Kollisionsprüfung vor. " + pfl + " Du machst sie im Reiter «Kollisionen»." });
