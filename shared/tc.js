@@ -35,7 +35,7 @@ const TC = {
     window.addEventListener("message", e => {
       if (e.origin !== location.origin || !e.data || e.data.src !== "freigabe-host") return;
       if (e.data.event) {
-        if (e.data.event === "extension.accessToken" && e.data.data && e.data.data !== "pending" && e.data.data !== "denied") this.token = e.data.data;
+        if (e.data.event === "extension.accessToken" && e.data.data && e.data.data !== "pending" && e.data.data !== "denied") { this.token = e.data.data; this.tokenWaiters.splice(0).forEach(r => r(e.data.data)); }
         this.handlers.forEach(h => { try { h(e.data.event, e.data.data); } catch (err) { console.error(err); } });
         return;
       }
@@ -44,17 +44,49 @@ const TC = {
     });
     const ns = name => new Proxy({}, { get: (_, fn) => (...args) => call(name + "." + fn, args) });
     this.api = { project: ns("project"), user: ns("user"), viewer: ns("viewer"), extension: ns("extension"), ui: { setMenu: async m => m, setActiveMenuItem: async () => true } };
+    this._call = call;
     await this.api.project.getProject(); // prüft die Verbindung
     return this.api;
   },
 
+  /* Auf den Zugriff warten, den Trimble Connect als Ereignis nachliefert. Die Meldung «Keine Freigabe …» entsteht nur, wenn in dieser Zeit wirklich kein Zugriff kommt. */
+  _wartenAufToken(ms, ausser) {
+    return new Promise((res, rej) => {
+      const t = setTimeout(() => { const i = this.tokenWaiters.indexOf(w); if (i >= 0) this.tokenWaiters.splice(i, 1); rej(new Error("Keine Freigabe des Zugriffs innert " + (ms >= 120000 ? "2 Minuten" : Math.round(ms / 1000) + " Sekunden") + ".")); }, ms);
+      const w = tok => { if (ausser && tok === ausser) { this.tokenWaiters.push(w); return; } clearTimeout(t); res(tok); };
+      this.tokenWaiters.push(w);
+    });
+  },
   async getToken() {
     if (this.token) return this.token;
-    const waiter = new Promise((res, rej) => { this.tokenWaiters.push(res); setTimeout(() => rej(new Error("Keine Freigabe des Zugriffs innert 2 Minuten.")), 120000); });
     const r = await this.api.extension.requestPermission("accesstoken");
     if (r === "denied") throw new Error("Zugriff wurde abgelehnt.");
     if (r && r !== "pending") { this.token = r; return r; }
-    return waiter;
+    if (this.token) return this.token; /* inzwischen als Ereignis eingetroffen */
+    return this._wartenAufToken(120000);
+  },
+  /* Zugriff neu holen, nachdem Trimble Connect ihn abgelehnt hat (HTTP 401, Sitzung abgelaufen). alt = der abgelehnte Zugriff.
+     Hauptfenster: über die Workspace API neu anfordern. Eigenes Fenster und Planfenster: beim öffnenden Tab holen (nur dort; ist er nicht mehr da, bleibt
+     die Meldung «Verbindung zu Trimble getrennt …»). Mehrere Anfragen gleichzeitig holen nur einmal. */
+  NEU_WARTEN: 10000,
+  neuerZugriff(alt) {
+    if (this.token && alt && this.token !== alt) return Promise.resolve(this.token); /* schon erneuert (Ereignis von Trimble Connect) */
+    if (!this._neuZ) this._neuZ = this._neuerZugriff(alt).finally(() => { this._neuZ = null; });
+    return this._neuZ;
+  },
+  async _neuerZugriff(alt) {
+    const gut = r => !!r && r !== "pending" && r !== "denied" && r !== alt;
+    if (this.isPopout) {
+      let r = null;
+      if (this._call && window.opener && !window.opener.closed) { try { r = await Promise.race([this._call("extension.requestPermission", ["accesstoken", { abgelehnt: alt }]), new Promise(res => setTimeout(() => res(null), this.NEU_WARTEN))]); } catch (e) { console.warn("Zugriff beim öffnenden Tab neu holen", e); } }
+      if (!gut(r)) throw new Error("kein neuer Zugriff");
+      this.token = r; return r;
+    }
+    const r = await this.api.extension.requestPermission("accesstoken");
+    if (r === "denied") throw new Error("Zugriff wurde abgelehnt.");
+    if (gut(r)) { this.token = r; return r; }
+    if (gut(this.token)) return this.token;
+    this.token = await this._wartenAufToken(this.NEU_WARTEN, alt); return this.token;
   },
 
   async getProject() {
@@ -79,13 +111,50 @@ const TC = {
     return this.base;
   },
 
+  /* ---- Fehler von Trimble Connect: EINE Stelle übersetzt sie in Alltagssprache (mit Uhrzeit); der rohe Text steht in der Konsole.
+     Das Fehlerobjekt trägt: status (HTTP-Status, 0 = keine Verbindung), code (Fehlercode von Trimble Connect, z. B. DUPLICATE_NAME, INVALID_SESSION; NETZ = keine Verbindung),
+     roh (Antwort im Wortlaut), methode, pfad. Abfragen im Code gehen über TC.istStatus(e, 403) bzw. e.code – nie über den Text der Meldung. ---- */
+  uhr() { return new Date().toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit", second: "2-digit" }); },
+  GETRENNT: "Verbindung zu Trimble getrennt. Bitte das Fenster aus der Extension heraus neu öffnen.",
+  fehlerText(status, code) {
+    if (status === 401) return this.isPopout ? this.GETRENNT : "Die Anmeldung bei Trimble Connect ist abgelaufen. Bitte die Seite neu laden (Taste F5) und den Schritt wiederholen.";
+    if (status === 403) return "Trimble Connect hat den Zugriff abgelehnt. Meist fehlt dem Konto die Berechtigung dafür (z. B. das Schreibrecht im Ordner). Es wurde nichts geändert.";
+    if (status === 404) return "Trimble Connect findet die Datei oder den Ordner nicht (gelöscht oder verschoben?). Bitte «Aktualisieren» und nochmals versuchen.";
+    if (status === 409) return code === "DUPLICATE_NAME" ? "In Trimble Connect gibt es an dieser Stelle schon etwas mit diesem Namen. Bitte «Aktualisieren» und nochmals versuchen." : "Trimble Connect meldet einen Konflikt: Das wurde gleichzeitig von anderer Stelle geändert. Bitte «Aktualisieren» und nochmals versuchen.";
+    if (status === 429) return "Trimble Connect nimmt im Moment keine weiteren Anfragen an (zu viele auf einmal). Bitte kurz warten und nochmals versuchen.";
+    if (status >= 500) return "Trimble Connect antwortet im Moment nicht. Bitte später nochmals versuchen.";
+    if (!status) return "Keine Verbindung zu Trimble Connect. Bitte die Internetverbindung prüfen und nochmals versuchen.";
+    return "Trimble Connect hat die Anfrage abgelehnt (Fehler " + status + "). Bitte «Aktualisieren» und nochmals versuchen.";
+  },
+  fehler(status, methode, pfad, roh) {
+    let code = ""; try { const j = JSON.parse(roh || "null"); code = String((j && (j.errorcode || j.errorCode || j.code)) || ""); } catch (e) { /* kein JSON */ }
+    if (!status) code = "NETZ";
+    const e = new Error(this.fehlerText(status, code) + " (" + this.uhr() + " Uhr)");
+    e.status = status; e.code = code; e.roh = String(roh || "").slice(0, 600); e.methode = methode; e.pfad = pfad; e.tc = true;
+    console.warn("Trimble Connect: " + (status ? "HTTP " + status : "keine Verbindung") + " bei " + methode + " " + pfad + (e.roh ? ": " + e.roh : ""));
+    return e;
+  },
+  /* Hat der Fehler diesen HTTP-Status? (ältere Fehlertexte «HTTP 403 …» zählen weiterhin) */
+  istStatus(e, status) { return !!e && (e.status === status || new RegExp("^HTTP " + status + "\\b").test(String(e.message || ""))); },
+  /* fetch mit übersetztem Fehler, wenn gar keine Verbindung zustande kommt */
+  async _fetch(url, init, methode, pfad) { try { return await fetch(url, init); } catch (e) { throw this.fehler(0, methode, pfad, String((e && e.message) || e)); } },
   async rest(path, opt = {}) {
-    const token = await this.getToken(), base = await this.getBase();
-    const headers = Object.assign({ Authorization: "Bearer " + token }, opt.body ? { "Content-Type": "application/json" } : {}, opt.headers || {});
-    const res = await fetch(base + path.replace(/^\//, ""), { method: opt.method || "GET", headers, body: opt.body ? JSON.stringify(opt.body) : undefined });
-    const text = await res.text();
-    if (!res.ok) throw new Error("HTTP " + res.status + " bei " + (opt.method || "GET") + " " + path + ": " + text.slice(0, 300));
-    try { return text ? JSON.parse(text) : null; } catch (e) { return text; }
+    const base = await this.getBase(), methode = opt.method || "GET";
+    const einmal = async token => {
+      const headers = Object.assign({ Authorization: "Bearer " + token }, opt.body ? { "Content-Type": "application/json" } : {}, opt.headers || {});
+      const res = await this._fetch(base + path.replace(/^\//, ""), { method: methode, headers, body: opt.body ? JSON.stringify(opt.body) : undefined }, methode, path);
+      return { res, text: await res.text() };
+    };
+    let token = await this.getToken(), a = await einmal(token);
+    /* Zugriff abgelaufen: neu holen und die Anfrage wiederholen. Im eigenen Fenster kann der Zugriff des öffnenden Tabs ebenfalls abgelaufen sein, ohne dass er es schon
+       bemerkt hat: Dann wird dort mit dem zweiten abgelehnten Zugriff nochmals neu geholt (höchstens zwei neue Zugriffe je Anfrage). */
+    for (let i = 0; i < (this.isPopout ? 2 : 1) && a.res.status === 401; i++) {
+      let neu = null; try { neu = await this.neuerZugriff(token); } catch (e) { console.warn("Zugriff neu holen", e); }
+      if (!neu || neu === token) break;
+      token = neu; a = await einmal(neu);
+    }
+    if (!a.res.ok) throw this.fehler(a.res.status, methode, path, a.text);
+    try { return a.text ? JSON.parse(a.text) : null; } catch (e) { return a.text; }
   },
 
   /* Kleine Textdatei in einen Ordner schreiben (3 Schritte gemäss REST-API) */
@@ -96,8 +165,8 @@ const TC = {
     const up = await this.rest("files/fs/upload?parentId=" + encodeURIComponent(folderId) + "&parentType=FOLDER", { method: "POST", body: { name } });
     const url = up && up.contents && up.contents[0] && up.contents[0].url;
     if (!url) throw new Error("Keine Upload-Adresse erhalten: " + JSON.stringify(up).slice(0, 300));
-    const put = await fetch(url, { method: "PUT", body: new Blob([content]) });
-    if (!put.ok) throw new Error("Upload HTTP " + put.status);
+    const put = await this._fetch(url, { method: "PUT", body: new Blob([content]) }, "PUT", "Upload «" + name + "»");
+    if (!put.ok) throw this.fehler(put.status, "PUT", "Upload «" + name + "»", "");
     return { fertig: this.rest("files/fs/upload?uploadId=" + encodeURIComponent(up.uploadId) + "&wait=true") };
   },
 
@@ -118,11 +187,11 @@ const TC = {
 
   /* Alle Dateien des Projekts: [{id, versionId, name, path, size, modifiedOn, modifiedBy, parentId}] */
   async listAllFiles(onProgress) {
-    const files = [], queue = [{ id: await this.getRootId(), path: "" }]; let done = 0;
+    const files = [], queue = [{ id: await this.getRootId(), path: "" }]; let done = 0, fehler = null;
     this.folders = [];
     const one = async f => {
       let items = [];
-      try { items = await this.items(f.id) || []; } catch (e) { console.warn(e); }
+      try { items = await this.items(f.id) || []; } catch (e) { if (!f.path || e.status === 401 || e.status === 0) { queue.length = 0; if (!fehler) fehler = e; return; } console.warn(e); }
       for (const i of items) {
         if (i.type === "FOLDER") { queue.push({ id: i.id, path: f.path + i.name + "/" }); this.folders.push({ id: i.id, path: f.path + i.name + "/" }); }
         else files.push({ id: i.id, versionId: i.versionId, name: i.name, path: f.path, size: i.size, hash: i.hash || i.md5 || "", revision: typeof i.revision === "number" ? i.revision : (parseInt(i.revision, 10) || null), modifiedOn: i.modifiedOn, modifiedBy: i.modifiedBy, parentId: f.id });
@@ -137,18 +206,29 @@ const TC = {
       };
       next();
     });
+    if (fehler) throw fehler; /* oberster Ordner nicht lesbar, Zugriff abgelaufen oder keine Verbindung: melden statt eine leere Liste zeigen */
     this.lastFiles = files; return files;
   },
 
   /* Ordner unter «00_BS-Extensions/Prüfung und Freigabe/…» suchen oder anlegen (names: Unterordner in dieser Reihenfolge) */
-  _sub: {},
+  _sub: {}, _subQ: {},
+  /* Ordner in einem Ordner suchen oder anlegen. Meldet Trimble Connect beim Anlegen «gibt es schon» (409 DUPLICATE_NAME: ein anderes Fenster oder eine andere Person war schneller),
+     wird der vorhandene Ordner genommen. */
+  async ordnerIn(parentId, name, create) {
+    const such = async () => (await this.items(parentId) || []).find(i => i.type === "FOLDER" && i.name === name) || null;
+    let f = await such(); if (f || !create) return f;
+    try { return await this.rest("folders", { method: "POST", body: { name, parentId } }); }
+    catch (e) { if (e && (e.status === 409 || e.code === "DUPLICATE_NAME")) { for (const p of [0, 600, 1500]) { if (p) await new Promise(r => setTimeout(r, p)); f = await such(); if (f) return f; } } throw e; }
+  },
+  /* Jeder Ordner wird je Sitzung nur einmal gesucht bzw. angelegt: Gleichzeitige Aufrufe warten auf denselben Vorgang (keine doppelten Ordner, kein «gibt es schon»). */
   async dataSub(names, create) {
     const path = [this.DATA_FOLDER, this.EXT_FOLDER].concat(names || []); let cur = { id: await this.getRootId() }, key = "";
     for (const name of path) {
       key += "/" + name;
       if (!this._sub[key]) {
-        let f = (await this.items(cur.id) || []).find(i => i.type === "FOLDER" && i.name === name);
-        if (!f && create) f = await this.rest("folders", { method: "POST", body: { name, parentId: cur.id } });
+        const k = key + (create ? "|c" : "|s"), parent = cur.id;
+        if (!this._subQ[k]) this._subQ[k] = this.ordnerIn(parent, name, create).finally(() => { delete this._subQ[k]; });
+        const f = await this._subQ[k];
         if (!f) return null;
         this._sub[key] = f;
       }
@@ -171,7 +251,7 @@ const TC = {
     if (f) hit = (await this.items(f.id)).find(i => i.type !== "FOLDER" && i.name === name);
     if (!hit) { const o = await this.oldFolder(); if (o) hit = (await this.items(o.id)).find(i => i.type !== "FOLDER" && i.name === name); }
     if (!hit) return null;
-    const res = await fetch(await this.downloadUrl(hit.id)); if (!res.ok) throw new Error("Download HTTP " + res.status);
+    const res = await this._fetch(await this.downloadUrl(hit.id), undefined, "GET", "Download «" + name + "»"); if (!res.ok) throw this.fehler(res.status, "GET", "Download «" + name + "»", "");
     return res.json();
   },
   async writeJson(name, obj) {
@@ -179,7 +259,7 @@ const TC = {
     return this.uploadText(f.id, name, JSON.stringify(obj, null, 1));
   },
   async downloadBytes(fileId, versionId) {
-    const res = await fetch(await this.downloadUrl(fileId, versionId)); if (!res.ok) throw new Error("Download HTTP " + res.status);
+    const res = await this._fetch(await this.downloadUrl(fileId, versionId), undefined, "GET", "Download " + fileId); if (!res.ok) throw this.fehler(res.status, "GET", "Download " + fileId, "");
     return new Uint8Array(await res.arrayBuffer());
   },
 
@@ -232,7 +312,8 @@ const TC = {
       try {
         const parts = String(path).split("."); let obj = this.api;
         if (parts.length !== 2 || !["project", "user", "viewer", "extension"].includes(parts[0])) throw new Error("Nicht erlaubt: " + path);
-        if (path === "extension.requestPermission") return reply({ ok: true, result: await this.getToken() });
+        /* Das Fenster meldet, welcher Zugriff abgelehnt wurde: Ist es auch unserer, wird er neu geholt – sonst genügt unser (neuerer) Zugriff */
+        if (path === "extension.requestPermission") { const ab = args && args[1] && args[1].abgelehnt; return reply({ ok: true, result: ab ? await this.neuerZugriff(ab) : await this.getToken() }); }
         obj = obj[parts[0]];
         reply({ ok: true, result: await obj[parts[1]].apply(obj, args || []) });
       } catch (e) { reply({ ok: false, error: (e && e.message) || String(e) }); }
@@ -249,6 +330,8 @@ const TC = {
    Zeigt den Kanal neben der Versionsnummer und im Testkanal einen schmalen Balken. ---- */
 TC.kanal = /\/stabil\//.test(location.pathname) ? "stabil" : /\/archiv\/v[\d.]+\//.test(location.pathname) ? "archiv" : "test";
 TC.kanalText = { stabil: "Stabile Version", test: "Testversion", archiv: "Archivierte Version" }[TC.kanal];
+/* Name im Menü von Trimble Connect: Im Testkanal mit «(Test)», damit sich die Kanäle unterscheiden lassen, wenn beide eingebunden sind */
+TC.menuTitel = t => t + (TC.kanal === "test" ? " (Test)" : TC.kanal === "archiv" ? " (Archiv)" : "");
 /* Versionsnummer «Haupt.Stand.Korrektur» (z. B. 0.125.0; vor der Umstellung nur der Stand, z. B. 124). Als Zahl vergleichbar: Haupt × 1 000 000 + Stand × 1000 + Korrektur. */
 TC.appVersionText = () => { const m = /Version ([\d.]+\d)/.exec((document.getElementById("ver") || {}).textContent || ""); return m ? m[1] : ""; };
 TC.verZahl = t => { const p = String(t || "").split(".").map(x => parseInt(x, 10) || 0); return p.length === 1 ? p[0] * 1000 : p[0] * 1e6 + (p[1] || 0) * 1000 + (p[2] || 0); };

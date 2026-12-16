@@ -92,13 +92,15 @@ const CLASHSET = {
     const zelle = (z, i, j) => {
       if (j < i) return '<td class="lo"></td>';
       /* Gezählt werden nur wirksame Regeln: eingeschaltet und mit Bedingungen in beiden Gruppen. Eine leere Regel erfasst keine Bauteile und prüft darum nichts. */
-      const rs = N.filter(r => z.regeln.includes(r.name)), a = rs.filter(wirkt).length, leer = rs.filter(r => r.active && !wirkt(r)).length; if (a) felder++;
-      const t = rs.length ? rs.map(r => (!r.active ? "(aus) " : wirkt(r) ? "" : "(leer, prüft nichts) ") + r.name).join("\n") + "\n\nKlick: Regel öffnen" : "Keine Regel. Klick: Regel für dieses Paar erstellen";
-      return '<td><button class="mx' + (a ? " on" : rs.length ? " aus" : "") + '" data-clmx="' + esc(z.a) + '|' + esc(z.b) + '" title="' + esc(t) + '">' + (a ? a + (a === 1 ? " Regel" : " Regeln") : leer ? "leer" : rs.length ? "aus" : "–") + '</button></td>';
+      /* Grün und gezählt wird nur ein Paar VERSCHIEDENER Fachmodelle mit mindestens einer wirksamen Regel. Die Diagonale (z. B. BET × BET: innerhalb desselben Fachmodells)
+         bleibt neutral – sie zeigt nicht, dass zwei Fachbereiche gegeneinander geprüft werden. */
+      const rs = N.filter(r => z.regeln.includes(r.name)), a = rs.filter(wirkt).length, leer = rs.filter(r => r.active && !wirkt(r)).length, dg = z.a === z.b; if (a && !dg) felder++;
+      const t = (dg ? "Innerhalb desselben Fachmodells – zählt nicht als geprüftes Paar.\n" : "") + (rs.length ? rs.map(r => (!r.active ? "(aus) " : wirkt(r) ? "" : "(leer, prüft nichts) ") + r.name).join("\n") + "\n\nKlick: Regel öffnen" : "Keine Regel. Klick: Regel für dieses Paar erstellen");
+      return '<td><button class="mx' + (a && !dg ? " on" : a && dg ? " dg" : rs.length ? " aus" : "") + '" data-clmx="' + esc(z.a) + '|' + esc(z.b) + '" title="' + esc(t) + '">' + (a ? a + (a === 1 ? " Regel" : " Regeln") : leer ? "leer" : rs.length ? "aus" : "–") + '</button></td>';
     };
     this.$("clMatrix").innerHTML = F.length ? '<div class="clmxw"><table class="clmx"><tr><th></th>' + F.map(f => '<th title="' + esc(f.name) + '">' + esc(f.k) + '</th>').join("") + '</tr>' +
       M.zeilen.filter(z => F.some(f => f.k === z.fach)).map((z, i) => '<tr><th title="' + esc(F[i].name) + '">' + esc(z.fach) + (F[i].name ? ' <span class="mut">' + esc(F[i].name) + '</span>' : '') + '</th>' + z.zellen.filter(x => F.some(f => f.k === x.b)).map((x, j) => zelle(x, i, j)).join("") + '</tr>').join("") + '</table></div>' +
-      '<p class="small mut" style="margin:6px 0 0">Feld = Anzahl wirksamer Regeln für dieses Paar von Fachmodellen (eingeschaltet und mit Bedingungen in beiden Gruppen; «leer» = Regel ohne Bedingungen, sie prüft nichts). Die Diagonale steht für die Prüfung innerhalb eines Fachmodells. Klick auf ein Feld öffnet die Regel oder erstellt eine neue.' + (fuerAlle ? ' ' + fuerAlle + (fuerAlle === 1 ? " Regel gilt" : " Regeln gelten") + ' für alle Fachmodelle und zählt in jedem Feld mit.' : '') + '</p>'
+      '<p class="small mut" style="margin:6px 0 0">Feld = Anzahl wirksamer Regeln für dieses Paar von Fachmodellen (eingeschaltet und mit Bedingungen in beiden Gruppen; «leer» = Regel ohne Bedingungen, sie prüft nichts). Die Diagonale steht für die Prüfung innerhalb eines Fachmodells; sie ist nie grün und zählt nicht als geprüftes Paar. Grün sind nur Paare zweier Fachmodelle mit wirksamer Regel. Klick auf ein Feld öffnet die Regel oder erstellt eine neue.' + (fuerAlle ? ' ' + fuerAlle + (fuerAlle === 1 ? " Regel gilt" : " Regeln gelten") + ' für alle Fachmodelle und zählt in jedem Feld mit.' : '') + '</p>'
       : '<div class="empty">Der Modellplan enthält noch keine Fachmodelle (Spalte «Fachmodell …»). Regeln ohne Fachmodell-Paar gelten für alle Modelle.</div>';
     this.set("stClMatrix", "mut2", F.length ? F.length + " Fachmodelle · " + felder + (felder === 1 ? " Feld" : " Felder") + " mit Prüfung" : "kein Fachmodell");
   },

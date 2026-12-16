@@ -47,9 +47,17 @@ const CLASHSTATE = {
     if (!n) return "keine Kollision";
     return [z.unbeurteilt ? z.unbeurteilt + " zu beurteilen" : "", z.offen + " offen", z.akzeptiert + " akzeptiert", z.fehlalarm + " Fehlalarm"].filter(Boolean).join(" · ");
   },
-  /* Abgeschlossene Kollisionsprüfungen einer Fassung, älteste zuerst: [{ ts, user, stage, offen, akzeptiert, fehlalarm, unbeurteilt, event }] */
+  /* Zwischenstand: Ein Kollisionslauf, der beim Melden mit noch zu Beurteilendem mitgespeichert wurde, ist KEINE abgeschlossene Prüfung.
+     Erkannt am Feld zwischenstand im Inhalt – oder robust: noch zu Beurteilendes (u > 0) ohne ausdrückliches «abgeschlossen» (auch solange der Inhalt noch nicht gelesen ist). */
+  istZwischenstand(e) {
+    const c = e && e.content, z = this.parseValue(e && e.value);
+    if (c && c.zwischenstand) return true;
+    return !!z && z.unbeurteilt > 0 && !(c && c.abgeschlossen === true);
+  },
+  /* Gespeicherte Kollisionsprüfungen einer Fassung, älteste zuerst: [{ ts, user, stage, offen, akzeptiert, fehlalarm, unbeurteilt, zwischenstand, event }]
+     (auch Zwischenstände – als abgeschlossen zählen nur die ohne zwischenstand, siehe zustand) */
   checksOf(keys, fassungen, events) {
-    return (events || PROC.events).filter(e => e.type === this.TYPE && keys.includes(e.fileId) && (!fassungen || fassungen.includes(e.versionId))).map(e => { const z = this.parseValue(e.value); return z ? Object.assign({ ts: e.ts, user: e.user, stage: e.stage, event: e }, z) : null; }).filter(Boolean);
+    return (events || PROC.events).filter(e => e.type === this.TYPE && keys.includes(e.fileId) && (!fassungen || fassungen.includes(e.versionId))).map(e => { const z = this.parseValue(e.value); return z ? Object.assign({ ts: e.ts, user: e.user, stage: e.stage, event: e, zwischenstand: this.istZwischenstand(e) }, z) : null; }).filter(Boolean);
   },
   lastCheck(keys, fassungen) { return this.checksOf(keys, fassungen).pop() || null; },
 
@@ -91,7 +99,8 @@ const CLASHSTATE = {
   zustand(cfg, row, rows, opt) {
     const leer = { art: "", last: null, alt: null, eigen: false, gruende: [], offen: 0 }, o = opt || {};
     if (!row || (row.art || "Modell") !== "Modell" || !row.file) return leer;
-    const alle = this.checksOf(row.keys, null, o.events), fs = o.fassungen || row.fassungen || [], hier = alle.filter(c => fs.includes(c.event.versionId));
+    /* Zwischenstände zählen nicht als abgeschlossene Prüfung (auch nicht in der Pflicht-Stufe) */
+    const alle = this.checksOf(row.keys, null, o.events).filter(c => !c.zwischenstand), fs = o.fassungen || row.fassungen || [], hier = alle.filter(c => fs.includes(c.event.versionId));
     const last = hier.pop() || null, alt = last || o.fassungen ? null : alle.pop() || null;
     if (!last) return Object.assign(leer, { art: alt ? "veraltet" : "fehlt", alt, eigen: !!alt });
     const gruende = o.fassungen ? [] : this.veraltetDurch(cfg, row, rows, last), offen = last.offen + last.unbeurteilt;
@@ -249,7 +258,7 @@ const CLASHSTATE = {
       b.length ? b.length + (b.length === 1 ? " Beurteilung" : " Beurteilungen") + " als " + art + (nGes ? " · " + nGes + " gesammelt übernommen" : "") + (nUeb ? " · " + nUeb + (nUeb === 1 ? " Vorschlag übernommen" : " Vorschläge übernommen") : "") : "",
       c.zahlen && c.zahlen.behoben ? c.zahlen.behoben + " behoben" : "", c.zahlen && c.zahlen.wiederDa ? c.zahlen.wiederDa + " wieder da" : "",
       c.ergebnisDatei ? "Ergebnis: " + c.ergebnisDatei : "", c.bericht ? "Excel: " + c.bericht : ""].filter(Boolean).join(" · ");
-    return ["Kollisionsprüfung abgeschlossen" + (c.stufe ? " («" + c.stufe + "», " + art + ")" : stName && e.stage !== "clash" ? " («" + stName(e.stage) + "»)" : ""), this.zahlenText(z), mehr];
+    return [(this.istZwischenstand(e) ? "Kollisionsprüfung: Zwischenstand gespeichert" : "Kollisionsprüfung abgeschlossen") + (c.stufe ? " («" + c.stufe + "», " + art + ")" : stName && e.stage !== "clash" ? " («" + stName(e.stage) + "»)" : ""), this.zahlenText(z), mehr];
   },
   /* Hinweis im Detailfenster: letzte Kollisionsprüfung dieser Version */
   hinweisHtml(cfg, row, fmtTime, rows) {

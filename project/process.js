@@ -67,12 +67,14 @@ const PROC = {
     return { ts: Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6], +m[7]), fileId: p[1], versionId: p[2], stage: p[3], type: p[4], value: p[5], user: p[6], itemId: item.id, name: item.name };
   },
 
+  /* Der Protokollordner wird je Sitzung nur einmal gesucht bzw. angelegt: Gleichzeitige Einträge (z. B. mehrere Dokumente als Bestand) warten auf denselben Vorgang,
+     statt den Ordner mehrfach anzulegen (sonst «gibt es schon», HTTP 409). */
   async getFolder(create) {
     if (this.folder) return this.folder;
-    const data = await TC.getDataFolder(create); if (!data) return null;
-    let f = (await TC.items(data.id)).find(i => i.type === "FOLDER" && i.name === this.FOLDER);
-    if (!f && create) f = await TC.rest("folders", { method: "POST", body: { name: this.FOLDER, parentId: data.id } });
-    return (this.folder = f || null);
+    const k = create ? "_gfC" : "_gfS";
+    if (!this[k]) this[k] = (async () => { const data = await TC.getDataFolder(create); return data ? TC.ordnerIn(data.id, this.FOLDER, create) : null; })().finally(() => { this[k] = null; });
+    const f = await this[k]; if (f && !this.folder) this.folder = f;
+    return this.folder || null;
   },
   async load() {
     const f = await this.getFolder(false);
@@ -87,6 +89,13 @@ const PROC = {
     for (const [n, e] of this._pend) { if (da.has(n) || (!e.pending && Date.now() - e.ts > 300000)) this._pend.delete(n); else evs.push(e); }
     this.events = evs.sort((a, b) => a.ts - b.ts);
     return this.events;
+  },
+  /* Protokoll lesen, wenn der letzte Stand älter ist als maxAlter (ms): Ein eben begonnenes oder eben beendetes Lesen wird mitbenutzt. Damit kann das Lesen schon beim Klick
+     beginnen (gleichzeitig mit den Rückfragen vor dem Melden), statt erst danach – ohne dass mit einem alten Stand gespeichert wird. */
+  loadFrisch(maxAlter) {
+    const l = this._lf; if (l && (l.laeuft || Date.now() - l.ts <= (maxAlter || 0))) return l.p;
+    const x = { laeuft: true, ts: 0 }; x.p = this.load().then(r => { x.laeuft = false; x.ts = Date.now(); return r; }, e => { x.laeuft = false; if (this._lf === x) this._lf = null; throw e; });
+    this._lf = x; return x.p;
   },
   /* ---- Arbeiten im Hintergrund: Der Klick ist bestätigt, sobald der Eintrag übertragen ist; Aufgaben, Kennungen und Listen folgen danach.
      Unten rechts steht, was noch läuft; Fehler bleiben stehen, bis sie geschlossen werden. ---- */
@@ -117,9 +126,13 @@ const PROC = {
   },
   /* Eintrag ins Protokoll. Standard: zurück, sobald der Inhalt übertragen ist; die Bestätigung von Trimble Connect folgt im Hintergrund.
      opt.wait: erst zurück, wenn andere den Eintrag sehen (für die Sperre beim Abgeben).
-     Sichere Einträge (SICHER: Abgeben, Übersteuern, Prüfung melden; oder opt.sicher): erst zurück, wenn Trimble Connect den Eintrag bestätigt hat UND die Datei im Protokollordner
-     gelistet ist. Sonst wird einmal neu geschrieben; gelingt auch das nicht, gibt es einen Fehler – der Eintrag gilt dann als nicht gespeichert und erscheint nirgends. */
-  SICHER: new Set(["adone", "alink", "arest", "ovr", "vote"]), PRUEF_PAUSEN: [0, 700, 1500, 3000],
+     Sichere Einträge (SICHER: Abgeben, Übersteuern; oder opt.sicher): erst zurück, wenn Trimble Connect den Eintrag bestätigt hat UND die Datei im Protokollordner
+     gelistet ist. Sonst wird einmal neu geschrieben; gelingt auch das nicht, gibt es einen Fehler – der Eintrag gilt dann als nicht gespeichert und erscheint nirgends.
+     «Prüfung melden» (vote) wartet nur die Bestätigung ab (opt.wait): Das Nachsehen im Protokollordner läuft danach im Hintergrund (nachsehen); fehlt der Eintrag, wird er einmal
+     neu geschrieben, und gelingt das nicht, erscheint eine bleibende rote Meldung mit dem Namen des Dokuments (onVerlust). */
+  SICHER: new Set(["adone", "alink", "arest", "ovr"]), PRUEF_PAUSEN: [0, 700, 1500, 3000],
+  /* Meldung, wenn ein schon bestätigter Eintrag im Hintergrund doch fehlt: onVerlust(text) zeigt sie an (Projekt-Extension: bleibende Meldung oben) und gibt true zurück; sonst steht sie unten rechts. */
+  onVerlust: null,
   /* Ist die Datei im Protokollordner gelistet? Ein paar Versuche mit kurzer Pause (Trimble Connect listet neue Dateien manchmal erst nach einem Moment). */
   async gelistet(folderId, name, kurz) {
     for (const p of kurz ? this.PRUEF_PAUSEN.slice(0, 2) : this.PRUEF_PAUSEN) {
@@ -144,7 +157,7 @@ const PROC = {
     const name = [this.stamp(now), ev.fileId, ev.versionId, ev.stage, ev.type, ev.value || "x", TC.user.id, "json"].join(".");
     const body = JSON.stringify(Object.assign({ zeit: now.toISOString(), von: TC.user.email }, this.realId && TC.user.id !== this.realId ? { test: true, ausgefuehrtVon: this.nameOf(this.realId) } : {}, content || {}), null, 1), was = (content && content.datei ? content.datei + " · " : "") + (this.WAS[ev.type] || ev.type);
     let up; try { up = await TC.uploadTextFast(f.id, name, body); }
-    catch (x) { if (/^HTTP 403/.test(String(x && x.message))) throw new Error("Trimble Connect hat das Speichern im Ordner der Extension abgelehnt («" + TC.DATA_PATH + "/" + this.FOLDER + "», Ordner-ID " + f.id + ", Projekt «" + ((TC.project || {}).name || "?") + "», angemeldet als " + ((TC.user || {}).email || "?") + "). Es wurde nichts gespeichert. Meist fehlt dem Konto das Schreibrecht in diesem Ordner. Meldung von Trimble Connect: " + String(x.message).slice(0, 200)); throw x; }
+    catch (x) { if (TC.istStatus(x, 403)) throw new Error("Trimble Connect hat das Speichern im Ordner der Extension abgelehnt («" + TC.DATA_PATH + "/" + this.FOLDER + "», Ordner-ID " + f.id + ", Projekt «" + ((TC.project || {}).name || "?") + "», angemeldet als " + ((TC.user || {}).email || "?") + "). Es wurde nichts gespeichert. Meist fehlt dem Konto das Schreibrecht in diesem Ordner. (" + TC.uhr() + " Uhr)"); throw x; }
     const e = { ts: now.getTime(), fileId: ev.fileId, versionId: ev.versionId, stage: ev.stage, type: ev.type, value: ev.value || "x", user: TC.user.id, itemId: null, name, content: content || {}, pending: true };
     const idOf = r => (r && (r.fileId || (r.file && r.file.id))) || null;
     if (sicher) {
@@ -166,7 +179,8 @@ const PROC = {
   _chk: [], _chkT: null, PRUEF_WARTEN: 2500,
   nachsehen(folderId, x) {
     this._chk.push(x); if (this._chkT) return;
-    this._chkT = setTimeout(() => { this._chkT = null; const l = this._chk.splice(0); this.nachsehenLauf(folderId, l).catch(err => { console.warn("Protokoll prüfen", err); this._bg.errs.push("Protokoll: " + String((err && err.message) || err).slice(0, 400)); this.bgShow(); try { if (this.onBgIdle && !this._bg.n) this.onBgIdle(); } catch (e2) { console.warn(e2); } }); }, this.PRUEF_WARTEN);
+    this._chkT = setTimeout(() => { this._chkT = null; const l = this._chk.splice(0); this._chkLauf = this.nachsehenLauf(folderId, l).catch(err => { console.warn("Protokoll prüfen", err); const text = String((err && err.message) || err).slice(0, 500); let gezeigt = false; try { gezeigt = !!(this.onVerlust && this.onVerlust(text)); } catch (e2) { console.warn(e2); }
+      if (!gezeigt) { this._bg.errs.push("Protokoll: " + text.slice(0, 400)); this.bgShow(); } try { if (this.onBgIdle && !this._bg.n) this.onBgIdle(); } catch (e2) { console.warn(e2); } }); }, this.PRUEF_WARTEN);
   },
   async nachsehenLauf(folderId, l) {
     let fehlt = l;
@@ -185,11 +199,30 @@ const PROC = {
   },
   /* Bezeichnung eines Eintrags in Fehlermeldungen */
   WAS: { adone: "Abgabe", alink: "Links nachliefern", arest: "Wiederherstellen", ovr: "Übersteuern", vote: "Prüfung melden", close: "Stufe abschliessen", undo: "Zurücksetzen", notify: "Benachrichtigung", arel: "Freigabe für die Abgabe", asub: "Einreichen", apin: "Vormerken", afor: "Abgabe wählen", askip: "Aus Paket nehmen", alock: "Abgeben beginnen", best: "Bestand", alauf: "Prüfung läuft für die Abgabe", aum: "Andere Abgabe" },
+  /* Inhalt eines Eintrags lesen (einmal, dann gemerkt). Ist die Datei im Moment nicht lesbar – Trimble Connect lehnt das Lesen frischer Dateien anfangs mit HTTP 403 ab –,
+     wird NICHTS gemerkt: Das Ergebnis ist dann ein leerer Inhalt nur für diesen Aufruf, und später wird nochmals gelesen (frühestens nach einigen Sekunden, damit ein Fenster
+     mit vielen Einträgen Trimble Connect nicht bestürmt). ohneInhalt(ev) sagt, ob die Einzelheiten noch fehlen. Nur «gibt es nicht» (404) und unlesbarer Inhalt gelten endgültig als leer. */
+  LEER_PAUSE: 8000,
   async content(ev) {
     if (ev.content) return ev.content;
-    try { const r = await fetch(await TC.downloadUrl(ev.itemId)); ev.content = r.ok ? await r.json() : {}; } catch (e) { ev.content = {}; }
-    return ev.content;
+    if (ev._lade) return ev._lade;
+    if (ev._leerBis && Date.now() < ev._leerBis) return {};
+    ev._lade = (async () => {
+      try {
+        if (!ev.itemId) throw new Error("Eintrag ist noch nicht bestätigt");
+        const r = await fetch(await TC.downloadUrl(ev.itemId));
+        if (r.ok) { try { ev.content = await r.json(); } catch (e) { ev.content = {}; } ev._leer = 0; return ev.content; }
+        if (r.status === 404) { ev.content = {}; return ev.content; }
+        throw new Error("Inhalt nicht lesbar (HTTP " + r.status + ")");
+      } catch (e) {
+        if (TC.istStatus(e, 404)) { ev.content = {}; return ev.content; }
+        ev._leer = (ev._leer || 0) + 1; ev._leerBis = Date.now() + Math.min(60000, this.LEER_PAUSE * ev._leer); return {};
+      } finally { ev._lade = null; }
+    })();
+    return ev._lade;
   },
+  ohneInhalt(ev) { return !!ev && !ev.content && !!ev._leer; },
+  OHNE_INHALT: "Einzelheiten noch nicht verfügbar",
 
   /* Kürzel aus dem Modellplan: «Pira/Log», «(Fur)» -> ["Pira", "Log"], ["Fur"] */
   kuerzel(text) { return String(text || "").split(/[\/,;]+/).map(s => s.replace(/[()]/g, "").trim()).filter(s => /[A-Za-zÀ-ÿ]/.test(s)); },
@@ -284,6 +317,15 @@ const PROC = {
     d.querySelector("button").onclick = () => d.close(); d.onclose = () => d.remove();
     document.body.appendChild(d); d.showModal();
   },
+  /* IDS-Prüfung, die zu dieser Stufe gehört: die letzte der Person vor ihrer Meldung in dieser Stufe (und nach ihrer Meldung in einer früheren Stufe).
+     In der laufenden Stufe ohne Meldung nur eine Prüfung, die nach der letzten Meldung der Person entstand – nicht die aus einer früheren Stufe. */
+  idsFuer(checks, p, st, u, laufend) {
+    const meine = (checks || []).filter(c => c.user === u).sort((a, b) => a.ts - b.ts), v = st.votes[u];
+    const andere = p.stages.filter(s => s !== st).map(s => s.votes[u]).filter(Boolean).map(x => x.ts);
+    if (v) { const von = Math.max(0, ...andere.filter(t => t < v.ts)); return meine.filter(c => c.ts > von && c.ts <= v.ts).pop() || null; }
+    if (!laufend) return null;
+    const von = Math.max(0, ...andere); return meine.filter(c => c.ts > von).pop() || null;
+  },
   /* Kompakte Stufenanzeige mit Kreisen; bei mehreren Personen je ein kleiner Kreis pro Person */
   stepsHtml(p, fmtDate, checks) {
     const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -294,8 +336,8 @@ const PROC = {
       let h = '<div class="st" title="' + esc(st.name + ": " + txt) + '"><span class="ci ' + k + '">' + (sym[k] || (i + 1)) + '</span><div><b>' + esc(st.name) + '</b><span class="mut">' + esc(txt) + '</span>';
       /* Wer hat geprüft – mit Zugang zur Bemerkung und zum BCF */
       const who = (st.bestand ? [] : st.persons).map(u => {
-        const v = st.votes[u], pk = v ? vk[v.value] || "" : "", c = v && v.content ? v.content : {}, ck = (checks || []).find(x => x.user === u);
-        return '<span title="' + esc(this.nameOf(u) + ": " + (v ? this.VOTES[v.value] : "noch offen")) + '"><i class="ci s ' + pk + '">' + (sym[pk] || "") + '</i>' + esc(this.shortName(u)) +
+        const v = st.votes[u], pk = v ? vk[v.value] || "" : "", c = v && v.content ? v.content : {}, ck = this.idsFuer(checks, p, st, u, i === p.index && p.status === "running");
+        return '<span title="' + esc(this.nameOf(u) + ": " + (v ? this.VOTES[v.value] : st.complete ? "nicht geprüft" : "noch offen")) + '"><i class="ci s ' + pk + '">' + (sym[pk] || "") + '</i>' + esc(this.shortName(u)) +
           (c.kommentar ? ' <button class="lk" data-note="' + esc(c.kommentar) + '" data-who="' + esc(this.nameOf(u) + " · " + st.name) + '" title="Bemerkung anzeigen">Bemerkung</button>' : '') +
           (c.bcf && c.bcf.guid ? ' <button class="lk" data-bcf="' + esc(c.bcf.guid) + '" title="' + esc("BCF öffnen: " + (c.bcf.titel || "")) + '">BCF</button>' : '') +
           (ck ? ' <button class="lk" data-ids="' + ck.ts + '|' + esc(ck.user) + '" title="' + esc("IDS-Prüfung im 3D-Viewer ansehen: " + ck.pass + " bestanden, " + ck.fail + " nicht bestanden") + '">IDS</button>' : '') + '</span>';
@@ -369,7 +411,11 @@ const PROC = {
        schon abgegeben wurde oder die Prüfung der aktuellen Version für sie läuft (Termin im Modellplan gelöscht): Merkmal terminFehlt. */
     const hatT = a => (row.dates || {})[a.col] != null, best0 = !row.file ? [] : this.bestList(row);
     const belegt = a => evs.some(e => e.stage === a.key && (e.type === "adone" || (isCur(e.versionId) && /^(arel|asub|afor|apin|alauf|aum|ovr)$/.test(e.type)))) || best0.some(e => e.stage === a.key && /^(abg|frei)$/.test(this.bestArt(e)));
-    if (!all.some(hatT)) return done(null);
+    /* Fehlen ALLE Termine, bleiben erfolgte Abgaben und die laufende Prüfung trotzdem sichtbar («Termin fehlt im Modellplan»). «Ohne Termin» (einzeln abgeben) gilt nur,
+       wenn noch keine Abgabe läuft oder festgehalten ist – oder wenn das Dokument bisher nur einzeln «ohne Termin» abgegeben wurde (Merkmal o: der fehlende Termin ist dort gewollt). */
+    if (!all.some(hatT)) { const ohneT = e => e.type === "adone" && /^d\d{8}[a-z]*o/.test(String(e.value || ""));
+      const fest = a => evs.some(e => e.stage === a.key && ((e.type === "adone" && !ohneT(e)) || (isCur(e.versionId) && /^(arel|asub|afor|apin|alauf|aum|ovr)$/.test(e.type)))) || best0.some(e => e.stage === a.key && /^(abg|frei)$/.test(this.bestArt(e)));
+      if (!all.some(fest)) return done(null); }
     const list = all.filter(a => hatT(a) || belegt(a)).map(a => hatT(a) ? { key: a.key, name: a.name || "Abgabe", termin: row.dates[a.col], stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" }
       : { key: a.key, name: a.name || "Abgabe", termin: null, terminFehlt: true, stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" });
     if (!list.length) return done(null);
@@ -458,6 +504,10 @@ const PROC = {
   },
   /* «andere Abgabe …»: Die aktuelle Version läuft für eine spätere Abgabe weiter (Ereignis aum); die bisherigen Prüfungen zählen dafür mit */
   abgUm(row, key) { return this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "aum" }, { datei: row.datei }); },
+  /* Offene Aufgaben der laufenden Stufe (Personen, die noch nicht gemeldet haben): { Benutzer: Aufgaben-ID } */
+  async offeneTodos(cfg, row) { const p = this.state(cfg, row), st = p.status === "running" ? p.stages[p.index] : null; if (!st || !((st.notifies || []).length || st.notify)) return {}; const all = await this.stageTodos(st), out = {}; for (const u of st.persons) if (!st.votes[u] && all[u]) out[u] = all[u]; return out; },
+  /* Kommentar in bestehende Aufgaben schreiben (z. B. «läuft jetzt für …»): Die Aufgabe behält in Trimble Connect ihren Titel, der Kommentar sagt, was neu gilt. Gibt die Anzahl zurück. */
+  async todoHinweis(ids, text) { let n = 0; await Promise.all(Object.values(ids || {}).map(async id => { try { await TC.rest("comments", { method: "POST", body: { objectId: id, objectType: "TODO", description: text } }); n++; } catch (e) { console.warn("Kommentar in der Aufgabe", e); } })); return n; },
   abgSubmit(row, key) { return this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "asub" }, { datei: row.datei }); },
   abgPin(row, key, fassung) { return this.write({ fileId: row.key, versionId: fassung, stage: key, type: "apin" }, { datei: row.datei }); },
   async abgFor(row, key) { const e = await this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "afor" }, { datei: row.datei }); this.bg("Aufgabe «Abgabe wählen» schliessen", () => this.wahlClose(row)); return e; },
@@ -507,7 +557,7 @@ const PROC = {
       /* IFC mit Dokumentnamen: Links eintragen und das angepasste Modell hochladen; sonst die Version unverändert kopieren */
       if (this.linkOn(cfg) && /\.ifc$/i.test(row.file.name)) { const lc = await this.linkCopy(cfg, row, a.zielOrdnerId, fid, ver); if (lc) { links = lc.links; if (lc.up) res = { id: lc.up.fileId || (lc.up.file && lc.up.file.id) || null }; } }
       try { if (!res) res = await TC.rest("files", { method: "POST", body: { parentId: fid, parentType: "FOLDER", fromFileVersionId: ver, mergeExisting: true } }); }
-      catch (e) { if (/^HTTP 403/.test(e.message)) { this._zr[a.zielOrdnerId] = { ok: false, ts: Date.now() }; throw new Error(this.NO_WRITE(t.path)); } throw e; }
+      catch (e) { if (TC.istStatus(e, 403)) { this._zr[a.zielOrdnerId] = { ok: false, ts: Date.now() }; throw new Error(this.NO_WRITE(t.path)); } throw e; }
       zielPfad = t.path; ziel = await this.zielDatei(fid, row.file.name, res);
     }
     /* Begleitdateien (gleicher Plan in anderem Format, z. B. DWG zum PDF) gehen mit, wenn die aktuelle Version abgegeben wird */
@@ -567,7 +617,9 @@ const PROC = {
      Ereignis best (Stufe = Schlüssel der Abgabe oder «all»); Wert: abg = vor Einführung abgegeben · frei = vor Einführung freigegeben · nicht = nicht übernehmen · zur = Übernahme zurückgenommen;
      danach d<JJJJMMTT> = Stichtag und am Schluss k, wenn Kennungen gewünscht sind. Je Fassung gilt der letzte Eintrag; «zur» hebt ihn auf (gelöscht wird nichts).
      Für Bestand entstehen keine Aufgaben, es wird nichts kopiert und nichts am Zielordner verändert. */
-  BEST: { abg: "abgegeben (Bestand)", frei: "freigegeben (Bestand)", pruef: "normal prüfen", nicht: "nicht übernehmen" },
+  BEST: { abg: "abgegeben (Bestand)", frei: "freigegeben (Bestand)", pruef: "normal prüfen", nicht: "aus der Prüfung genommen" },
+  /* Was «aus der Prüfung nehmen» bedeutet (steht überall, wo man es wählen kann) */
+  BEST_NICHT: "Die Version erscheint grau, zählt in keiner Kennzahl und läuft nicht durch die Prüfung. Eine neue Version läuft normal.",
   bestArt(e) { const m = /^(abg|frei|nicht|zur)/.exec(String((e && e.value) || "")); return m ? m[1] : ""; },
   /* Stichtag eines Eintrags als Datum (TT.MM.JJJJ) */
   bestDatum(e) { const m = /d(\d{4})(\d\d)(\d\d)/.exec(String((e && e.value) || "")); return m ? m[3] + "." + m[2] + "." + m[1] : ""; },
@@ -605,9 +657,11 @@ const PROC = {
   },
   /* Vorschlag für den Anfangsstand eines Dokuments.
      o: { stichtag: Zeit (Beginn des Tages), ohneFund: frei | pruef, spalte: Titel der Spalte im Modellplan oder leer }, files: Dateiliste des Projekts, vers: Versionen unserer Datei [{ n, keys, date, versionId, size }] oder null
-     Ergebnis: { lage, art, abgKey, alt: { fassung, rev, tcVersionId, date, abgKey } | null, sicher: true | false | null, fund: Text, fundDatei, hinweis } */
+     Ergebnis: { lage, art, abgKey, alt: { fassung, rev, tcVersionId, date, abgKey } | null, sicher: true | false | null, abgAbgeleitet, fund: Text, fundDatei, hinweis }
+     Zwei getrennte Angaben: sicher = der INHALT ist sicher erkannt (z. B. gleicher Fingerabdruck wie unsere Version); abgAbgeleitet = die ABGABE ist nur aus dem Termin abgeleitet
+     (mehrere Abgaben teilen sich den Zielordner) – dann «Abgabe nach Termin – bitte prüfen», auch wenn der Inhalt sicher ist. */
   bestVorschlag(cfg, row, o, files, vers) {
-    const res = { lage: "", art: "pruef", abgKey: "", alt: null, sicher: null, fund: "–", fundDatei: null, hinweis: "", brauchtVersionen: false };
+    const res = { lage: "", art: "pruef", abgKey: "", alt: null, sicher: null, abgAbgeleitet: false, fund: "–", fundDatei: null, hinweis: "", brauchtVersionen: false };
     if (!row.file) { res.lage = "fehlt"; res.art = ""; res.fund = "–"; return res; }
     const f = row.file, ab = this.abgInfo(cfg, row), list = ab ? ab.list : [], tF = Date.parse(f.modifiedOn), nach = isFinite(tF) && tF >= o.stichtag /* am Stichtag oder später hochgeladen */, low = s => String(s || "").trim().toLowerCase();
     const vorTermin = l => l.filter(a => a.termin && a.termin <= o.stichtag + 864e5 - 1).pop() || l[0] || null;
@@ -622,6 +676,7 @@ const PROC = {
       if (/^(nicht|-|–|—)/i.test(zelle)) { res.lage = "spalte"; res.art = "nicht"; res.sicher = true; res.fund = "gemäss Modellplan: «" + zelle + "»"; return res; }
       res.hinweis = "Im Modellplan steht «" + zelle + "» – das passt zu keiner Abgabe" + (this.abgaben(cfg).some(x => low(x.name) === low(zelle)) ? " mit Termin für dieses Dokument" : "") + ". ";
     }
+    const hSpalte = !!res.hinweis; /* Spalte im Modellplan passt zu nichts: dann ist auch der Inhalt nicht sicher */
     /* 2. Kopie im Zielordner einer Abgabe (gleicher Dateiname, auch in Unterordnern) */
     const ziel = list.filter(a => a.zielOrdnerId).map(a => ({ a, fo: (TC.folders || []).find(x => x.id === a.zielOrdnerId) })).filter(x => x.fo);
     const kopien = (files || []).filter(x => low(x.name) === low(f.name) && x.id !== f.id && ziel.some(z => (x.path || "").startsWith(z.fo.path))).sort((x, y) => String(y.modifiedOn).localeCompare(String(x.modifiedOn)));
@@ -629,14 +684,14 @@ const PROC = {
     if (kopien.length) {
       const k = kopien.find(x => gleich(x, f) === true) || kopien[0], abs = ziel.filter(z => (k.path || "").startsWith(z.fo.path)).map(z => z.a), a = abs.length > 1 ? vorTermin(abs) : abs[0];
       const g = gleich(k, f), ohneFp = g === null, same = ohneFp ? (k.size != null && k.size === f.size) : g, dK = this.bestTT(k.modifiedOn);
-      res.abgKey = a.key; res.fundDatei = { id: k.id, versionId: k.versionId, pfad: k.path, revision: this.revNum(k), geaendert: k.modifiedOn || null };
+      res.abgKey = a.key; res.abgAbgeleitet = abs.length > 1; res.fundDatei = { id: k.id, versionId: k.versionId, pfad: k.path, revision: this.revNum(k), geaendert: k.modifiedOn || null };
       if (kopien.length > 1 && new Set(kopien.map(x => x.path)).size > 1) res.hinweis += "Mehrere Kopien in den Zielordnern gefunden. ";
       if (abs.length > 1 && !abs.some(x => x.termin && x.termin <= o.stichtag + 864e5 - 1)) res.hinweis += "Mehrere Abgaben teilen sich diesen Ordner, keine hat einen Termin vor dem Stichtag. ";
-      if (same) { res.lage = "gleich"; res.art = "abg"; res.sicher = !ohneFp && !nach && !res.hinweis; res.fund = (ohneFp ? "gleiche Grösse wie unsere Version " : "gleicher Inhalt wie unsere Version ") + VNR(this.revNum(f) || 1) + (ohneFp ? " (kein Fingerabdruck)" : ""); if (nach) res.hinweis += "Unsere Datei wurde nach dem Stichtag geändert. "; return res; }
+      if (same) { res.lage = "gleich"; res.art = "abg"; res.sicher = !ohneFp && !nach && !hSpalte; res.fund = (ohneFp ? "gleiche Grösse wie unsere Version " : "gleicher Inhalt wie unsere Version ") + VNR(this.revNum(f) || 1) + (ohneFp ? " (kein Fingerabdruck)" : ""); if (nach) res.hinweis += "Unsere Datei wurde nach dem Stichtag geändert. "; return res; }
       /* anderer Inhalt: passt er zu einer unserer älteren Versionen? */
       if (!vers) { res.brauchtVersionen = true; }
       const alte = (vers || []).filter(v => !v.keys.some(x => row.fassungen.includes(x))), tr = alte.find(v => k.hash ? v.keys.includes(k.hash) : (v.size != null && v.size === k.size));
-      if (tr) { res.lage = "aelter"; res.alt = { fassung: tr.keys[0], rev: tr.n, tcVersionId: tr.versionId || null, date: tr.date, abgKey: a.key }; res.art = nach ? "pruef" : o.ohneFund; res.sicher = nach && !!k.hash && !res.hinweis;
+      if (tr) { res.lage = "aelter"; res.alt = { fassung: tr.keys[0], rev: tr.n, tcVersionId: tr.versionId || null, date: tr.date, abgKey: a.key }; res.art = nach ? "pruef" : o.ohneFund; res.sicher = nach && !!k.hash && !hSpalte;
         res.abgKey = (list[list.findIndex(x => x.key === a.key) + 1] || a).key; res.fund = "anderer Inhalt: entspricht unserer Version " + VNR(tr.n) + (dK ? " (dort vom " + dK + ")" : ""); return res; }
       /* passt zu keiner unserer Versionen (z. B. beim Empfänger verändert): abgegeben, Version unbekannt */
       const vor = alte.filter(v => v.date && Date.parse(v.date) < o.stichtag).sort((x, y) => y.n - x.n)[0];
@@ -694,7 +749,7 @@ const PROC = {
     const c = this._zr[folderId]; if (c && Date.now() - c.ts < 120000) return c.ok;
     let ok = true;
     try { const f = await TC.rest("folders/" + encodeURIComponent(folderId)), p = String((f && (f.permission || f.access || f.accessLevel)) || "").toUpperCase(); if (p && !/WRITE|FULL|EDIT|ADMIN|OWNER/.test(p)) ok = false; }
-    catch (e) { if (/^HTTP 403/.test(e.message)) ok = false; }
+    catch (e) { if (TC.istStatus(e, 403)) ok = false; }
     this._zr[folderId] = { ok, ts: Date.now() }; return ok;
   },
   revNum(o) { const n = o && (typeof o.revision === "number" ? o.revision : parseInt(o.revision, 10)); return n > 0 ? n : null; },
@@ -842,7 +897,7 @@ const PROC = {
     for (const n of out) { const id = n.c.zielFileId; if (!id || seen.has(id)) continue; seen.add(id);
       const o = n.c.zielPfad || n.c.zielOrdnerId || ""; if (ort.has(o)) continue; ort.add(o); n.neuste = true;
       try { const f = await TC.rest("files/" + encodeURIComponent(id)); n.jetzt = this.revNum(f); n.fremd = !!(f && f.versionId && n.c.zielVersionId && f.versionId !== n.c.zielVersionId); }
-      catch (e) { n.fehlt = /^HTTP 404/.test(e.message) && !(TC.lastFiles || []).some(x => x.id === id); /* nur melden, wenn die Datei auch in der Dateiliste fehlt */ } }
+      catch (e) { n.fehlt = TC.istStatus(e, 404) && !(TC.lastFiles || []).some(x => x.id === id); /* nur melden, wenn die Datei auch in der Dateiliste fehlt */ } }
     return out;
   },
   /* ---- Abgabeliste.pdf: liegt zuoberst im Zielordner des Empfängers und wird nach jeder Abgabe als neue Version derselben Datei geschrieben ---- */
@@ -1039,7 +1094,7 @@ const PROC = {
     try { return await this.vote1(cfg, row, val, comment, opt); } finally { this._voting.delete(lk); }
   },
   async vote1(cfg, row, val, comment, opt) {
-    await this.load(); // neuesten Stand holen, bevor geschrieben wird
+    await this.loadFrisch(3000); // neuesten Stand holen, bevor geschrieben wird (höchstens 3 Sekunden alt: das Lesen beginnt schon beim Klick)
     const before = this.state(cfg, row), st = before.stages[before.index], me = TC.user.id;
     /* Eigene, eben gespeicherte Meldung erkennen (gleiche Version, gleiches Ergebnis, gleiche Bemerkung, in den letzten zwei Minuten): Sie ist gespeichert – nicht «nicht gespeichert» melden */
     const eben = this.eventsOf(row).filter(e => e.type === "vote" && e.user === me && row.fassungen.includes(e.versionId)).pop(), schon = !!eben && eben.value === val && Date.now() - eben.ts < 120000 && String(((await this.content(eben)).kommentar) || "") === String(comment || "");
@@ -1066,7 +1121,8 @@ const PROC = {
       }
     }
     this.markLauf(cfg, row);
-    await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "vote", value: val }, content);
+    /* Fertig, sobald Trimble Connect den Eintrag bestätigt hat; ob er im Protokollordner erscheint, wird danach im Hintergrund nachgesehen (siehe write) */
+    await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "vote", value: val }, content, { wait: true });
     /* Gespeichert ist die Prüfung mit dem Eintrag. Eigene Aufgabe schliessen, nächste Stufe benachrichtigen und Kennungen folgen gleichzeitig im Hintergrund. */
     this.bg("Aufgaben und Kennungen zu «" + row.datei + "»", async () => {
       const rs = await Promise.allSettled([this.closeOwnTodo(st), (async () => { try { await this.markRel(cfg, row); } catch (e) { console.warn("Abgabe", e); } return this.notifyNext(cfg, row); })(), this.syncTags(cfg, [row])]);
@@ -1113,11 +1169,27 @@ const PROC = {
     return (p.stages[p.index] || {}).name || null;
   },
   /* Eine Kennung an einer Datei setzen (legt die Kennung an, wenn es sie noch nicht gibt) */
-  async tagSet(text, id) {
-    const pid = TC.project.id, all = await this.tagList(), vars = this.tagVariants(text); let t = all.find(x => vars.includes(x.label)), err = null;
-    for (let i = Math.min(this.tagStyle, vars.length - 1); !t && i < vars.length; i++) { try { t = await TC.rest("tags", { method: "POST", body: { label: vars[i], projectId: pid, description: this.TAG_NOTE } }); all.push(t); } catch (e) { err = e; t = null; } }
-    if (!t) throw err || new Error("Kennung konnte nicht angelegt werden");
-    return this.tagObjs(t.id, "POST", [id]);
+  async tagSet(text, id) { const t = await this.tagEnsure(text); return this.tagObjs(t.id, "POST", [id]); },
+  /* Kennung zu einer Bezeichnung liefern und – wenn es sie noch nicht gibt – EINMAL anlegen. Je Bezeichnung läuft nur ein Anlegen aufs Mal (Warteschlange): Werden PDF, DWG und ABS
+     gleichzeitig abgegeben, legt die erste Datei die Kennung an, die anderen nehmen dieselbe. Früher legten alle gleichzeitig an; nur die erste Anlage gelang, die anderen wichen
+     auf eine andere Schreibweise aus («Index A» und «Index_A»).
+     Die Schreibweisen werden immer in derselben Reihenfolge versucht (wie eingestellt, dann ohne Leerzeichen, dann ohne Umlaute und Sonderzeichen). Lehnt Trimble Connect das Anlegen ab,
+     wird zuerst nachgesehen, ob es die Kennung inzwischen gibt (anderes Fenster, andere Person) – erst dann folgt die nächste Schreibweise. bekannt: schon gelesene Liste (optional). */
+  _tagQ: new Map(),
+  tagEnsure(text, bekannt) {
+    const vars = this.tagVariants(text), k = vars[0].toLowerCase(), pid = TC.project.id;
+    const lauf = async () => {
+      const find = l => vars.map(v => (l || []).find(x => x.label === v)).find(Boolean) || null;
+      let t = find(bekannt) || find(await this.tagList()), err = null, frisch = false; if (t) return t;
+      const lesen = async () => { const all = await TC.rest("tags?projectId=" + encodeURIComponent(pid)) || []; this._tagL = { all, ts: Date.now() }; return find(all); };
+      for (const v of vars) {
+        try { t = await TC.rest("tags", { method: "POST", body: { label: v, projectId: pid, description: this.TAG_NOTE } }); if (this._tagL) this._tagL.all.push(t); return t; }
+        catch (e) { err = e; if (!frisch || e.status === 409) { frisch = true; try { t = await lesen(); if (t) return t; } catch (e2) { console.warn("Kennungen lesen", e2); } } }
+      }
+      throw err || new Error("Kennung konnte nicht angelegt werden");
+    };
+    const p = (this._tagQ.get(k) || Promise.resolve()).catch(() => {}).then(lauf); this._tagQ.set(k, p); p.catch(() => {}).then(() => { if (this._tagQ.get(k) === p) this._tagQ.delete(k); });
+    return p;
   },
   /* Kennungen mit diesen Bezeichnungen von einer Datei entfernen (was nicht gesetzt ist, wird übergangen) */
   async tagUnset(texts, id) {
@@ -1130,10 +1202,32 @@ const PROC = {
   _tagDead: new Set(),
   async tagObjs(tid, method, ids) {
     ids = ids.filter(id => !this._tagDead.has(id)); if (!ids.length) return 0;
-    const send = l => TC.rest("tags/" + encodeURIComponent(tid) + "/objects", { method, body: l.map(id => ({ id, objectType: "FILE" })) }), gone = e => /^HTTP 404/.test(e.message) || /FILE_DELETED|already been deleted/i.test(e.message);
+    const send = l => TC.rest("tags/" + encodeURIComponent(tid) + "/objects", { method, body: l.map(id => ({ id, objectType: "FILE" })) }), gone = e => TC.istStatus(e, 404) || /FILE_DELETED|already been deleted/i.test(String(e.code || "") + " " + String(e.roh || "") + " " + String(e.message || ""));
     try { await send(ids); return ids.length; } catch (e) { if (!gone(e)) throw e; }
     let n = 0;
     for (const id of ids) { try { await send([id]); n++; } catch (e) { if (!gone(e)) throw e; this._tagDead.add(id); } }
+    return n;
+  },
+  /* Doppelte Schreibweisen derselben Bezeichnung zusammenführen (z. B. «Index A» und «Index_A», entstanden durch gleichzeitiges Anlegen): Alle Dateien erhalten die erste
+     vorhandene Schreibweise, die doppelte Kennung wird entfernt. Nur soweit gefahrlos: Die doppelte Kennung muss von der Extension stammen (Beschreibung), ihre Schreibweise darf
+     zu keiner anderen Bezeichnung gehören, und sie wird erst entfernt, wenn alle ihre Dateien die bleibende Kennung tragen. all, has: Stand des Abgleichs (werden nachgeführt). */
+  async tagMerge(cfg, all, has) {
+    let n = 0; const names = this.tagNames(cfg), varsOf = new Map(names.map(x => [x, this.tagVariants(x)]));
+    for (const name of names) {
+      const vars = varsOf.get(name), l = vars.map(v => all.find(t => t.label === v)).filter(Boolean); if (l.length < 2) continue;
+      const keep = l[0];
+      for (const t of l.slice(1)) {
+        if (t.description !== this.TAG_NOTE || names.some(x => x !== name && varsOf.get(x).includes(t.label))) continue;
+        try {
+          const ids = [...has].filter(([, ts]) => ts.some(x => x.id === t.id)).map(([id]) => id), neu = ids.filter(id => !has.get(id).some(x => x.id === keep.id));
+          if (neu.length && await this.tagObjs(keep.id, "POST", neu) !== neu.filter(id => !this._tagDead.has(id)).length) continue;
+          await TC.rest("tags/" + encodeURIComponent(t.id), { method: "DELETE" });
+          for (const id of ids) has.set(id, has.get(id).filter(x => x.id !== t.id).concat(neu.includes(id) ? [keep] : []));
+          const i = all.indexOf(t); if (i >= 0) all.splice(i, 1); if (this._tagL) this._tagL.all = this._tagL.all.filter(x => x.id !== t.id);
+          n += ids.length; console.info("Kennungen: «" + t.label + "» mit «" + keep.label + "» zusammengeführt (" + ids.length + " Dateien)");
+        } catch (e) { console.warn("Kennungen zusammenführen", e); }
+      }
+    }
     return n;
   },
   /* Gleicht die Kennungen der übergebenen Modelle ab. Gibt einen kurzen Hinweistext zurück (leer, wenn alles in Ordnung oder ausgeschaltet). */
@@ -1151,6 +1245,7 @@ const PROC = {
       const has = kurz ? this._tagC.has : new Map(); // Datei-ID -> [Tag]
       if (!kurz) { await Promise.all(all.map(async t => { for (const o of (await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects") || [])) { const id = o.id || (o.object && o.object.id); if (id) (has.get(id) || has.set(id, []).get(id)).push(t); } })); this._tagC = { all, has, ts: Date.now() }; }
       const add = new Map(), del = new Map(), fertig = new Set(); let n = 0;
+      if (!kurz) n += await this.tagMerge(cfg, all, has);
       for (const row of rows) {
         if (!row.file) continue;
         /* Begleitdateien (z. B. ABS oder DWG zum PDF) übernehmen die Abgaben ihres Hauptdokuments */
@@ -1174,12 +1269,7 @@ const PROC = {
       }
       await Promise.all([...del].map(async ([tid, ids]) => { n += await this.tagObjs(tid, "DELETE", ids); for (const id of ids) has.set(id, (has.get(id) || []).filter(t => t.id !== tid)); }));
       for (const [text, ids] of add) {
-        const vars = this.tagVariants(text); let t = all.find(x => vars.includes(x.label)), err = null;
-        for (let i = Math.min(this.tagStyle, vars.length - 1); !t && i < vars.length; i++) {
-          try { t = await TC.rest("tags", { method: "POST", body: { label: vars[i], projectId: pid, description: this.TAG_NOTE } }); this.tagStyle = i; all.push(t); }
-          catch (e) { err = e; t = null; }
-        }
-        if (!t) throw err || new Error("Kennung konnte nicht angelegt werden");
+        const t = await this.tagEnsure(text, all); if (!all.some(x => x.id === t.id)) all.push(t);
         n += await this.tagObjs(t.id, "POST", ids); for (const id of ids) (has.get(id) || has.set(id, []).get(id)).push(t);
       }
       if (!kurz) for (const t of all) if (!live.includes(String(t.label))) { try { /* frühere Bezeichnungen (z. B. «Stufe 1» oder umbenannte Stufen) aufräumen */ await TC.rest("tags/" + encodeURIComponent(t.id), { method: "DELETE" }); } catch (e) { /* alte lange Kennung bleibt ungenutzt stehen */ } }
@@ -1216,8 +1306,7 @@ const PROC = {
     for (const name of path.slice(ziel.path.length).split("/").filter(Boolean)) {
       let next = fo.find(f => f.path === cur.path + name + "/");
       if (!next) {
-        let made = (await TC.items(cur.id) || []).find(i => i.type === "FOLDER" && i.name === name);
-        if (!made) made = await TC.rest("folders", { method: "POST", body: { name, parentId: cur.id } });
+        const made = await TC.ordnerIn(cur.id, name, true); /* gibt es ihn inzwischen (409 «gibt es schon»), wird der vorhandene genommen */
         next = { id: made.id, path: cur.path + name + "/" }; fo.push(next);
       }
       cur = next;

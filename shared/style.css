@@ -515,3 +515,22 @@ h3.dlgh{font-size:13px;margin:12px 0 2px;padding-bottom:2px;border-bottom:1px so
 #tPlan thead th.dcol{position:sticky;left:0;z-index:4;background:var(--pan);box-shadow:6px 0 6px -6px #0003}
 #tPlan tr.grp td .gl{position:sticky;left:6px;display:inline-block}
 .aehn{display:block;margin-top:3px;font-size:12px;color:var(--wait);font-weight:400;overflow-wrap:anywhere}#tExtra .aehn{margin-top:1px}#tExtra tr.ignk td{background:var(--pan)}
+
+/* ---- Runde 2 (Testbericht 2): Projekt-Extension ---- */
+/* Bleibende Meldung oben: rot = nicht gelungen, orange = teilweise gelungen. Ist das Detailfenster offen, steht sie zuoberst im Fenster (sonst läge sie dahinter). */
+.okbar.bad{background:#FEF2F2;border-color:#B91C1C;color:#7F1D1D}.okbar.bad .okic{color:#B91C1C}
+.okbar.teil{background:#FFF7E6;border-color:#B26A00;color:#5C3A00}.okbar.teil .okic{color:#B26A00}
+.okbar.indlg{position:sticky;top:-16px;left:auto;right:auto;transform:none;width:auto;min-width:0;max-width:none;margin:-16px -18px 10px;border-radius:8px 8px 0 0;z-index:5}
+/* Detailfenster: Hinweis «wird gespeichert …», solange gespeichert wird */
+.hint.dbusy{background:#FFF7E6;border:1px solid #B26A00;border-left-width:5px;color:#5C3A00;font-weight:600;margin:8px 0}
+.hint.dbusy::before{content:"";display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid #B26A00;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:dbusy 0.9s linear infinite}
+@keyframes dbusy{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.hint.dbusy::before{animation:none}}
+/* Kollisionsmatrix: Diagonale (innerhalb desselben Fachmodells) neutral, nie grün */
+table.clmx button.mx.dg{background:#F3F4F6;color:var(--mut);font-weight:400}
+/* «Versionen und Abgaben»: kein Umbruch in Wörtern oder Datumsangaben; nur der Ordnerpfad darf umbrechen */
+#abNach table.abn th,#abNach table.abn td{word-break:normal;overflow-wrap:normal;hyphens:manual;-webkit-hyphens:manual}
+#abNach table.abn th,#abNach table.abn td.nw{white-space:nowrap}
+#abNach table.abn td:last-child{overflow-wrap:anywhere}
+/* Bestand-Assistent: Vorschlag als Text, Sicherheit mit zwei Angaben */
+.etbl .evorx{margin-top:3px}.etbl td.esich .pill{display:inline-block;margin:0 2px 2px 0;white-space:normal}
