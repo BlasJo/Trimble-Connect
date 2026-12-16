@@ -65,7 +65,7 @@
 <section id="tab-rev" hidden>
   <p class="small mut" style="margin:2px 0 6px">Vergleicht das geöffnete Modell mit einer älteren Version derselben Datei. Die Bauteile werden über ihre GlobalId (GUID) zugeordnet; bei Bauteilen, die es in beiden Versionen gibt, werden zusätzlich die Attribute verglichen. Mit dem Haken «Geometrie vergleichen» wird auch die Geometrie verglichen: Geänderte Geometrie fällt auf, und Bauteile, die nur eine neue GUID bekommen haben, werden wiedererkannt.</p>
   <label class="f">Vergleichen mit<select id="revOld"><option value="">Lade Versionen…</option></select></label>
-  <div class="chk small"><input type="checkbox" id="revShowOld" checked><label for="revShowOld">Gelöschte Bauteile im Viewer rot zeigen (blendet dafür die ältere Version zusätzlich ein)</label></div>
+  <div class="chk small"><input type="checkbox" id="revShowOld" checked><label for="revShowOld">Gelöschte Bauteile als rote Rahmen zeigen <span class="mut">(Umriss an der früheren Stelle; die ältere Version wird dafür nicht geladen)</span></label></div>
   <div class="chk small revgeo"><input type="checkbox" id="revGeo" checked><label for="revGeo">Geometrie vergleichen</label><label for="revTol" class="tol">Toleranz (mm)</label><input type="number" id="revTol" value="1" min="0.01" max="1000" step="0.1" title="Abweichungen bis zu diesem Mass gelten als gleich"></div>
   <div class="btns"><button id="revRun" class="pri" disabled>Vergleichen</button><button id="revReset" class="sm">Farben zurücksetzen</button></div>
   <div id="revMsg" class="small mut"></div>

@@ -350,17 +350,17 @@ function askText(typ, text, neu) {
   return ask({ title: (neu ? "Neu: " : "Ändern: ") + TYP[typ], ok: "Speichern", need: "Bitte einen Text eingeben.", value: v => { v = v.trim(); return v || !req ? v : null; },
     body: '<textarea id="akIn" rows="4" placeholder="' + (typ === "text" ? "Text, der auf dem Plan steht" : req ? "Was ist zu ändern oder zu klären?" : "Text zur Stelle (freiwillig)") + '">' + esc(text || "") + '</textarea><p class="small mut">Strg + Enter speichert. Die Bemerkung liegt neben dem Plan, nicht in der PDF-Datei.</p>' });
 }
-async function askScale() {
+/* strecke: Die Frage kommt nach dem ersten Messen – die gezogene Strecke bleibt und wird danach umgerechnet (Testbericht Runde 2, U61) */
+async function askScale(strecke) {
   if (!M.can) return false; const cur = M.data.massstab && M.data.massstab.n;
   const n = await ask({ title: "Massstab des Plans", ok: "Speichern", need: "Bitte den Massstab in der Form «1:50» eingeben.", value: v => PLANMARK.massstabZahl(v),
-    body: '<p>Der Massstab gilt für das Messen auf diesem Plan und wird mit den Bemerkungen gespeichert. Die Längen erscheinen in Metern.</p><label class="f">Massstab <input type="text" id="akIn" value="1:' + esc(String(cur || 50).replace(".", ",")) + '" inputmode="numeric" style="width:120px"></label>' });
+    body: (strecke ? '<p><b>Deine Strecke bleibt erhalten.</b> Damit ihre Länge in Metern erscheint, braucht es den Massstab des Plans.</p>' : '') + '<p>Der Massstab gilt für das Messen auf diesem Plan und wird mit den Bemerkungen gespeichert. Die Längen erscheinen in Metern.</p><label class="f">Massstab <input type="text" id="akIn" value="1:' + esc(String(cur || 50).replace(".", ",")) + '" inputmode="numeric" style="width:120px"></label>' });
   if (!n) return false;
-  M.data.massstab = { n, user: me(), mod: Date.now() }; changed(); return true;
+  M.data.massstab = { n, user: me(), mod: Date.now() }; if (!strecke) changed(); return true;
 }
 async function setTool(t) {
   if (t !== "sel" && !(M.can && M.on && markPane())) return;
-  if (t === "mass" && !(M.data.massstab && M.data.massstab.n) && !await askScale()) t = "sel";
-  M.tool = t; toolsUi();
+  M.tool = t; toolsUi(); // Messen ohne Massstab: Gefragt wird nach der ersten Strecke (addMark), nicht schon hier
 }
 /* Nach jeder Änderung: neu zeichnen und nach etwa einer Sekunde speichern (vorher wird der gespeicherte Stand gelesen und zusammengeführt) */
 function changed() {
@@ -411,6 +411,8 @@ function replyDel(key, rid) {
 async function addMark(d) {
   let text = "";
   if (d.typ !== "mass") { M.draft = d; drawMarks(); text = await askText(d.typ, "", true); M.draft = null; if (text === null || !M.rw) return drawMarks(); }
+  /* erstes Messen ohne Massstab: Strecke stehen lassen, nach dem Massstab fragen, dann umrechnen. Bei «Abbrechen» bleibt die Strecke («Massstab fehlt», Knopf «1:?»). */
+  else if (!(M.data.massstab && M.data.massstab.n)) { M.draft = d; drawMarks(); await askScale(true); M.draft = null; if (!M.rw) return drawMarks(); }
   const now = Date.now(), m = Object.assign({ id: PLANMARK.neueId(me()), nr: Math.max(0, ...M.data.marks.map(x => x.nr || 0)) + 1 }, d, { text, user: me(), name: PROC.nameOf(me()), ts: now, mod: now });
   if (d.typ !== "mass") m.stand = "offen";
   if (d.typ === "text") m.g = 14 / (W.P[d.seite].w * W.z);
@@ -612,6 +614,13 @@ function wire() {
 let ctxReady = Promise.resolve();
 const massgebend = () => !!(W.row && W.row.file && W.row.file.id === W.file.id && (!W.file.versionId || !W.row.file.versionId || W.row.file.versionId === W.file.versionId));
 function tellOpener() { try { if (window.opener && !window.opener.closed) window.opener.postMessage({ src: "freigabe-pdf", fileId: W.file.id }, location.origin); } catch (e) { /* Hauptfenster geschlossen */ } }
+/* PROC.stepsHtml mit den Texten der Projekt-Extension: übersteuerte Stufe «übersteuert – nicht geprüft» (statt «undefined»),
+   und bei ihren Personen nicht «noch offen» (Testbericht Runde 2, Kleinigkeiten) */
+function stufenHtml(p, fmtDate, checks) {
+  const UE = "übersteuert – nicht geprüft";
+  return PROC.stepsHtml(p, fmtDate, checks).replace(/(<span class="mut">|: )undefined(?= · \d|<|")/g, "$1" + UE)
+    .split('<div class="st" ').map(s => /^title="[^"]*übersteuert/.test(s) ? s.replace(/: noch offen"/g, ": " + UE + '"') : s).join('<div class="st" ');
+}
 async function renderProc(text) {
   const box = $("pp"), row = W.row;
   if (!W.ctx) { box.innerHTML = '<p class="mut">Lade Prüfung…</p>'; return; }
@@ -622,8 +631,7 @@ async function renderProc(text) {
   if (PROC.realId && me !== PROC.realId) h += '<div class="warn"><b>Testmodus</b> · du handelst als «' + esc(PROC.nameOf(me)) + '».</div>';
   h += '<p><b>' + esc(row.dateiText || row.datei) + '</b><br>' + esc([row.objekt, row.modell, row.bauteil].filter(Boolean).join(" · ")) + (row.due ? '<br>Termin: ' + fmtDate(row.due) : '') + '</p>';
   if (!massgebend()) h += '<div class="warn">Achtung: Geöffnet ist nicht die massgebende, neueste Version dieses Dokuments. Eine Prüfung kann nur für die massgebende Version gemeldet werden.</div>';
-  /* Übersteuerte Stufe (ohne eine einzige Prüfung abgeschlossen): PROC.stepsHtml kennt dafür keinen Text und schreibt «undefined» – hier abgefangen */
-  h += PROC.stepsHtml(p, fmtDate, []).replace(/(<span class="mut">|: )undefined(?= · \d|<|")/g, "$1übersteuert");
+  h += stufenHtml(p, fmtDate, []); // übersteuerte Stufe mit den Texten der Projekt-Extension
   if (p.status === "released") h += '<div class="hint">' + (p.bestand ? '<b>Bestand.</b> Vor der Einführung übernommen – nicht in der Extension geprüft.' : '<b>Freigegeben.</b> Alle Stufen sind für diese Version abgeschlossen.') + '</div>';
   if (p.nicht) h += '<div class="hint"><b>Nicht übernommen.</b> Diese Version wurde bei der Einführung nicht übernommen und wird nicht geprüft.</div>';
   if (p.status === "rejected") h += '<div class="warn"><b>Zurückgewiesen in «' + esc(cur.name) + '».</b> Die Prüfung beginnt neu, sobald eine neue Version hochgeladen ist.</div>';
@@ -631,7 +639,7 @@ async function renderProc(text) {
   for (const st of p.stages.slice(0, p.status === "released" ? p.stages.length : p.index + 1)) {
     const isCur = st === cur && p.status !== "released", list = isCur ? st.persons : Object.keys(st.votes); if (!list.length && !isCur) continue;
     h += '<h2>' + esc(st.name) + (isCur ? ' <span class="mut small">· aktuelle Stufe</span>' : '') + '</h2>' + (list.map(u => { const v = st.votes[u], c = v && v.content && v.content.kommentar;
-      return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b>' + (v ? ' <span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + '</span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut" style="white-space:pre-wrap">' + esc(OHNE(v.content.ohne)) + '</span>' : '') + '</div>'; }).join("") || '<p class="mut">Niemand zugewiesen.</p>');
+      return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b>' + (v ? ' <span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + '</span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : st.complete ? "nicht geprüft" : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut" style="white-space:pre-wrap">' + esc(OHNE(v.content.ohne)) + '</span>' : '') + '</div>'; }).join("") || '<p class="mut">Niemand zugewiesen.</p>');
   }
   const cm = new Map(); for (const x of PROC.cmpsOf(row.keys, row.fassungen)) cm.set(x.user, x);
   h += '<h2>Versionsvergleich</h2>' + ([...cm.values()].reverse().map(x => '<div class="vote"><span><b>' + esc(x.user === me ? "Du" : PROC.nameOf(x.user)) + '</b> <span class="mut small">' + fmtTime(x.ts) + '</span></span><span class="pill ' + (x.diff ? "p-wait" : "p-ok") + '">' + (x.diff ? PLUR(x.diff + ' von ' + x.pages + ' Seiten mit Unterschieden') : 'keine Unterschiede') + '</span></div>').join("") || '<p class="mut">Noch niemand hat diese Fassung mit einer älteren verglichen.</p>');
