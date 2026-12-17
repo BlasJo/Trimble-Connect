@@ -607,6 +607,8 @@ function wire() {
     const t = await BCFUI.open({ title: "Planvergleich: " + W.file.name + " (Seite " + W.n + ")", description: "Befund aus dem Versionsvergleich von «" + W.file.name + "», Seite " + W.n + "." + (ol ? "\nVerglichen mit: " + ol : "") + "\n\nIm Bild: blau = neu, orange = entfernt, grau = unverändert.\n\nBefund: ",
       assignedTo: first && first.persons[0] ? PROC.emailOf(first.persons[0]) : "", people: PROC.people(), intro: "Das Thema bekommt den aktuell sichtbaren Bildausschnitt des Vergleichs angehängt.", view: { bild: true, wahl: mitB ? [{ key: "bem", label: "mit Bemerkungen im Bild", checked: false }] : [], attach: (guid, was) => BCF.addViewpoint(guid, { camera: null, guids: [], snapshot: was && was.wahl && was.wahl.bem && snapB ? snapB : snap }) } });
     msg(t ? "BCF-Thema erstellt" + (t.hinweis ? " (" + t.hinweis + ")" : "") + "." : "Abgebrochen – kein Thema erstellt.");
+    /* Im Protokoll festhalten, damit die Übersicht das Thema sicher diesem Dokument zuordnet (Spalte «BCF») */
+    if (t && t.guid && W.row) PROC.bg("BCF-Thema im Protokoll festhalten", () => PROC.write({ fileId: W.row.key, versionId: massgebend() ? W.row.fassung : (W.file.versionId || W.row.fassung || "x"), stage: "bcf", type: "bcf", value: "p" }, { datei: W.row.datei, bcf: { guid: t.guid, titel: t.title }, herkunft: "planfenster", tcFileId: W.file.id, tcVersionId: W.file.versionId || null, seite: W.n }));
   };
 }
 

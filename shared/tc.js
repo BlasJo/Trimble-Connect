@@ -258,6 +258,42 @@ const TC = {
     const f = await this.dataSub(["Einstellungen"], true);
     return this.uploadText(f.id, name, JSON.stringify(obj, null, 1));
   },
+  /* ---- GUID-Listen der Modelle (für die Zuordnung von BCF-Themen über die Bauteile): «…/Guids/<Datei>.<Version>.json», je Datei und Version einmal.
+     Geschrieben im Hintergrund, wenn ein Modell ohnehin gelesen wurde (3D-Viewer, Links beim Abgeben). Fehler bleiben still. ---- */
+  GUID_DIR: "Guids",
+  guidName(fileId, versionId) { const s = x => String(x || "").replace(/[^A-Za-z0-9_-]/g, "_"); return s(fileId) + "." + s(versionId) + ".json"; },
+  async guidListSave(fileId, versionId, guids, name) {
+    try {
+      if (!fileId || !versionId || !guids || !guids.length) return false;
+      const n = this.guidName(fileId, versionId); this._guidDone = this._guidDone || new Set(); if (this._guidDone.has(n)) return false; this._guidDone.add(n);
+      const f = await this.dataSub([this.GUID_DIR], true); if ((await this.items(f.id) || []).some(i => i.name === n)) return false;
+      await this.uploadText(f.id, n, JSON.stringify({ fileId, versionId, name: name || "", zeit: new Date().toISOString(), n: new Set(guids).size, guids: [...new Set(guids.map(String))].join(",") }));
+      return true;
+    } catch (e) { console.warn("GUID-Liste nicht gespeichert", e); return false; }
+  },
+  /* Vorhandene Listen: [{ name, itemId, fileKey, versionKey }] (Schlüssel wie guidName) */
+  async guidLists() {
+    const f = await this.dataSub([this.GUID_DIR], false); if (!f) return [];
+    return (await this.items(f.id) || []).map(i => { const m = /^([^.]+)\.([^.]+)\.json$/.exec(i.name || ""); return m && i.type !== "FOLDER" ? { name: i.name, itemId: i.id, fileKey: m[1], versionKey: m[2] } : null; }).filter(Boolean);
+  },
+  async guidListRead(itemId) {
+    const r = await this._fetch(await this.downloadUrl(itemId), undefined, "GET", "GUID-Liste"); if (!r.ok) throw this.fehler(r.status, "GET", "GUID-Liste", "");
+    const j = await r.json(); return { fileId: j.fileId, versionId: j.versionId, name: j.name || "", guids: String(j.guids || "").split(",").filter(Boolean) };
+  },
+  /* GUIDs aus dem Text einer IFC-Datei (Bauteile; Beziehungen, Merkmale und Mengen weggelassen) */
+  ifcGuids(text) {
+    const out = [], re = /#\d+\s*=\s*(IFC[A-Z0-9_]+)\s*\(\s*'([0-9A-Za-z_$]{22})'/g; let m;
+    while ((m = re.exec(text))) if (!/^IFC(REL|PROPERTYSET|ELEMENTQUANTITY|OWNERHISTORY|PROJECT$|SITE$|BUILDING$|BUILDINGSTOREY$|PRESENTATION|STYLEDITEM)/.test(m[1])) out.push(m[2]);
+    return out;
+  },
+  /* Kommentare an einem Objekt (Datei) lesen. null: Schnittstelle nicht vorhanden oder abgelehnt (still überspringen) */
+  async commentsOf(objectId, objectType) {
+    for (const q of ["comments?objectId=" + encodeURIComponent(objectId) + "&objectType=" + encodeURIComponent(objectType || "FILE"), "comments?objectId=" + encodeURIComponent(objectId)]) {
+      try { const r = await this.rest(q); return Array.isArray(r) ? r : (r && (r.items || r.comments || r.data)) || []; }
+      catch (e) { if (e && (e.status === 0 || e.status === 401)) throw e; if (![400, 403, 404, 405, 501].some(n => this.istStatus(e, n))) throw e; }
+    }
+    return null;
+  },
   async downloadBytes(fileId, versionId) {
     const res = await this._fetch(await this.downloadUrl(fileId, versionId), undefined, "GET", "Download " + fileId); if (!res.ok) throw this.fehler(res.status, "GET", "Download " + fileId, "");
     return new Uint8Array(await res.arrayBuffer());
@@ -369,6 +405,6 @@ function PLUR(t) {
 }
 PLUR.eins = { Bauteile: ["Bauteil", "n"], Bauteilen: ["Bauteil", "n"], Dokumente: ["Dokument", "n"], Dokumenten: ["Dokument", "n"], Modelle: ["Modell", "n"], Modellen: ["Modell", "n"], Dateien: ["Datei", "f"], Kollisionen: ["Kollision", "f"], Aufgaben: ["Aufgabe", "f"], Prüfungen: ["Prüfung", "f"], Seiten: ["Seite", "f"], Regeln: ["Regel", "f"], Stufen: ["Stufe", "f"],
   Bemerkungen: ["Bemerkung", "f"], Farbansichten: ["Farbansicht", "f"], Anforderungen: ["Anforderung", "f"], Beurteilungen: ["Beurteilung", "f"], Abgaben: ["Abgabe", "f"], Zeilen: ["Zeile", "f"], Personen: ["Person", "f"], "IDS-Dateien": ["IDS-Datei", "f"], Übersteuerungen: ["Übersteuerung", "f"],
-  Vorschläge: ["Vorschlag", "m"], Einträge: ["Eintrag", "m"], Links: ["Link", "m"], Befunde: ["Befund", "m"], Punkte: ["Punkt", "m"] };
+  Vorschläge: ["Vorschlag", "m"], Einträge: ["Eintrag", "m"], Links: ["Link", "m"], Befunde: ["Befund", "m"], Punkte: ["Punkt", "m"], Rückmeldungen: ["Rückmeldung", "f"], Themen: ["Thema", "n"], "BCF-Themen": ["BCF-Thema", "n"], Kommentare: ["Kommentar", "m"] };
 PLUR.verb = { sind: "ist", haben: "hat", werden: "wird", bleiben: "bleibt", betreffen: "betrifft", erfüllen: "erfüllt", waren: "war", liegen: "liegt", fehlen: "fehlt", wurden: "wurde", lassen: "lässt", stehen: "steht", können: "kann" };
 PLUR.re = new RegExp("(^|[^\\d.,:/-])1 ((?:[a-zäöü]+ )?)(" + Object.keys(PLUR.eins).join("|") + ")(?![A-Za-zÄÖÜäöüß-])(?: (" + Object.keys(PLUR.verb).join("|") + ")(?![A-Za-zÄÖÜäöüß]))?", "g");

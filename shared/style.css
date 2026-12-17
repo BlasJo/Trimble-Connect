@@ -543,3 +543,13 @@ table.clmx button.mx.dg{background:#F3F4F6;color:var(--mut);font-weight:400}
 #clFTol{font:inherit;width:64px;padding:2px 6px;border:1px solid var(--line);border-radius:5px}
 .clg .lk{margin-left:6px;font-weight:400}
 details.claus>summary{font-size:13px}
+/* BCF-Themen: Spalten «BCF» und «Rückmeldung …», Abschnitt im Detailfenster, Hinweis unter «Meine Aufgaben», Diagnose */
+#tPlan .bcfc{text-align:left;padding:0}
+#tPlan .bcfl{white-space:nowrap}
+.bcfueb{color:var(--bad)}
+#dBcf .bcft{width:100%;border-collapse:collapse}#dBcf .bcft td,#dBcf .bcft th{vertical-align:top;padding:4px 6px;text-align:left}
+#dBcf tr.berl{display:none}#dBcf.erl tr.berl{display:table-row;opacity:.75}#dBcf.erl tr.bkeine{display:none}
+#dBcf .bcferl{display:inline-flex;gap:4px;align-items:center;margin:0 0 6px}
+.minerm{margin:0 0 10px}.minerm .mw{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-top:5px}
+dialog.bcfdiag{width:min(980px,94vw)}
+#tEmpf td{white-space:normal;vertical-align:top}#tEmpf td:last-child{text-align:right}
