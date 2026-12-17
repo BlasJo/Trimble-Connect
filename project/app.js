@@ -2112,7 +2112,7 @@ $("dlg").addEventListener("click", async e => {
       $("dlg").close(); return open3d(row.file);
     }
     if (t.id === "dCmp") { e.preventDefault(); return openCmp(row); }
-    if (t.id === "d3d") { e.preventDefault(); $("dlg").close(); return open3d(row.file); }
+    if (t.id === "d3d") { e.preventDefault(); /* Detailfenster bleibt offen; nur beim Wechsel in den 3D-Viewer im Haupttab schliessen */ if (PLAN.ext(row.file.name) === "ifc" && !TC.isPopout) $("dlg").close(); return open3d(row.file); }
     if (t.id === "d2d") { e.preventDefault(); window.open("https://web.connect.trimble.com/projects/" + encodeURIComponent(TC.project.id) + "/viewer/2D?id=" + encodeURIComponent(row.file.id), "_blank", "noopener"); return; }
     if (t.id === "dVote") {
       const val = ($("dlg").querySelector("input[name=vote]:checked") || {}).value, com = $("dComment").value.trim(), msg = $("dMsg");
@@ -2214,8 +2214,11 @@ function toast(text) {
 async function open3d(file) {
   /* Pläne und Listen: kein 3D-Viewer – Datei in einem neuen Fenster öffnen */
   if (PLAN.ext(file.name) !== "ifc") {
+    /* Nie das eigene Fenster wegnavigieren (sonst schliesst bzw. verliert das eigene Fenster seine Verbindung): neues Fenster, sonst Link zum Anklicken */
     const w = window.open("", "_blank");
-    try { const url = await TC.downloadUrl(file.id, file.versionId); if (w) w.location = url; else location.href = url; }
+    try { const url = await TC.downloadUrl(file.id, file.versionId);
+      if (w && !w.closed) w.location = url;
+      else { meldung("Der Browser hat das neue Fenster blockiert. Hier öffnen:", "warn"); const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; a.textContent = " «" + file.name + "» öffnen"; const t = document.querySelector("#okBar .okt"); if (t) t.append(a); } }
     catch (e) { if (w) w.close(); fail(new Error("«" + file.name + "» konnte nicht geöffnet werden: " + ((e && e.message) || e))); }
     return;
   }
