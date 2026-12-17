@@ -156,7 +156,7 @@ S.eng = engNow();
 const txtW = (() => { const mem = new Map(); let cx = null; return (t, fett, px) => { const k = (fett ? "b" : "n") + px + t; if (mem.has(k)) return mem.get(k); if (!cx) { cx = document.createElement("canvas").getContext("2d"); } cx.font = (fett ? "600 " : "") + px + "px " + (getComputedStyle(document.body).fontFamily || "sans-serif"); const w = cx.measureText(t).width; mem.set(k, w); return w; }; })();
 const wortW = (l, fett, px) => Math.max(0, ...l.flatMap(t => String(t || "").split(/[\s\/]+/)).filter(Boolean).map(t => txtW(t, fett, px)));
 /* Längste Wörter, die in der Spalte vorkommen können (Marken sind fett, 12 px, mit 18 px Rand; die Zelle hat 12 px Rand) */
-const COLWORT = { lief: ["geliefert", "überfällig", "identische", "vorhanden"], frei: ["freigegeben", "zurückgewiesen", "zugewiesen", "Begleitdatei"], rel: ["freigegeben", "Version"], clash: ["veraltet", "akzeptiert", "beurteilt", "Fehlalarm"], abg: ["abgegeben", "Empfänger", "übersteuert", "nachlieferbar", "überschritten", "vorgemerkt", "ausgelassen", "freigegeben", "zurückgewiesen", "28.12.2026", "Modellplan"] };
+const COLWORT = { bcf: ["zugewiesen", "überfällig", "erledigt", "früherer"], rm: ["erledigt", "Vorabzug", "Ausführung"], lief: ["geliefert", "überfällig", "identische", "vorhanden"], frei: ["freigegeben", "zurückgewiesen", "zugewiesen", "Begleitdatei"], rel: ["freigegeben", "Version"], clash: ["veraltet", "akzeptiert", "beurteilt", "Fehlalarm"], abg: ["abgegeben", "Empfänger", "übersteuert", "nachlieferbar", "überschritten", "vorgemerkt", "ausgelassen", "freigegeben", "zurückgewiesen", "28.12.2026", "Modellplan"] };
 function colMin(c) {
   if (S.colW[c.id]) return 44;
   const kopf = wortW([c.title], true, 13) + 16, art = c.id.split(":")[0], feld = { fach: "fach", modell: "modell", bauteil: "bauteil", z: "z", ing: "ing" }[c.id];
@@ -194,6 +194,8 @@ function planCols() {
     cc.text = r => t0(r) || (fehlt(r) ? "fehlt" : "");
     cc.html = r => { const h = h0(r); if (h) return h; const P = fehlt(r); return P ? '<span class="pill p-bad" title="Für diese Version gibt es keine abgeschlossene Kollisionsprüfung. Sie ist Pflicht in «' + esc(P.name) + '»; die Stufe wurde ohne sie abgeschlossen (übersteuert oder ohne Prüfung gemeldet).">fehlt</span>' : ""; };
     cols.push(cc); }
+  /* BCF-Themen aus Trimble Connect je Dokument (shared/bcfstand.js) und je Empfänger eine Spalte «Rückmeldung …» */
+  if (typeof BCFSTAND !== "undefined") { cols.push(bcfSpalte()); for (const e of BCFSTAND.empfAktiv(S.cfg)) cols.push(rmSpalte(e)); }
   return cols;
 }
 /* Spalten mit «aus» sind ausgeblendet, bis sie über «Spalten wählen …» zugeschaltet werden (Merker «+id») */
@@ -390,7 +392,8 @@ function renderMine() {
   const mine = S.rows.filter(waitsForMe).sort((a, b) => (PROC.stageDue(a) || 9e15) - (PROC.stageDue(b) || 9e15)), wahl = S.rows.filter(needsMyChoice);
   /* Zurückgewiesene Dokumente bleiben sichtbar: wer in der ersten Stufe steht (in der Regel die Zeichnerin), muss eine neue Version liefern; alle übrigen Prüfenden des Dokuments sehen es zur Kenntnis */
   const rej = S.rows.filter(r => !r.mit && r.file && r.proc && r.proc.status === "rejected" && PROC.docPersons(S.cfg, r).includes(myId())), rejMine = rej.filter(r => (r.proc.stages[0].persons || []).includes(myId()));
-  badge("nMine", mine.length + wahl.length + rejMine.length); S.mineN = mine.length + wahl.length + rejMine.length;
+  const rmM = rmMeine(); rmMineRender(rmM);
+  badge("nMine", mine.length + wahl.length + rejMine.length + rmM.length); S.mineN = mine.length + wahl.length + rejMine.length + rmM.length;
   { const box = $("mineRej"); box.hidden = !rej.length; let laden = [];
     box.innerHTML = rej.length ? '<div class="mrh"><b>' + rej.length + (rej.length === 1 ? " Dokument ist zurückgewiesen" : " Dokumente sind zurückgewiesen") + '.</b> <span>Die Prüfung lässt sich erst abschliessen, wenn eine neue Version hochgeladen ist. Sie beginnt dann wieder bei der ersten Stufe.</span></div>' + rej.map(r => { const p = r.proc, st = p.stages[p.index] || {}, nok = Object.values(st.votes || {}).filter(v => v.value === "nok" || v.value === "okb"), ich = rejMine.includes(r);
       for (const v of nok) if (!v.content) laden.push(v);
@@ -400,7 +403,7 @@ function renderMine() {
         '<div class="act">' + (isPdf(r) ? '<button class="pri go" data-n="' + r.n + '">Bemerkungen im Plan ansehen ›</button>' : r.art === "Modell" ? '<button class="pri go" data-n="' + r.n + '">Im 3D-Viewer öffnen ›</button>' : '') + ' <button class="sm det" data-n="' + r.n + '">Details und Befunde</button></div></div>'; }).join("") : "";
     if (laden.length && !renderMine.laedt) { renderMine.laedt = true; Promise.all(laden.map(v => PROC.content(v))).then(() => { renderMine.laedt = false; renderMine(); }, () => { renderMine.laedt = false; }); } }
   $("mineWahl").hidden = !wahl.length; $("mineWahl").innerHTML = wahl.length ? '<b>' + wahl.length + (wahl.length === 1 ? " neue Version wartet" : " neue Versionen warten") + ' auf die Wahl der Abgabe.</b> <span class="small">Für eine frühere Abgabe ist noch eine ältere Version vorgemerkt.</span>' + wahl.map(r => '<div class="mw"><span><b>' + esc(r.datei) + '</b> · Version ' + VNR(r.rev) + '</span><button class="sm pri det" data-n="' + r.n + '">Abgabe wählen …</button></div>').join("") : "";
-  $("mineLead").hidden = !mine.length && (wahl.length > 0 || rej.length > 0); $("mineLead").innerHTML = mine.length ? '<b>' + mine.length + (mine.length === 1 ? " Dokument wartet" : " Dokumente warten") + ' auf deine Prüfung.</b> <span class="mut">Das dringendste steht zuoberst.</span>' : '<b>Alles erledigt.</b> <span class="mut">Sobald ein Dokument auf deine Prüfung wartet, erscheint es hier – und du erhältst eine Aufgabe in Trimble Connect.</span>';
+  $("mineLead").hidden = !mine.length && (wahl.length > 0 || rej.length > 0 || rmM.length > 0); $("mineLead").innerHTML = mine.length ? '<b>' + mine.length + (mine.length === 1 ? " Dokument wartet" : " Dokumente warten") + ' auf deine Prüfung.</b> <span class="mut">Das dringendste steht zuoberst.</span>' : '<b>Alles erledigt.</b> <span class="mut">Sobald ein Dokument auf deine Prüfung wartet, erscheint es hier – und du erhältst eine Aufgabe in Trimble Connect.</span>';
   $("tMine").hidden = !mine.length; $("tMine").parentNode.hidden = !mine.length;
   /* Sammel-Prüfung: mehrere wartende Dokumente ankreuzen und gemeinsam mit «i.O.» melden */
   /* Modelle sind nie dabei: Sie werden einzeln im 3D-Viewer geprüft und gemeldet (kein Ankreuzfeld) */
@@ -452,8 +455,9 @@ const aehnHtml = r => { const f = aehnlich(r); return f ? ' <span class="aehn" t
 function renderLists() {
   renderMine();
   const nD = S.dups.length + S.sameContent.length, offen = extraOffen(), nIgn = S.extra.length - offen.length; $("cExtra").textContent = "(" + offen.length + (nIgn ? ", " + nIgn + " ignoriert" : "") + ")"; $("cDup").textContent = "(" + nD + ")";
-  badge("nExtra", (S.can.extra ? offen.length : 0) + (S.can.dup ? nD : 0));
+  badge("nExtra", (S.can.extra ? offen.length : 0) + (S.can.dup ? nD : 0) + (bcfZuDarf() ? bcfOhneOffen().length : 0));
   /* zu jeder Datei: Gibt es im Modellplan ein nicht geliefertes Dokument mit ähnlichem Namen? */
+  bcfOhneRender();
   const zu = new Map(); for (const r of S.rows) { const f = aehnlich(r); if (f && !zu.has(f.id)) zu.set(f.id, r); }
   const zeile = f => { const ig = S.ign.has(f.id), r = zu.get(f.id); return '<tr' + (ig ? ' class="mut"' : '') + '><td>' + esc(f.name) + (r ? '<div class="small aehn">Ähnlich wie «' + esc(r.datei) + '» im Modellplan (nicht geliefert). Umbenannt?</div>' : '') + '</td><td>' + esc(f.path || "/") + '</td><td class="nw">' + fmtDate(f.modifiedOn) + '</td><td class="nw" style="text-align:right"><button class="sm" data-ign="' + esc(f.id) + '" title="' + (ig ? "Die Datei wieder als Hinweis zählen" : "Diesen Hinweis ausblenden. Gilt nur für dich; die Datei bleibt unverändert und lässt sich wieder zeigen.") + '">' + (ig ? "wieder zeigen" : "ignorieren") + '</button></td></tr>'; };
   $("tExtra").innerHTML = '<tr><th>Datei</th><th>Ordner</th><th>Geändert</th><th></th></tr>' + (offen.map(zeile).join("") || '<tr><td colspan="4" class="mut">' + (nIgn ? "Keine weiteren Hinweise." : "Alle Dateien im Projekt stehen im Modellplan.") + '</td></tr>') +
@@ -468,7 +472,8 @@ function renderLists() {
 function applyTabs() {
   /* «Ablage-Hinweise» fasst «Nicht im Modellplan» und «Doppelablagen» zusammen; der Reiter erscheint nur, wenn es Hinweise gibt */
   const nH = (S.can.extra ? S.extra.length : 0) + (S.can.dup ? S.dups.length + S.sameContent.length : 0); /* der Reiter bleibt, solange es Hinweise gibt – auch wenn alle ignoriert sind (dort lassen sie sich wieder zeigen) */
-  const ok = { extra: (S.can.extra || S.can.dup) && nH > 0, set: S.can.einstellungen || S.can.kollision };
+  const nB = bcfOhneOffen().length; $("secBcf").hidden = !nB;
+  const ok = { extra: ((S.can.extra || S.can.dup) && nH > 0) || nB > 0, set: S.can.einstellungen || S.can.kollision };
   $("secExtra").hidden = !S.can.extra; $("secDup").hidden = !S.can.dup;
   for (const b of document.querySelectorAll(".tabs button")) if (b.dataset.tab in ok) { b.hidden = !ok[b.dataset.tab]; if (b.hidden && b.classList.contains("on")) showTab("plan"); }
   $("viewRow").hidden = !S.can.ansichten; if (!S.can.ansichten && S.mode !== "list") { S.mode = "list"; renderModes(); }
@@ -493,10 +498,15 @@ function renderTestSettings() {
 }
 /* ---- Protokoll je Modell: wer hat wann was gemacht, mit Bemerkungen und Links zu den BCF ---- */
 async function logHtml(row) {
-  const evs = PROC.eventsOf(row).slice().sort((a, b) => b.ts - a.ts), stName = k => (PROC.stages(S.cfg).find(x => x.key === k) || {}).name || k;
+  const evs = PROC.eventsOf(row).concat(bcfLogEvs(row)).sort((a, b) => b.ts - a.ts), stName = k => (PROC.stages(S.cfg).find(x => x.key === k) || {}).name || k;
   await Promise.all(evs.map(e => PROC.content(e)));
   const line = e => {
     const c = e.content || {}, st = "«" + stName(e.stage) + "»";
+    if (e.type === "bcfx") return [e.value === "neu" ? "BCF-Thema erstellt" + (c.emp ? " (Rückmeldung " + c.emp + ")" : "") : "BCF-Thema erledigt" + (c.genau ? "" : " (Stand vom " + fmtDate(e.ts) + ")"), e.value === "neu" ? c.status : "erledigt", [c.herkunft, c.version].filter(Boolean).join(" · "), { guid: c.guid, titel: c.titel }];
+    if (e.type === "bcfneu") return ["Neue Rückmeldung von «" + (c.empfaenger || e.stage) + "» gemeldet", "", ["«" + (c.titel || "") + "»", Object.keys(c.todos || {}).length ? "Aufgabe an " + Object.keys(c.todos).map(nameOf).join(", ") : ""].filter(Boolean).join(" · "), e.value === "t" ? { guid: e.versionId, titel: c.titel } : null];
+    if (e.type === "bcfzu") return ["Rückmeldung erledigt: Aufgaben geschlossen", "", PLUR((e.value || "").replace(/^n/, "") + " Aufgabe(n)") + (c.titel ? " · «" + c.titel + "»" : ""), null];
+    if (e.type === "bcfok") return ["Rückmeldung als erledigt gesetzt", "erledigt", "«" + (c.titel || "") + "»" + (c.empfaenger ? " · " + c.empfaenger : ""), null];
+    if (e.type === "bcf") return ["BCF-Thema erstellt (" + (c.herkunft === "planfenster" ? "Planfenster" : c.herkunft || "Extension") + ")", "", c.seite ? "Seite " + c.seite : "", c.bcf];
     if (e.type === "vote") return [st + ": geprüft", PROC.VOTES[e.value] || e.value, [c.kommentar || "", c.sammel ? "Sammel-Meldung" : "", CLASHSTATE.meldeVermerk(c), c.ohne && c.ohne.length ? OHNE(c.ohne) : ""].filter(Boolean).join(" · "), c.bcf];
     if (e.type === "close") return [st + ": " + (/bersprungen/.test(c.grund || "") ? "übersteuert (Super Admin)" : /bersteuert/.test(c.grund || "") ? "übersteuert abgeschlossen" : "vorzeitig abgeschlossen"), "", "", null];
     if (e.type === "undo") return [st + ": " + (e.value && e.value !== "x" ? "Prüfung von " + nameOf(e.value) + " rückgängig gemacht" : "Stufe zurückgesetzt"), "", "", null];
@@ -530,12 +540,12 @@ async function logHtml(row) {
     if (e.type === "copy") return ["Bereitgestellt" + (c.fuer ? " für «" + c.fuer + "»" : "") + " (in den Zielordner kopiert)", "", c.zielPfad || "", null];
     return [e.type, e.value || "", "", null];
   };
-  const pill = v => (v === "übersteuert" ? "p-wait" : v === PROC.VOTES.ok ? "p-ok" : v === PROC.VOTES.okb ? "p-wait" : v === PROC.VOTES.nok ? "p-bad" : "p-n");
-  return evs.length ? '<div class="tblwrap" style="max-height:320px;min-height:0"><table class="logt"><colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"></colgroup><tr><th>Wann</th><th>Wer</th><th>Was</th><th>Ergebnis</th><th>Bemerkung, BCF</th></tr>' + evs.map(e => { const l = line(e), old = !row.fassungen.includes(e.versionId);
+  const pill = v => (v === "erledigt" ? "p-ok" : v === "übersteuert" ? "p-wait" : v === PROC.VOTES.ok ? "p-ok" : v === PROC.VOTES.okb ? "p-wait" : v === PROC.VOTES.nok ? "p-bad" : "p-n");
+  return evs.length ? '<div class="tblwrap" style="max-height:320px;min-height:0"><table class="logt"><colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"></colgroup><tr><th>Wann</th><th>Wer</th><th>Was</th><th>Ergebnis</th><th>Bemerkung, BCF</th></tr>' + evs.map(e => { const l = line(e), old = !row.fassungen.includes(e.versionId) && !/^(bcfneu|bcfok|bcfzu)$/.test(e.type);
     /* Inhalt (noch) nicht lesbar – Trimble Connect gibt frische Dateien anfangs nicht heraus: sagen, statt still Angaben wegzulassen; später wird nochmals gelesen */
     if (PROC.ohneInhalt(e)) { l[2] = (l[2] ? l[2] + " · " : "") + PROC.OHNE_INHALT; logNachlesen(row); }
     /* Feste Spaltenbreiten, lange Angaben brechen um; das BCF-Thema steht als Link bei der Bemerkung (keine eigene, schmale Spalte) */
-    return '<tr' + (old ? ' class="mut"' : '') + '><td>' + fmtTime(e.ts).replace(", ", ",<br>") + '</td><td>' + esc(nameOf(e.user)) + '</td><td>' + esc(PLUR(l[0])) + (old ? ' <span class="pill p-n">frühere Version</span>' : '') + '</td><td>' + (l[1] ? '<span class="pill ' + pill(l[1]) + '">' + esc(l[1]) + '</span>' : '') + '</td><td><span class="lb">' + esc(l[2]) + '</span>' + (l[3] && l[3].guid ? (l[2] ? '<br>' : '') + '<button class="lk" data-bcf="' + esc(l[3].guid) + '" title="BCF-Thema im 3D-Viewer öffnen">BCF: ' + esc(l[3].titel || "Thema öffnen") + '</button>' : '') + '</td></tr>'; }).join("") + '</table></div>'
+    return '<tr' + (old ? ' class="mut"' : '') + '><td>' + fmtTime(e.ts).replace(", ", ",<br>") + '</td><td>' + esc(e._wer || nameOf(e.user)) + '</td><td>' + esc(PLUR(l[0])) + (old ? ' <span class="pill p-n">frühere Version</span>' : '') + '</td><td>' + (l[1] ? '<span class="pill ' + pill(l[1]) + '">' + esc(l[1]) + '</span>' : '') + '</td><td><span class="lb">' + esc(l[2]) + '</span>' + (l[3] && l[3].guid ? (l[2] ? '<br>' : '') + '<button class="lk" data-bcf="' + esc(l[3].guid) + '" title="BCF-Thema im 3D-Viewer öffnen">BCF: ' + esc(l[3].titel || "Thema öffnen") + '</button>' : '') + '</td></tr>'; }).join("") + '</table></div>'
     : '<p class="mut">Für dieses Dokument ist noch nichts protokolliert.</p>';
 }
 /* Einzelheiten fehlen noch: das offene Fenster nach einer Pause einmal nachführen (liest die Einträge dann nochmals) */
@@ -943,7 +953,7 @@ async function saveCfg() { await TC.writeJson("config.json", cfgForSave()); S.cf
 function updDirty() { const d = !!(S.can.einstellungen && S.cfgSaved !== undefined && S.plan && cfgSnap() !== S.cfgSaved); S.dirty = d; $("saveBar").hidden = !d; if (!d) $("saveMsg").textContent = ""; }
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, sheets: S.cfg.sheets || [], dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", viewer: S.cfg.viewer && Object.keys(S.cfg.viewer).length ? S.cfg.viewer : null, verStil: S.cfg.verStil === "abgabe" || S.cfg.verStil === "buchstabe" ? "abgabe" : "zahl", ovrGruende: S.cfg.ovrGruende || [], links: S.cfg.links || null, idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", einfuehrung: S.cfg.einfuehrung || null, stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], zuwArt: S.cfg.zuwArt, test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, colTitles: S.cfg.colTitles || {}, colZ: S.cfg.colZ || "", colIng: S.cfg.colIng || "", abgaben: (S.cfg.abgaben || []).map(a => ({ key: a.key, name: String(a.name || "").trim() || "Abgabe", col: a.col || "", stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" })), objekt: S.cfg.objekt, modell: S.cfg.modell, clash: CLASHSET.forSave(S.cfg), geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, sheets: S.cfg.sheets || [], dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", viewer: S.cfg.viewer && Object.keys(S.cfg.viewer).length ? S.cfg.viewer : null, verStil: S.cfg.verStil === "abgabe" || S.cfg.verStil === "buchstabe" ? "abgabe" : "zahl", ovrGruende: S.cfg.ovrGruende || [], links: S.cfg.links || null, idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", einfuehrung: S.cfg.einfuehrung || null, stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], zuwArt: S.cfg.zuwArt, test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, colTitles: S.cfg.colTitles || {}, colZ: S.cfg.colZ || "", colIng: S.cfg.colIng || "", abgaben: (S.cfg.abgaben || []).map(a => Object.assign({ key: a.key, name: String(a.name || "").trim() || "Abgabe", col: a.col || "", stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" }, a.empfaenger ? { empfaenger: a.empfaenger } : {})), empfaenger: (S.cfg.empfaenger || []).map(e => ({ key: e.key, name: String(e.name || "").trim() || "Empfänger", kuerzel: String(e.kuerzel || "").trim(), gruppen: e.gruppen || [], personen: e.personen || [], seit: e.seit || "" })), objekt: S.cfg.objekt, modell: S.cfg.modell, clash: CLASHSET.forSave(S.cfg), geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -993,14 +1003,14 @@ async function saveSettings() {
     if (artLeer().length) { msg.textContent = "Jede Dokumentart braucht mindestens eine Stufe (fehlt bei: " + artLeer().join(", ") + ")."; S.setCh = "prozess"; renderSetNav(); return; }
     await saveCfg();
     await PROC.loadRights(S.cfg);
-    show(); showTab("set"); toast("Einstellungen gespeichert."); return true;
+    show(); showTab("set"); bcfNeu(); toast("Einstellungen gespeichert."); return true;
   } catch (e) { msg.textContent = ""; fail(e); }
 }
 /* ---- Einstellungen als geführte Einrichtung: links die Kapitel, rechts das gewählte ---- */
 const SETCH = [
   ["files", "Dateien", () => { const a = (S.cfg.svFileIds || []).length, b = (S.cfg.idsFileIds || []).length; return [!!(S.cfg.planFileId && S.cfg.sheet && S.cfg.dueCol), (S.plan ? PLUR(S.plan.items.length + " Einträge") + " im Modellplan" : "Modellplan wählen") + " · " + b + " IDS · " + PLUR(a + " Farbansicht-Datei(en)")]; }],
   ["prozess", "Prüfstufen & Prüfende", () => { const l = PROC.zuwLists(S.cfg); return [!!(S.cfg.stufen && S.cfg.stufen.length && S.cfg.stufen.every(x => String(x.name).trim())), PLUR((S.cfg.stufen || []).length + " Stufen") + " · Prüfende je Dokumentart" + (l.length ? " · " + PLUR(l.length + " Zusatzliste(n)") : "")]; }],
-  ["abgaben", "Abgaben", () => { const l = S.cfg.abgaben || []; return [!l.some(a => !a.col || !String(a.name || "").trim()), l.length ? l.map(a => a.name || "?").join(" · ") : "keine – alles läuft wie bisher"]; }],
+  ["abgaben", "Abgaben", () => { const l = S.cfg.abgaben || [], e = S.cfg.empfaenger || []; return [!l.some(a => !a.col || !String(a.name || "").trim()) && !e.some(empfUnvollst), (l.length ? l.map(a => a.name || "?").join(" · ") : "keine – alles läuft wie bisher") + (e.length ? " · " + PLUR(e.length + " Empfänger") : "")]; }],
   ["einf", "Einführung im laufenden Projekt", () => { const s = bestStand(); return [true, s.n ? s.n + (s.n === 1 ? " Dokument" : " Dokumente") + " als Bestand übernommen" : "nur nötig, wenn das Projekt schon läuft"]; }],
   ["kollision", "Kollisionsprüfung", () => CLASHSET.kapitel()],
   ["kuerzel", "Kürzel", () => { const k = allKuerzel(), n = k.filter(x => (S.cfg.kuerzel || {})[x]).length; return [!k.length || n === k.length, k.length ? (n === k.length ? "alle " + k.length + " zugeordnet" : (k.length - n) + " von " + k.length + " noch offen") : (kuerzelCols().length ? "keine Kürzel gefunden" : "nicht nötig – keine Spalte gewählt")]; }],
@@ -1517,7 +1527,7 @@ async function abAlle() {
   try {
     /* Schritt 1: Dokumente und Beilagen */
     if (doks.length) {
-      const bw = await abBemWarn(doks) + abBegleitWarn(doks);
+      const bw = await abBemWarn(doks) + abBegleitWarn(doks) + abBcfWarn(doks);
       if (!await frage(kopf(0, fertig) + '<p><b>Schritt 1 von 2:</b> ' + doks.length + (doks.length === 1 ? " Dokument wird" : " Dokumente werden") + ' abgegeben, Begleitdateien (z. B. ABS, DWG) gehen mit.' + (mods.length ? ' Danach folgen die Modelle, damit ihre Links auf die abgegebenen Dokumente zeigen.' : '') + '</p>' + liste(doks) + bw + (frei ? '<p class="small mut">' + (frei === 1 ? '1 freigegebenes Dokument ohne Termin ist hier nicht dabei: Es wird' : frei + ' freigegebene Dokumente ohne Termin sind hier nicht dabei: Sie werden') + ' einzeln über «Abgeben für …» abgegeben, weil dort die Abgabe gewählt wird.</p>' : '') + (abSicht(doks) < doks.length ? '<p class="small abw">' + (doks.length - abSicht(doks)) + ' davon ' + (doks.length - abSicht(doks) === 1 ? 'ist' : 'sind') + ' in der Liste gerade nicht sichtbar (Suche oder Filter).</p>' : '') + '<p class="small mut">Die abgegebenen Versionen sind danach gesperrt und lassen sich nicht mehr tauschen.</p>', "Dokumente abgeben", "Abbrechen")) return;
       laeuft(0, fertig, "Dokumente und Beilagen werden abgegeben …"); r1 = await abRun(doks.slice(), t => { const e = d.querySelector("#afSt"); if (e && t) e.textContent = t; }); abRefresh(); fertig.push(0);
     } else fertig.push(0);
@@ -1526,7 +1536,7 @@ async function abAlle() {
       const offen = abBereit().filter(isIfc), kann = mods.filter(x => offen.some(y => y.r === x.r && y.a.key === x.a.key));
       let warn = "";
       if (kann.length) { laeuft(1, fertig, "Prüfe die Dokumente der Modelle …"); const dw = await abDocWarn(kann.filter(x => x.a.zielOrdnerId), []); warn = dw.html.replace(/<b>\d+ Dokumente? (wird|werden) zuerst mit abgegeben<\/b>, damit die Links im Modell stimmen\. /, "");
-        warn += abClashWarn(kann); }
+        warn += abClashWarn(kann) + abBcfWarn(kann); }
       const vor = r1 ? '<p class="small">Schritt 1: ' + bilanz(r1) + '</p>' : '';
       if (kann.length && await frage(kopf(1, fertig) + vor + '<p><b>Schritt 2 von 2:</b> ' + kann.length + (kann.length === 1 ? " Modell wird" : " Modelle werden") + ' abgegeben. Die Links auf die Dokumente werden dabei ins Modell eingetragen.</p>' + liste(kann) + warn, "Modelle abgeben", r1 ? "Modelle später abgeben" : "Abbrechen")) {
         laeuft(1, fertig, "Modelle werden abgegeben …"); r2 = await abRun(kann.slice(), t => { const e = d.querySelector("#afSt"); if (e && t) e.textContent = t; }); abRefresh(); fertig.push(1);
@@ -1548,7 +1558,7 @@ async function abGo(id, ns) {
   if (p.zielOrdnerId && list.some(isIfc)) { const dw = await abDocWarn(list.filter(isIfc), list.flatMap(x => [x.r.datei].concat(x.r.namen || []))); lkWarn = dw.html;
     for (const x of dw.add) if (!list.some(y => y.r === x.r)) list.unshift(x); list.sort((x, y) => isIfc(x) - isIfc(y)); }
   /* Kollisionsprüfung der Modelle: offen, veraltet oder fehlend wird vor dem Abgeben gezeigt (blockiert nicht) */
-  lkWarn += abClashWarn(list);
+  lkWarn += abClashWarn(list) + abBcfWarn(list);
   lkWarn += await abBemWarn(list);
   lkWarn += abBegleitWarn(list);
   const fo = ((TC.folders || []).find(f => f.id === p.zielOrdnerId) || {}).path, part = !!ns && list.length < p.ready.length + p.miss.length, restN = p.ready.length + p.miss.length - list.length;
@@ -1570,7 +1580,7 @@ async function abErsatz(r, key, los) {
   const a = ((PROC.abgInfo(S.cfg, r) || {}).list || []).find(x => x.key === key); if (!a || !a.ersatz) { abRefresh(); toast("Ein Ersatz ist hier nicht mehr möglich (inzwischen abgegeben oder geändert)."); return false; }
   const x = { r, a: Object.assign({}, a, { pin: a.ersatz, ersatzFuer: a.done, done: null }) }, fo = ((TC.folders || []).find(f => f.id === a.zielOrdnerId) || {}).path, zv = PROC.zielRev(PROC.zielStand(r, a.done));
   let warn = ""; const istIfc = /\.ifc$/i.test(r.file.name), dw = a.zielOrdnerId && istIfc ? await abDocWarn([x], []) : { html: "", add: [] };
-  warn += dw.html + abClashWarn([x]) + await abBemWarn([x]) + abBegleitWarn([x]);
+  warn += dw.html + abClashWarn([x]) + abBcfWarn([x]) + await abBemWarn([x]) + abBegleitWarn([x]);
   if (!await confirmDlg("Als Ersatz abgeben: " + a.name, '<p><b>' + esc(abVer(r, a.ersatz.f)) + '</b> von «' + esc(r.datei) + '» wird als <b>Ersatz für «' + esc(a.name) + '»</b> abgegeben' + (fo ? ' und in den Ordner «' + esc(fo) + '» kopiert' : ' (festgehalten, ohne Kopie in einen Ordner)') + '.</p>' +
     '<p class="small">Für «' + esc(a.name) + '» wurde am ' + fmtDate(a.done.ts) + ' schon ' + esc(abVer(r, a.done.versionId, a.key)) + ' abgegeben' + (zv ? ' (beim Empfänger V' + VNR(zv) + ')' : '') + '. ' + (fo ? 'Beim Empfänger entsteht eine <b>neue Version</b> derselben Datei; die bisherige bleibt dort als ältere Version erhalten.' : '') + ' Im Verlauf und in der Abgabeliste steht «ersetzt Version ' + VNR(r.revOf ? r.revOf(a.done.versionId) || "?" : "?") + '».</p>' + warn + '<p class="small mut">Mit «Abbrechen» geschieht nichts.</p>', "Als Ersatz abgeben")) return false;
   if (los) los(); $("sub").textContent = "Gebe ab…"; const busy = [x].concat(dw.add); abBusySet(busy, true);
@@ -1629,9 +1639,9 @@ async function abFreeFlow(r) {
   try { await PROC.load(); } catch (e) { console.warn(e); }
   if (abFree(r).some(e => e.stage === key && isCurF(r, e.versionId))) { abRefresh(); return toast("Diese Version wurde inzwischen schon abgegeben."); }
   const fa = { key: a.key, name: a.name || "Abgabe", termin: Date.now(), zielOrdnerId: a.zielOrdnerId || "", stufen: a.stufen || [], frei: true, pin: { f: r.fassung, ev: null } };
-  if (/\.ifc$/i.test(r.file.name)) { const dw = fa.zielOrdnerId ? await abDocWarn([{ r, a: fa }], []) : { html: "", add: [] }, cw = abClashWarn([{ r, a: fa }]); /* auch hier: Hinweis auf die Kollisionsprüfung */
+  if (/\.ifc$/i.test(r.file.name)) { const dw = fa.zielOrdnerId ? await abDocWarn([{ r, a: fa }], []) : { html: "", add: [] }, cw = abClashWarn([{ r, a: fa }]) + abBcfWarn([{ r, a: fa }]); /* auch hier: Hinweis auf die Kollisionsprüfung und offene Rückmeldungen */
     if ((dw.html || cw) && !await confirmDlg(dw.add.length ? "Mit den Dokumenten abgeben?" : "Trotzdem abgeben?", dw.html + cw, "Abgeben")) return; abBusySet([{ r, a: fa }], true); try { await abMit(dw.add); } catch (e) { abBusySet([{ r, a: fa }], false); throw e; } }
-  else { const bw = abBegleitWarn([{ r, a: fa }]); if (bw && !await confirmDlg("Trotzdem abgeben?", bw, "Abgeben")) return; }
+  else { const bw = abBegleitWarn([{ r, a: fa }]) + abBcfWarn([{ r, a: fa }]); if (bw && !await confirmDlg("Trotzdem abgeben?", bw, "Abgeben")) return; }
   abBusySet([{ r, a: fa }], true); $("sub").textContent = "Gebe ab…";
   try { await PROC.abgeben(S.cfg, r, fa); } finally { subStd(); abBusySet([{ r, a: fa }], false); }
   const lt = await abListe([a.zielOrdnerId]);
@@ -1658,15 +1668,15 @@ function renderAbgSet() {
   renderLinkSet();
   const list = S.cfg.abgaben = S.cfg.abgaben || [], dis = S.can.einstellungen ? "" : " disabled", dc = S.plan ? S.plan.dateCols.map(d => d.title) : [], sts = PROC.stages(S.cfg);
   const fo = (TC.folders || []).filter(f => !TC.inData(f.path)).sort((a, b) => a.path.localeCompare(b.path, "de"));
-  $("tAbg").innerHTML = '<tr><th>Nr.</th><th>Bezeichnung</th><th>Termin-Spalte im Modellplan</th><th>Stufen</th><th title="In diesen Ordner werden die Dokumente beim Abgeben kopiert">Kopieren nach</th><th></th></tr>' + (list.map((a, i) => { const sn = (a.stufen || []).map(k => (sts.find(s => s.key === k) || {}).name).filter(Boolean);
+  $("tAbg").innerHTML = '<tr><th>Nr.</th><th>Bezeichnung</th><th>Termin-Spalte im Modellplan</th><th>Stufen</th><th title="In diesen Ordner werden die Dokumente beim Abgeben kopiert">Kopieren nach</th><th title="Wer die Dokumente dieser Abgabe erhält. Rückmeldungen dieses Empfängers erscheinen in der Spalte «Rückmeldung …».">Empfänger</th><th></th></tr>' + (list.map((a, i) => { const sn = (a.stufen || []).map(k => (sts.find(s => s.key === k) || {}).name).filter(Boolean);
     return '<tr data-ab="' + esc(a.key) + '"><td class="nw">' + (i + 1) + ' <button class="sm" data-abup="-1" title="nach oben"' + (i ? dis : " disabled") + '>▲</button><button class="sm" data-abup="1" title="nach unten"' + (i < list.length - 1 ? dis : " disabled") + '>▼</button></td><td><input class="txt' + (S.abMark && !String(a.name || "").trim() ? " inv" : "") + '" data-abf="name" value="' + esc(a.name || "") + '" placeholder="z. B. Vorabzug"' + dis + '></td>' +
       '<td><select data-abf="col"' + (S.abMark && !a.col ? ' class="inv"' : "") + dis + '><option value="">– Spalte wählen –</option>' + dc.concat(a.col && !dc.includes(a.col) ? [a.col] : []).map(c => '<option' + (c === a.col ? " selected" : "") + '>' + esc(c) + '</option>').join("") + '</select></td>' +
       '<td>' + (sn.length && sn.length < sts.length ? esc(sn.join(", ")) : (sts.length === 1 ? "die eine Stufe" : "alle " + sts.length + " Stufen")) + ' <button class="lk" data-abst' + dis + '>ändern</button></td>' +
-      '<td><select data-abf="zielOrdnerId"' + dis + '><option value="">– nur festhalten, nicht kopieren –</option>' + fo.map(f => '<option value="' + esc(f.id) + '"' + (f.id === a.zielOrdnerId ? " selected" : "") + '>' + esc(f.path) + '</option>').join("") + '</select></td><td><button class="sm" data-abdel' + dis + '>Entfernen</button></td></tr>'; }).join("") || '<tr><td colspan="6" class="mut">Keine Abgaben eingerichtet – alles läuft wie bisher.</td></tr>');
+      '<td><select data-abf="zielOrdnerId"' + dis + '><option value="">– nur festhalten, nicht kopieren –</option>' + fo.map(f => '<option value="' + esc(f.id) + '"' + (f.id === a.zielOrdnerId ? " selected" : "") + '>' + esc(f.path) + '</option>').join("") + '</select></td><td>' + empfSel(a, dis) + '</td><td><button class="sm" data-abdel' + dis + '>Entfernen</button></td></tr>'; }).join("") || '<tr><td colspan="7" class="mut">Keine Abgaben eingerichtet – alles läuft wie bisher.</td></tr>');
   $("bAddAbg").disabled = !S.can.einstellungen;
   { const n = idxCols().length; $("bIdxAbg").hidden = !n; $("bIdxAbg").disabled = !S.can.einstellungen; $("bIdxAbg").textContent = "+ " + n + (n === 1 ? " Index-Spalte" : " Index-Spalten") + " aus dem Modellplan übernehmen"; }
   if (!("abg" in S.cardOpen)) S.cardOpen.abg = true; // einzige Karte des Kapitels: von Anfang an offen
-  abgSt();
+  abgSt(); renderEmpfSet();
 }
 function abgSt() {
   const list = S.cfg.abgaben || [], bad = list.filter(a => !a.col || !String(a.name || "").trim()).length, e = $("stAbg"); e.className = "st " + (bad ? "miss" : list.length ? "ok" : "mut2"); e.textContent = bad ? "! " + bad + " unvollständig" : list.length ? "✓ " + list.length + (list.length === 1 ? " Abgabe" : " Abgaben") : "keine";
@@ -1809,7 +1819,7 @@ function show() {
   applyTabs(); loadCols(); $("bFit").hidden = !Object.keys(S.colW).length;
   if (!S.plan) { $("sub").textContent = "Noch kein Modellplan gewählt"; $("tPlan").innerHTML = '<tr><td class="mut">' + (S.can.einstellungen ? "Bitte unter «Einstellungen» den Modellplan wählen und speichern." : "Es ist noch kein Modellplan eingerichtet. Bitte wende dich an die Projektadministration.") + '</td></tr>'; $("kpis").innerHTML = ""; renderLists(); if (S.can.einstellungen) showTab("set"); return; }
   match(); for (const r of S.rows) { revInfo(r); }
-  renderAbg(); renderFilters(); renderPlan(); renderLists(); applyTabs(); renderTestBar(); loadRevs();
+  renderAbg(); renderFilters(); renderPlan(); renderLists(); applyTabs(); renderTestBar(); S.revsP = loadRevs();
   CLASHSTATE.laden(S.rows).then(n => { if (n) renderPlan(); }).catch(e => console.warn(e)); // geprüfte Versionen der letzten Kollisionsprüfungen (für «veraltet»)
   if (abgOn() && !TC.isPopout) PROC.syncReleases(S.cfg, S.rows).then(n => { if (n) { renderAbg(); renderPlan(); } }).catch(e => console.warn(e));
   if (!S.started) { S.started = true; if (S.mineN) showTab("mine"); }
@@ -1846,6 +1856,7 @@ async function refresh() {
     if (S.cfg.planFileId && !S.files.some(f => f.id === S.cfg.planFileId)) throw new Error("Der gespeicherte Modellplan wurde im Projekt nicht mehr gefunden. Bitte unter «Einstellungen» neu wählen.");
     await loadWorkbook(); planUnlesbar();
     renderSettings(); show(); S.cfgSaved = cfgSnap(); updDirty();
+    bcfLaden(); /* BCF-Themen im Hintergrund lesen und zuordnen (Spalten «BCF» und «Rückmeldung …») */
   } catch (e) { fail(e); renderSettings(); applyTabs(); if (S.can.einstellungen || !S.cfg.planFileId) { document.querySelector('.tabs [data-tab=set]').hidden = false; showTab("set"); } $("sub").textContent = ""; }
   $("bRefresh").disabled = false;
 }
@@ -1952,6 +1963,7 @@ async function renderDetail(msg, forRow) {
         (c.kommentar ? '<span class="c">«' + esc(c.kommentar) + '»</span>' : '') + (c.sammel ? '<span class="c">Sammel-Meldung</span>' : '') + (c.ohne && c.ohne.length ? '<span class="c">' + esc(OHNE(c.ohne)) + '</span>' : '') + (CLASHSTATE.meldeVermerk(c) ? '<span class="c">' + esc(CLASHSTATE.meldeVermerk(c)) + '</span>' : '') + '</div>'; }).join("") || '<div class="pl mut">Niemand zugewiesen.</div>';
     return b + '</div></div>';
   }).join("") + '</div>';
+  h += bcfDetail(row); // BCF-Themen und Rückmeldungen zu diesem Dokument (nach den Stufen)
   if (isPdf(row)) {
     const cm = new Map(); for (const x of PROC.cmpsOf(row.keys, row.fassungen)) cm.set(x.user, x);
     h += '<h2>Versionsvergleich</h2>' + ([...cm.values()].reverse().map(x => '<div class="vote"><span><b>' + esc(nameOf(x.user)) + '</b> <span class="mut small">' + fmtTime(x.ts) + '</span></span><span class="pill ' + (x.diff ? "p-wait" : "p-ok") + '">' + (x.diff ? PLUR(x.diff + ' von ' + x.pages + ' Seiten mit Unterschieden') : 'keine Unterschiede') + '</span></div>').join("") || '<p class="mut small">Noch niemand hat diese Version mit einer älteren verglichen.</p>');
@@ -1988,6 +2000,7 @@ async function renderDetail(msg, forRow) {
   /* Inzwischen ein anderes Dokument geöffnet oder neu gezeichnet: Dieser (ältere) Stand darf das Fenster nicht mehr überschreiben */
   if (seq !== detailSeq || detailRow !== row) return;
   $("dlgBody").innerHTML = h; fillNachweis(row); if (row._busy) detailSperre(row);
+  if (S.bcfFokus && $("dBcf")) { S.bcfFokus = false; $("dBcf").scrollIntoView({ block: "start" }); }
   for (const id of ["dAdm", "dLog"]) { const el = $(id); if (el) el.ontoggle = () => { S[id] = el.open; }; }
   const w = $("dWhat"); if (w) $("dlgBody").querySelectorAll("input[name=vote]").forEach(r => r.onchange = () => { w.textContent = PROC.voteHint(p, r.value); });
   if (ent && iAm && $("dComment")) { $("dComment").value = ent.com || ""; const rb = ent.val && $("dlgBody").querySelector('input[name=vote][value="' + ent.val + '"]'); if (rb) { rb.checked = true; if (w) w.textContent = PROC.voteHint(p, ent.val); } }
@@ -2060,7 +2073,7 @@ $("dlg").addEventListener("click", async e => {
     if (t.dataset.ovr) { const o = await ovrDlg(row, +t.dataset.ovr); if (!o) return;
       if (o.abgeben) { const ag = PROC.abgaben(S.cfg).find(x => x.key === o.abgKey) || {}, fo = ((TC.folders || []).find(f => f.id === ag.zielOrdnerId) || {}).path, xi = [{ r: row, a: { key: o.abgKey, stufen: ag.stufen || [], zielOrdnerId: ag.zielOrdnerId || "", pin: { f: row.fassung } } }];
         /* dieselben Hinweise wie beim normalen Abgeben: offene Bemerkungen auf dem Plan, Kollisionsprüfung */
-        const hw = await abBemWarn(xi) + abClashWarn(xi) + abBegleitWarn(xi);
+        const hw = await abBemWarn(xi) + abClashWarn(xi) + abBcfWarn(xi) + abBegleitWarn(xi);
         if (!await confirmDlg("Übersteuern und direkt abgeben?", '<div class="hint abwarn"><b>Das Dokument wird sofort abgegeben.</b><br>«' + esc(row.datei) + '» · ' + esc(revTxt(row.rev)) + ' geht ohne abgeschlossene Prüfung für «' + esc(ag.name || "Abgabe") + '» an den Empfänger' + (fo ? ' und wird in den Ordner «' + esc(fo) + '» kopiert' : '') + '.</div>' + hw + '<p class="small">Die abgegebene Version ist danach gesperrt und lässt sich nicht mehr tauschen. Übersteuerung und Abgabe stehen mit deinem Namen im Verlauf und in der Auswertung.</p><p class="small mut">Mit «Abbrechen» geschieht nichts: weder übersteuert noch abgegeben.</p>', "Übersteuern und abgeben")) return; }
       /* sofort sichtbar: es wird gespeichert bzw. abgegeben; die Knöpfe des Fensters sind so lange gesperrt */
       laeuft(o.abgeben ? "Wird übersteuert und abgegeben … Bitte warten, bis die Meldung erscheint." : "Wird gespeichert … Bitte warten, bis die Meldung erscheint.");
@@ -2095,11 +2108,9 @@ $("dlg").addEventListener("click", async e => {
       if (!await confirmDlg("Für «" + nm + "» einreichen?", "<p>Version " + VNR(row.rev) + " von «" + esc(row.datei) + "» läuft für «" + esc(nm) + "» nochmals durch die Prüfung. Die Prüfenden erhalten eine Aufgabe. Die Freigabe für die bisherige Abgabe bleibt bestehen.</p>", "Einreichen")) return;
       laeuft(); await PROC.abgSubmit(row, t.dataset.absub); await afterChange(row, "Für «" + nm + "» eingereicht."); renderAbg(); return; }
     if (t.dataset.note) return PROC.showNote("Bemerkung · " + t.dataset.who, t.dataset.note);
-    if (t.dataset.bcf) { // BCF im 3D-Viewer öffnen, zusammen mit dem Modell
-      const ok = await TC.api.extension.goTo("3dviewer", { projectId: TC.project.id, modelId: row.file.id, versionId: row.file.versionId, topicId: t.dataset.bcf });
-      if (ok === false) toast("Trimble Connect hat das BCF nicht geöffnet. Du findest es links unter «BCF-Themen».");
-      return;
-    }
+    if (t.dataset.bcf || t.dataset.bcfopen) return bcfOpen(row, t.dataset.bcf || t.dataset.bcfopen); // BCF im Viewer öffnen, zusammen mit dem Modell bzw. Plan
+    if (t.dataset.bcfzu) return bcfZuDlg(t.dataset.bcfzu);
+    if (t.dataset.bcfok) return bcfOkSetzen(row, t.dataset.bcfok, t);
     if (t.dataset.remind) {
       t.disabled = true; t.textContent = "Wird gesendet…"; laeuft("Die Erinnerung wird geschrieben …");
       const r = await PROC.remind(S.cfg, row, PROC.nameOf(myId()));
@@ -2722,5 +2733,263 @@ setInterval(() => { if (!S.noAccess && $("tab-set") && !$("tab-set").hidden && S
 /* Ablage-Hinweise: «ignorieren» / «wieder zeigen» je Datei; Vermutung «Meinst du …?» führt zu den Ablage-Hinweisen */
 $("tExtra").addEventListener("click", e => { const t = e.target.closest("button"); if (!t) return; if (t.id === "ignTog") { S.ignZeigen = !S.ignZeigen; return renderLists(); } if (!t.dataset.ign) return; S.ign.has(t.dataset.ign) ? S.ign.delete(t.dataset.ign) : S.ign.add(t.dataset.ign); ignSave(); renderLists(); applyTabs(); });
 $("tPlan").addEventListener("click", e => { const t = e.target.closest("button[data-aehn]"); if (!t) return; e.stopPropagation(); showTab("extra"); });
+/* ==== BCF-Themen in der Übersicht (Spalte «BCF»), Rückmeldungen der Empfänger (Spalten «Rückmeldung …»), Abschnitt im Detailfenster – Daten aus shared/bcfstand.js ==== */
+const bcfCtx = () => ({ rows: S.rows, revList: S.revList, cfg: S.cfg, onStep: bcfStep });
+const bcfBereit = () => typeof BCFSTAND !== "undefined" && BCFSTAND.stand === "ok";
+const bcfLaedt = () => typeof BCFSTAND !== "undefined" && (BCFSTAND.stand === "leer" || BCFSTAND.stand === "laedt");
+/* Name zu einer E-Mail (Projektmitglied), sonst die E-Mail */
+function bcfWer(mail) { const m = String(mail || "").toLowerCase(); if (!m) return ""; const x = S.members.find(y => String(y.email || "").toLowerCase() === m); return x ? nameOf(x.id) : mail; }
+const bcfEmpName = k => { const e = BCFSTAND.empf(S.cfg).find(x => x.key === k); return e ? e.name || BCFSTAND.kurz(e) : "Empfänger"; };
+const bcfHerkunft = z => z.emp ? "Empfänger «" + BCFSTAND.kurz(BCFSTAND.empf(S.cfg).find(x => x.key === z.emp)) + "»" : BCFSTAND.HERKUNFT[z.herkunft] || "Team";
+const bcfVer = z => z.rev ? (z.cur ? revTxt(z.rev) : "aus " + revTxt(z.rev)) : z.cur ? "aktuelle Version" : "Version unbekannt";
+/* Lesen beim Öffnen und bei «Aktualisieren», im Hintergrund; die Spalte zeigt so lange «BCF wird geladen …» */
+function bcfLaden() {
+  if (!S.plan || typeof BCFSTAND === "undefined") return Promise.resolve();
+  return (async () => { try { await S.revsP; } catch (e) { /* ohne Versionsliste weiter */ } await BCFSTAND.laden(bcfCtx()); bcfZeigen(); rmAbgleich(); })().catch(e => console.warn("BCF", e));
+}
+/* Nach dem Speichern der Einstellungen (Empfänger geändert): neu zuordnen, ohne die Themen nochmals zu lesen */
+function bcfNeu() {
+  if (!bcfBereit()) return;
+  (async () => { await BCFSTAND.empfMitglieder(S.cfg); await BCFSTAND.neuZuordnen(bcfCtx()); try { await BCFSTAND.kommentareLaden(bcfCtx(), () => {}); } catch (e) { console.warn(e); } bcfZeigen(); })().catch(e => console.warn("BCF", e));
+}
+let bcfStepT = 0;
+function bcfStep(t) { const now = Date.now(); if (t && now - bcfStepT < 300) return; bcfStepT = now; document.querySelectorAll("#tPlan .bcfl").forEach(e => { e.textContent = t || "BCF wird geladen …"; }); }
+function bcfZeigen() { if (!S.plan || !$("tPlan").tBodies[0]) return; try { renderBody(); renderLists(); applyTabs(); } catch (e) { console.warn(e); } if (detailZeigt(detailRow)) detailNachfuehren(); }
+/* ---- Spalte «BCF» ---- */
+function bcfZahl(r) {
+  if (r.mit || !r.file || typeof BCFSTAND === "undefined") return null;
+  if (bcfLaedt()) return { laedt: true };
+  if (BCFSTAND.stand === "fehler") return { fehler: true };
+  const l = BCFSTAND.fuer(r), off = l.filter(x => !x.t.erledigt);
+  return { l, off, erl: l.length - off.length, mir: off.filter(x => BCFSTAND.mir(x.t)).length, ueb: off.filter(x => BCFSTAND.ueberfaellig(x.t)).length, alt: off.filter(x => !x.z.cur).length };
+}
+function bcfSpalte() {
+  return { id: "bcf", title: "BCF", tip: "Offene BCF-Themen aus Trimble Connect zu diesem Dokument (auch aus früheren Versionen, bis sie erledigt sind). Klick: Liste im Detailfenster",
+    text: r => { const s = bcfZahl(r); if (!s || s.laedt || s.fehler) return ""; return [s.off.length ? s.off.length + " offen" : "", s.mir ? s.mir + " dir zugewiesen" : "", s.ueb ? s.ueb + " überfällig" : "", s.erl ? s.erl + " erledigt" : ""].filter(Boolean).join(" "); },
+    html: r => { const s = bcfZahl(r); if (!s) return "";
+      if (s.laedt) return '<span class="mut small bcfl">BCF wird geladen …</span>';
+      if (s.fehler) return '<span class="mut small" title="' + esc(BCFSTAND.fehler) + '">nicht lesbar</span>';
+      if (!s.off.length) return s.erl ? '<button class="lk small mut" data-bcfn="' + r.n + '" title="Keine offenen BCF-Themen. Erledigte im Detailfenster mit «erledigte zeigen».">' + s.erl + ' erledigt</button>' : '';
+      const tip = s.off.slice(0, 15).map(x => "• " + x.t.title).join("\n") + (s.off.length > 15 ? "\n… +" + (s.off.length - 15) : "");
+      return '<button class="lk bcfc" data-bcfn="' + r.n + '" title="' + esc(tip) + '"><b>' + s.off.length + ' offen</b></button>' +
+        (s.mir || s.ueb ? '<div class="small">' + [s.mir ? s.mir + " dir zugewiesen" : "", s.ueb ? '<span class="bcfueb">' + s.ueb + " überfällig</span>" : ""].filter(Boolean).join(" · ") + '</div>' : '') +
+        (s.alt ? '<div class="small mut">' + (s.alt === s.off.length ? (s.alt === 1 ? "aus früherer Version" : "aus früheren Versionen") : "davon " + s.alt + " aus früherer Version") + '</div>' : '') +
+        (s.erl ? '<div class="small mut">' + s.erl + ' erledigt</div>' : ''); } };
+}
+/* ---- Spalten «Rückmeldung <Kürzel>» ---- */
+function rmSpalte(e) {
+  const k = BCFSTAND.kurz(e), stat = r => { if (r.mit || !r.file) return null; if (bcfLaedt()) return { laedt: true }; if (BCFSTAND.stand === "fehler") return { fehler: true }; const l = BCFSTAND.rueck(r, e.key), off = l.filter(x => !x.erledigt); return { off, erl: l.length - off.length, abg: [...new Set(off.map(x => x.abg).filter(Boolean))] }; };
+  return { id: "rm:" + e.key, title: "Rückmeldung " + k, tip: "Rückmeldungen von «" + (e.name || k) + "»: BCF-Themen und Kommentare an der abgegebenen Datei. Klick: Liste im Detailfenster",
+    text: r => { const s = stat(r); if (!s || s.laedt || s.fehler) return ""; return [s.off.length ? s.off.length + " offen" : "", s.abg.length ? "zu " + s.abg.map(abName).join(", ") : "", s.erl ? s.erl + " erledigt" : ""].filter(Boolean).join(" "); },
+    html: r => { const s = stat(r); if (!s) return ""; if (s.laedt) return '<span class="mut small bcfl">BCF wird geladen …</span>'; if (s.fehler) return '<span class="mut small">nicht lesbar</span>';
+      if (!s.off.length) return s.erl ? '<button class="lk small mut" data-bcfn="' + r.n + '">' + s.erl + ' erledigt</button>' : '';
+      return '<button class="lk bcfc rmc" data-bcfn="' + r.n + '" title="' + esc(s.off.slice(0, 15).map(x => "• " + x.titel).join("\n")) + '"><b>' + s.off.length + ' offen</b></button>' + (s.abg.length ? ' <span class="small">· zu ' + esc(s.abg.map(abName).join(", ")) + '</span>' : '') + (s.erl ? '<div class="small mut">' + s.erl + ' erledigt</div>' : ''); } };
+}
+/* ---- Detailfenster: Abschnitt «BCF-Themen» ---- */
+S.bcfErl = false;
+function bcfDetail(row) {
+  if (row.mit || typeof BCFSTAND === "undefined") return "";
+  const kopf = n => '<div id="dBcf"' + (S.bcfErl ? ' class="erl"' : '') + '><h2>BCF-Themen' + (n || "") + '</h2>';
+  if (bcfLaedt()) return kopf() + '<p class="small mut">BCF wird geladen …</p></div>';
+  if (BCFSTAND.stand === "fehler") return kopf() + '<p class="small mut">Die BCF-Themen konnten nicht gelesen werden: ' + esc(BCFSTAND.fehler) + '</p></div>';
+  const l = BCFSTAND.fuer(row), off = l.filter(x => !x.t.erledigt), erl = l.length - off.length, ko = BCFSTAND.kommentare.filter(k => k.key === row.key), koOff = ko.filter(k => !BCFSTAND.kommentarErledigt(k));
+  let h = kopf(' <span class="mut small">· ' + (off.length ? off.length + " offen" : "keine offenen") + (erl ? " · " + erl + " erledigt" : "") + '</span>');
+  if (!l.length && !ko.length) return h + '<p class="small mut">Zu diesem Dokument gibt es keine BCF-Themen in Trimble Connect' + (BCFSTAND.ohne().length ? ' (oder sie lassen sich ihm nicht zuordnen – siehe «Ablage-Hinweise › BCF ohne Zuordnung»)' : '') + '.</p></div>';
+  if (erl || koOff.length < ko.length) h += '<label class="small bcferl"><input type="checkbox" id="dBcfErl"' + (S.bcfErl ? " checked" : "") + '> erledigte zeigen</label>';
+  const tr = x => { const t = x.t, z = x.z, ueb = BCFSTAND.ueberfaellig(t), aend = bcfZuDarf() && /^(hand|name|bauteile)$/.test(z.weg);
+    return '<tr class="' + (t.erledigt ? "berl" : "") + (z.cur ? "" : " balt") + '"><td><b>' + esc(t.title) + '</b>' + (z.emp && z.abg ? '<div class="small mut">zu «' + esc(abName(z.abg)) + '»</div>' : '') + '</td>' +
+      '<td><span class="pill ' + (t.erledigt ? "p-ok" : ueb ? "p-bad" : "p-wait") + '">' + esc(t.status ? BCF.label(t.status) : t.erledigt ? "erledigt" : "offen") + '</span></td>' +
+      '<td>' + (t.assigned ? esc(bcfWer(t.assigned)) + (BCFSTAND.mir(t) ? ' <span class="pill p-n">du</span>' : '') : '<span class="mut">–</span>') + '</td>' +
+      '<td class="nw' + (ueb ? ' bcfueb' : '') + '">' + (t.due ? fmtDate(t.due) + (ueb ? '<br><span class="small">überfällig</span>' : '') : '<span class="mut">–</span>') + '</td>' +
+      '<td>' + esc(bcfWer(t.author) || "–") + '<div class="small mut">' + fmtDate(t.created) + '</div></td>' +
+      '<td class="nw">' + esc(bcfVer(z)) + '</td><td>' + esc(bcfHerkunft(z)) + '<div class="small mut" title="Wie die Extension das Thema diesem Dokument zugeordnet hat">' + esc(BCFSTAND.WEG[z.weg] || z.weg) + (z.anteil ? " (" + esc(z.anteil) + ")" : "") + '</div></td>' +
+      '<td class="nw"><button class="sm" data-bcfopen="' + esc(t.guid) + '" title="' + (/\.ifc$/i.test(row.file.name) ? "Modell und Thema im 3D-Viewer öffnen" : "Datei im 2D-Viewer von Trimble Connect öffnen (neues Fenster); das Thema steht dort unter «BCF-Themen»") + '">Im Viewer öffnen</button>' + (aend ? '<br><button class="lk small" data-bcfzu="' + esc(t.guid) + '" title="Das Thema einem anderen Dokument zuweisen">anders zuweisen …</button>' : '') + '</td></tr>'; };
+  if (l.length) h += '<div class="tblwrap" style="min-height:0;max-height:340px"><table class="plain bcft"><tr><th>Titel</th><th>Status</th><th>Zugewiesen</th><th>Fällig</th><th>Erstellt</th><th>Version</th><th>Herkunft</th><th></th></tr>' + l.map(tr).join("") + (off.length ? '' : '<tr class="bkeine"><td colspan="8" class="mut small">Keine offenen Themen.</td></tr>') + '</table></div>';
+  if (ko.length) h += '<h3 style="margin:10px 0 4px">Kommentare der Empfänger an der abgegebenen Datei</h3><table class="plain bcft">' + ko.map(k => { const ok = BCFSTAND.kommentarErledigt(k);
+    return '<tr class="' + (ok ? "berl" : "") + '"><td>' + esc(k.text || "(ohne Text)") + '<div class="small mut">zu «' + esc(abName(k.abg)) + '»</div></td><td>' + esc(bcfWer(k.author)) + '<div class="small mut">' + fmtDate(k.created) + '</div></td><td>' + esc("Empfänger «" + BCFSTAND.kurz(BCFSTAND.empf(S.cfg).find(e => e.key === k.emp)) + "»") + '</td><td class="nw">' + (ok ? '<span class="pill p-ok">erledigt</span><div class="small mut">' + esc(nameOf(ok.user)) + ', ' + fmtDate(ok.ts) + '</div>' : '<span class="pill p-wait">offen</span> <button class="sm" data-bcfok="' + esc(k.okId) + '" title="Die Rückmeldung gilt danach als erledigt (für alle; steht im Verlauf)">erledigt</button>') + '</td></tr>'; }).join("") + '</table>';
+  if (BCFSTAND.kommentarApi === false && BCFSTAND.empfAktiv(S.cfg).length && PROC.eventsOf(row).some(e => e.type === "adone")) h += '<p class="small mut">Kommentare an den abgegebenen Dateien lassen sich in diesem Projekt nicht lesen; es zählen nur BCF-Themen.</p>';
+  return h + '</div>';
+}
+$("dlg").addEventListener("change", e => { if (e.target.id !== "dBcfErl") return; S.bcfErl = e.target.checked; const d = $("dBcf"); if (d) d.classList.toggle("erl", S.bcfErl); });
+/* Verlauf: Erstellen und Erledigen der Themen (Erledigen mit dem letzten Änderungsdatum des Themas) */
+function bcfLogEvs(row) {
+  if (!bcfBereit() || row.mit) return [];
+  const out = [];
+  for (const { t, z } of BCFSTAND.fuer(row)) { const c = { guid: t.guid, titel: t.title, status: t.status ? BCF.label(t.status) : "", herkunft: bcfHerkunft(z), version: bcfVer(z), emp: z.emp ? BCFSTAND.kurz(BCFSTAND.empf(S.cfg).find(e => e.key === z.emp)) : "" }, v = z.cur ? row.fassung : "alt";
+    if (t.created) out.push({ ts: t.created, type: "bcfx", value: "neu", user: null, _wer: bcfWer(t.author) || "–", fileId: row.key, versionId: v, stage: "bcf", content: c });
+    if (t.erledigt && t.modified) out.push({ ts: t.modified, type: "bcfx", value: "erl", user: null, _wer: bcfWer(t.modBy) || "–", fileId: row.key, versionId: v, stage: "bcf", content: c }); }
+  return out;
+}
+/* Thema im Viewer öffnen: Modell im 3D-Viewer (wie bei BCF aus der Prüfung); Pläne und übrige Dateien im 2D-Viewer in einem neuen Fenster (das eigene Fenster bleibt) */
+async function bcfOpen(row, guid) {
+  const z = (typeof BCFSTAND !== "undefined" && BCFSTAND.zu.get(guid)) || {}, r = (z.key && S.rows.find(x => x.key === z.key)) || row, fid = z.fileId || r.file.id;
+  if (/\.ifc$/i.test(r.file.name) || r.art === "Modell") {
+    const o = { projectId: TC.project.id, modelId: fid, topicId: guid }, vid = z.versionId || (fid === r.file.id ? r.file.versionId : null); if (vid) o.versionId = vid;
+    let ok = false; try { ok = await TC.api.extension.goTo("3dviewer", o); } catch (e) { ok = false; console.warn(e); }
+    if (ok === false) toast("Trimble Connect hat das BCF nicht geöffnet. Du findest es links unter «BCF-Themen».");
+    return;
+  }
+  const w = window.open("https://web.connect.trimble.com/projects/" + encodeURIComponent(TC.project.id) + "/viewer/2D?id=" + encodeURIComponent(fid), "_blank", "noopener");
+  if (!w) toast("Der Browser hat das neue Fenster blockiert. Das Thema steht in Trimble Connect unter «BCF-Themen».");
+}
+/* ---- Von Hand zuweisen (Einstellungen/bcf-zuordnung.json) ---- */
+const bcfZuDarf = () => !!(S.can && (S.can.verwalten || S.can.einstellungen));
+async function bcfZuDlg(guid) {
+  if (!bcfZuDarf()) return toast("Zuweisen darf, wer Prüfende verwalten oder die Einstellungen bearbeiten darf.");
+  const t = BCFSTAND.topics.get(guid); if (!t) return;
+  const z = BCFSTAND.zu.get(guid) || {}, cur = (BCFSTAND.hand[guid] || {}).key || "", rows = S.rows.filter(r => r.file && !r.mit).sort((a, b) => String(a.datei).localeCompare(String(b.datei), "de"));
+  const val = await new Promise(res => { const d = document.createElement("dialog");
+    d.innerHTML = '<h2 style="margin-top:0">BCF-Thema einem Dokument zuweisen</h2><p><b>' + esc(t.title) + '</b><br><span class="small mut">' + esc([t.status ? BCF.label(t.status) : "", bcfWer(t.author), fmtDate(t.created)].filter(Boolean).join(" · ")) + '</span></p>' +
+      (z.key && z.weg !== "hand" ? '<p class="small">Bisher: «' + esc((S.rows.find(r => r.key === z.key) || {}).datei || "") + '» (' + esc(BCFSTAND.WEG[z.weg] || z.weg) + ')</p>' : '') +
+      '<label class="f">Dokument<select id="bzSel"><option value="">– keine Zuweisung von Hand –</option>' + rows.map(r => '<option value="' + esc(r.key) + '"' + (r.key === cur ? " selected" : "") + '>' + esc(r.datei) + '</option>').join("") + '</select></label>' +
+      '<p class="small mut">Die Zuweisung gilt für alle und steht in «' + esc(TC.DATA_PATH) + '/Einstellungen/' + esc(BCFSTAND.HAND_DATEI) + '». Am Thema in Trimble Connect ändert sich nichts.</p><div class="btns"><button class="pri" id="bzOk">Zuweisen</button><button id="bzNo">Abbrechen</button></div>';
+    document.body.appendChild(d); const fin = v => { d.close(); d.remove(); res(v); };
+    d.querySelector("#bzOk").onclick = () => fin(d.querySelector("#bzSel").value); d.querySelector("#bzNo").onclick = () => fin(null); d.addEventListener("cancel", e => { e.preventDefault(); fin(null); }); d.showModal(); });
+  if (val === null || val === cur) return;
+  try {
+    const h = (await TC.readJson(BCFSTAND.HAND_DATEI)) || {}; h.themen = h.themen || {};
+    const r = S.rows.find(x => x.key === val);
+    if (val) h.themen[guid] = { key: val, datei: r ? r.datei : "", titel: t.title, von: (TC.user || {}).email || "", am: new Date().toISOString() }; else delete h.themen[guid];
+    await TC.writeJson(BCFSTAND.HAND_DATEI, h); BCFSTAND.hand = h.themen;
+    await BCFSTAND.neuZuordnen(bcfCtx()); bcfZeigen();
+    toast(val ? "Das BCF-Thema ist jetzt «" + (r ? r.datei : "") + "» zugewiesen." : "Die Zuweisung von Hand ist aufgehoben.");
+  } catch (e) { fail(new Error("Die Zuweisung wurde nicht gespeichert: " + ((e && e.message) || e))); }
+}
+/* Kommentar eines Empfängers als erledigt setzen (Protokoll «bcfok»; gilt für alle) */
+async function bcfOkSetzen(row, okId, btn) {
+  const k = BCFSTAND.kommentare.find(x => x.okId === okId && x.key === row.key); if (!k || BCFSTAND.kommentarErledigt(k)) return;
+  btn.disabled = true;
+  try { await PROC.write({ fileId: row.key, versionId: okId, stage: k.emp, type: "bcfok" }, { datei: row.datei, titel: String(k.text || "").slice(0, 300), empfaenger: bcfEmpName(k.emp), kommentarId: k.id, abgabe: abName(k.abg) });
+    bcfZeigen(); rmAbgleich(); await renderDetail("Die Rückmeldung gilt jetzt als erledigt.", row); }
+  catch (e) { btn.disabled = false; await renderDetail("Nicht gespeichert: " + ((e && e.message) || e), row); }
+}
+/* ---- Ablage-Hinweise › BCF ohne Zuordnung ---- */
+const bcfOhneOffen = () => bcfBereit() ? BCFSTAND.ohne().filter(x => !x.t.erledigt) : [];
+function bcfOhneRender() {
+  const l = bcfOhneOffen(), n0 = bcfBereit() ? BCFSTAND.ohne().length - l.length : 0, el = $("tBcf"); if (!el) return;
+  $("cBcf").textContent = "(" + l.length + (n0 ? ", " + n0 + " erledigte nicht gezeigt" : "") + ")";
+  el.innerHTML = '<tr><th>Thema</th><th>Status</th><th>Erstellt</th><th>Hinweis</th><th></th></tr>' + (l.map(x => '<tr><td><b>' + esc(x.t.title) + '</b>' + (x.t.labels.length ? '<div class="small mut">' + esc(x.t.labels.join(", ")) + '</div>' : '') + '</td><td><span class="pill p-wait">' + esc(x.t.status ? BCF.label(x.t.status) : "offen") + '</span></td><td>' + esc(bcfWer(x.t.author) || "–") + '<div class="small mut">' + fmtDate(x.t.created) + '</div></td><td class="small">' + esc(x.z.hinweis || "Kein Hinweis auf ein Dokument gefunden.") + '</td><td class="nw" style="text-align:right">' +
+    (bcfZuDarf() ? '<button class="sm" data-bcfzu="' + esc(x.t.guid) + '">Dokument zuweisen …</button> ' : '') + '<button class="sm" data-bcf0="' + esc(x.t.guid) + '" title="Das Thema im 3D-Viewer von Trimble Connect öffnen">Im 3D-Viewer öffnen</button></td></tr>').join("") || '<tr><td colspan="5" class="mut">Alle offenen BCF-Themen sind einem Dokument zugeordnet.</td></tr>');
+}
+$("tBcf").addEventListener("click", async e => { const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.bcfzu) return bcfZuDlg(t.dataset.bcfzu);
+  if (t.dataset.bcf0) { let ok = false; try { ok = await TC.api.extension.goTo("3dviewer", { projectId: TC.project.id, topicId: t.dataset.bcf0 }); } catch (x) { ok = false; } if (ok === false) toast("Trimble Connect hat das BCF nicht geöffnet. Du findest es im 3D-Viewer links unter «BCF-Themen»."); } });
+/* Klick auf die Zahl in der Spalte «BCF» oder «Rückmeldung …»: Detailfenster beim Abschnitt «BCF-Themen» */
+document.addEventListener("click", e => { const b = e.target.closest("[data-bcfn]"); if (!b) return; e.preventDefault(); e.stopPropagation(); const row = S.rows.find(x => String(x.n) === b.dataset.bcfn); if (row) { S.bcfFokus = true; openDetail(row); } }, true);
+/* ---- Rückmeldungen: Hinweis unter «Meine Aufgaben» für die Personen der ersten Stufe (neue: erstellt nach dem Erfassen des Empfängers, ohne dieses Datum in den letzten 14 Tagen) ---- */
+const rmSeit = e => Date.parse(e.seit || "") || Date.now() - 14 * DAY;
+function rmMeine() {
+  if (!bcfBereit()) return []; const emps = BCFSTAND.empfAktiv(S.cfg), me = myId(), out = []; if (!emps.length) return out;
+  for (const r of S.rows) { if (r.mit || !r.file || !PROC.wahlPersons(S.cfg, r).includes(me)) continue;
+    for (const e of emps) { const ab = rmSeit(e); for (const x of BCFSTAND.rueck(r, e.key)) if (!x.erledigt && x.created >= ab) out.push({ r, e, x }); } }
+  return out.sort((a, b) => (b.x.created || 0) - (a.x.created || 0));
+}
+function rmMineRender(l) {
+  const box = $("mineRm"); if (!box) return; box.hidden = !l.length; if (!l.length) { box.innerHTML = ""; return; }
+  box.innerHTML = '<b>' + (l.length === 1 ? "1 Rückmeldung eines Empfängers ist offen" : l.length + " Rückmeldungen von Empfängern sind offen") + '.</b> <span class="small">Zu Dokumenten, bei denen du in der ersten Stufe stehst. Sie bleiben hier, bis sie erledigt sind.</span>' +
+    l.slice(0, 30).map(({ r, e, x }) => '<div class="mw"><span>Neue Rückmeldung von <b>' + esc(e.name || BCFSTAND.kurz(e)) + '</b>: «' + esc(x.titel) + '» · ' + esc(r.datei) + (x.abg ? ' <span class="small mut">· zu «' + esc(abName(x.abg)) + '»</span>' : '') + (x.created ? ' <span class="small mut">· ' + fmtDate(x.created) + '</span>' : '') + '</span><button class="sm" data-bcfn="' + r.n + '">Ansehen</button></div>').join("") + (l.length > 30 ? '<div class="small mut">… und ' + (l.length - 30) + ' weitere</div>' : '');
+}
+/* ---- Neue Rückmeldung: Aufgabe in Trimble Connect an die Personen der ersten Stufe, einmal je Thema bzw. Kommentar (Protokoll «bcfneu»).
+   Nur ausgeführt von Personen mit dem Recht «verwalten» oder von den Personen der ersten Stufe selbst. Neu heisst: erstellt nach dem Erfassen des Empfängers
+   (ohne dieses Datum: in den letzten 14 Tagen). Vor dem Anlegen wird das Protokoll neu gelesen; der Eintrag folgt erst nach dem Anlegen. ---- */
+function rmAbgleich() {
+  if (TC.isPopout || rmAbgleich.busy || !bcfBereit() || !S.can.nutzen) return; const emps = BCFSTAND.empfAktiv(S.cfg); if (!emps.length) return;
+  const kand = [], hat = (r, vid) => PROC.eventsOf(r).some(v => v.type === "bcfneu" && v.versionId === vid);
+  for (const r of S.rows) { if (r.mit || !r.file) continue; const first = PROC.wahlPersons(S.cfg, r); if (!first.length || !(S.can.verwalten || first.includes(myId()))) continue;
+    for (const e of emps) { const ab = rmSeit(e);
+      for (const x of BCFSTAND.rueck(r, e.key)) { if (x.erledigt || !(x.created >= ab)) continue; const vid = x.kind === "bcf" ? String(x.id).replace(/[^A-Za-z0-9_-]/g, "_") : x.okId; if (!hat(r, vid)) kand.push({ key: r.key, e, x, vid }); } } }
+  /* Erledigte Rückmeldungen: ihre Aufgaben schliessen (einmal, Protokoll «bcfzu») */
+  const zu = [];
+  for (const r of S.rows) { if (r.mit || !r.file) continue; const evs = PROC.eventsOf(r), neu = evs.filter(v => v.type === "bcfneu"); if (!neu.length) continue;
+    const first = PROC.wahlPersons(S.cfg, r); if (!(S.can.verwalten || first.includes(myId()))) continue;
+    for (const v of neu) { if (evs.some(w => w.type === "bcfzu" && w.versionId === v.versionId)) continue; const x = BCFSTAND.rueck(r, v.stage).find(y => (y.kind === "bcf" ? String(y.id).replace(/[^A-Za-z0-9_-]/g, "_") : y.okId) === v.versionId); if (x && x.erledigt) zu.push({ key: r.key, v, x }); } }
+  if (!kand.length && !zu.length) return; rmAbgleich.busy = true;
+  PROC.bg("Rückmeldungen nachführen", async () => { let n = 0; const errs = [];
+    try { await PROC.load();
+      for (const k of zu) { const r = S.rows.find(y => y.key === k.key); if (!r || PROC.eventsOf(r).some(w => w.type === "bcfzu" && w.versionId === k.v.versionId)) continue;
+        const c = await PROC.content(k.v); let cnt = 0, ok = true;
+        for (const id of Object.values(c.todos || {})) { if (!id) continue; try { await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); cnt++; } catch (e) { ok = false; errs.push(r.datei + ": " + e.message); } }
+        if (ok) await PROC.write({ fileId: r.key, versionId: k.v.versionId, stage: k.v.stage, type: "bcfzu", value: "n" + cnt }, { datei: r.datei, titel: k.x.titel, grund: "Rückmeldung erledigt – Aufgaben geschlossen" }); }
+      for (const k of kand.slice(0, 20)) { const r = S.rows.find(y => y.key === k.key); if (!r || hat(r, k.vid)) continue;
+        const echte = PROC.wahlPersons(S.cfg, r).filter(u => !PROC.isTest(u)), todos = {};
+        const title = "Rückmeldung " + BCFSTAND.kurz(k.e) + ": " + r.datei, text = "Neue Rückmeldung von «" + (k.e.name || BCFSTAND.kurz(k.e)) + "» zu «" + r.datei + "»" + (k.x.abg ? " (Abgabe «" + abName(k.x.abg) + "»)" : "") + ":\n" + k.x.titel + "\n\n" + (k.x.kind === "bcf" ? "Das BCF-Thema steht in Trimble Connect im Viewer unter «BCF-Themen»." : "Kommentar an der abgegebenen Datei: " + String(k.x.text || "").slice(0, 1000)) + "\nIn «Prüfung & Freigabe» steht die Rückmeldung im Detailfenster des Dokuments.";
+        await Promise.all(echte.map(async u => { try { const t = await PROC.todo(title, text, u, 7); todos[u] = t && t.id; } catch (x) { errs.push(nameOf(u) + ": " + x.message); } }));
+        if (echte.length && !Object.keys(todos).length) continue; /* keine Aufgabe angelegt: beim nächsten Öffnen nochmals */
+        await PROC.write({ fileId: r.key, versionId: k.vid, stage: k.e.key, type: "bcfneu", value: k.x.kind === "bcf" ? "t" : "k" }, { datei: r.datei, titel: k.x.titel, empfaenger: k.e.name || BCFSTAND.kurz(k.e), autor: k.x.author || "", abgabe: k.x.abg ? abName(k.x.abg) : "", todos, bcfGuid: k.x.kind === "bcf" ? k.x.id : null, kommentarId: k.x.kind === "kommentar" ? k.x.id : null });
+        n++; }
+      if (n) toast(PLUR(n + " neue Rückmeldung(en) gemeldet: Aufgaben in Trimble Connect erstellt."));
+      if (errs.length) console.warn("Aufgaben zu Rückmeldungen", errs);
+    } finally { rmAbgleich.busy = false; } });
+}
+/* ---- Abgeben: Warnung bei offenen Rückmeldungen desselben Empfängers (sperrt nicht) ---- */
+function abBcfWarn(items) {
+  if (!bcfBereit()) return ""; const li = [];
+  for (const x of items || []) { const e = BCFSTAND.empfFuer(S.cfg, x.a && x.a.key); if (!e) continue; const r = x.r.mit || x.r, l = BCFSTAND.rueck(r, e.key).filter(y => !y.erledigt); if (!l.length) continue;
+    const nm = e.name || BCFSTAND.kurz(e);
+    li.push('<li><b>' + esc(r.datei) + '</b>: ' + (l.length === 1 ? "1 Rückmeldung von " + esc(nm) + " ist noch offen" : l.length + " Rückmeldungen von " + esc(nm) + " sind noch offen") + ': ' + l.slice(0, 6).map(y => '«' + esc(y.titel) + '»').join(", ") + (l.length > 6 ? " …" : "") + '</li>'); }
+  return li.length ? '<div class="hint abwarn bcfwarn"><b>Offene Rückmeldungen</b><ul class="small" style="margin:4px 0">' + li.join("") + '</ul><span class="small">Du kannst trotzdem abgeben.</span></div>' : "";
+}
+/* ---- Einstellungen › Abgaben › Empfänger ---- */
+const empfUnvollst = e => !String(e.name || "").trim() || !((e.gruppen || []).length || (e.personen || []).length);
+function empfSel(a, dis) {
+  const l = S.cfg.empfaenger || []; if (!l.length) return '<span class="mut small" title="Zuerst unten unter «Empfänger und Rückmeldungen» einen Empfänger erfassen">–</span>';
+  const cur = a.empfaenger === "-" ? "-" : a.empfaenger && l.some(e => e.key === a.empfaenger) ? a.empfaenger : l[0].key;
+  return '<select data-abf="empfaenger"' + dis + '>' + l.map((e, i) => '<option value="' + esc(e.key) + '"' + (e.key === cur ? " selected" : "") + '>' + esc((e.name || "(ohne Bezeichnung)") + (e.kuerzel ? " (" + e.kuerzel + ")" : "")) + '</option>').join("") + '<option value="-"' + (cur === "-" ? " selected" : "") + '>– kein Empfänger –</option></select>';
+}
+function renderEmpfSet() {
+  const l = S.cfg.empfaenger = S.cfg.empfaenger || [], dis = S.can.einstellungen ? "" : " disabled", ab = (S.cfg.abgaben || []).filter(a => a && a.key);
+  const wer = e => (e.gruppen || []).map(g => "Gruppe " + ((PROC.groups.find(x => x.id === g) || {}).name || "?")).concat((e.personen || []).map(nameOf));
+  $("tEmpf").innerHTML = '<tr><th>Bezeichnung</th><th>Kürzel</th><th>Wer gehört dazu (Trimble Connect)</th><th>Abgaben und Spalte</th><th></th></tr>' + (l.map(e => { const abl = ab.filter(a => (BCFSTAND.empfFuer(S.cfg, a.key) || {}).key === e.key).map(a => a.name || "?"), w = wer(e);
+    return '<tr data-em="' + esc(e.key) + '"><td><input class="txt' + (S.emMark && !String(e.name || "").trim() ? " inv" : "") + '" data-ef="name" style="width:11em" value="' + esc(e.name || "") + '" placeholder="z. B. Unternehmer"' + dis + '></td><td><input class="txt" data-ef="kuerzel" maxlength="12" style="width:6em" value="' + esc(e.kuerzel || "") + '" placeholder="z. B. UN"' + dis + '></td>' +
+      '<td><span class="chips">' + (w.map(n => '<span class="chip">' + esc(n) + '</span>').join("") || '<span class="miss">noch niemand gewählt</span>') + '</span><div style="margin-top:4px"><button class="sm" data-epick="1"' + dis + '>Gruppen und Personen wählen …</button></div></td>' +
+      '<td>' + (abl.length ? esc(abl.join(", ")) + '<div class="small mut">Spalte «Rückmeldung ' + esc(BCFSTAND.kurz(e)) + '»</div>' : '<span class="mut">keine Abgabe – keine Spalte</span>') + '</td><td><button class="sm" data-edel="1"' + dis + '>Entfernen</button></td></tr>'; }).join("") || '<tr><td colspan="5" class="mut">Noch kein Empfänger erfasst – es gibt keine Spalte «Rückmeldung …».</td></tr>');
+  $("bAddEmpf").disabled = !S.can.einstellungen; $("bBcfDiag").disabled = !S.can.einstellungen;
+  renderEmpfStatus();
+}
+function renderEmpfStatus() { const l = S.cfg.empfaenger || [], bad = l.filter(empfUnvollst).length, st = $("stEmpf"); st.className = "st " + (bad ? "miss" : l.length ? "ok" : "mut2"); st.textContent = bad ? "! " + bad + " unvollständig" : l.length ? "✓ " + l.length + " Empfänger" : "keine"; }
+$("tEmpf").addEventListener("input", e => { const k = e.target.dataset.ef, tr = e.target.closest("[data-em]"); if (!k || !tr) return; const x = (S.cfg.empfaenger || []).find(y => y.key === tr.dataset.em); if (x) x[k] = e.target.value; $("tEmpf").dataset.alt = "1"; updDirty(); });
+/* nach dem Ändern eines Felds neu zeichnen, aber erst, wenn die Eingabe die Tabelle verlassen hat (sonst ginge beim Weiterspringen mit Tab der Fokus verloren) */
+$("tEmpf").addEventListener("change", e => { if (e.target.dataset.ef) setTimeout(() => { if (!$("tEmpf").contains(document.activeElement)) renderAbgSet(); renderEmpfStatus(); }, 0); });
+$("tEmpf").addEventListener("focusout", () => setTimeout(() => { if (!$("tEmpf").contains(document.activeElement) && $("tEmpf").dataset.alt) { delete $("tEmpf").dataset.alt; renderAbgSet(); } }, 0));
+$("tEmpf").addEventListener("click", async e => {
+  const tr = e.target.closest("[data-em]"), b = e.target.closest("button"); if (!tr || !b) return; const l = S.cfg.empfaenger, i = l.findIndex(x => x.key === tr.dataset.em), x = l[i]; if (!x) return;
+  if (b.dataset.epick) { const items = [{ head: "Gruppen" }].concat(PROC.groups.length ? PROC.groups.map(g => ({ id: "g:" + g.id, label: g.name })) : [{ head: "(im Projekt sind keine Gruppen angelegt)" }], [{ head: "Personen" }], S.members.filter(m => !m.test).map(m => ({ id: "p:" + m.id, label: nameOf(m.id) + (m.email ? " · " + m.email : "") })));
+    const sel = await pickItems("Wer gehört zu «" + (x.name || "Empfänger") + "»?", items, (x.gruppen || []).map(g => "g:" + g).concat((x.personen || []).map(p => "p:" + p))); if (!sel) return;
+    x.gruppen = sel.filter(s => s.startsWith("g:")).map(s => s.slice(2)); x.personen = sel.filter(s => s.startsWith("p:")).map(s => s.slice(2)); }
+  else if (b.dataset.edel) { if (!await confirmDlg("Empfänger entfernen?", "<p>«" + esc(x.name || "") + "» wird entfernt. Die Spalte «Rückmeldung " + esc(BCFSTAND.kurz(x)) + "» verschwindet; Abgaben an diesen Empfänger erhalten den ersten verbleibenden Empfänger. Wirksam wird es mit «Speichern».</p>", "Entfernen")) return;
+    l.splice(i, 1); for (const a of S.cfg.abgaben || []) if (a.empfaenger === x.key) delete a.empfaenger; }
+  else return;
+  updDirty(); renderAbgSet(); renderSetNav();
+});
+$("bAddEmpf").onclick = () => { (S.cfg.empfaenger = S.cfg.empfaenger || []).push({ key: "e" + Date.now().toString(36), name: "", kuerzel: "", gruppen: [], personen: [], seit: new Date().toISOString() }); S.cardOpen.empf = true; updDirty(); renderAbgSet(); renderSetNav(); const i = $("tEmpf").querySelectorAll('input[data-ef="name"]'); if (i.length) i[i.length - 1].focus(); };
+/* ---- Diagnose: bis zu 10 Themen roh zeigen (ohne Bilddaten), mit der gefundenen Zuordnung. Nur lesen. ---- */
+$("bBcfDiag").onclick = () => bcfDiag().catch(fail);
+async function bcfDiag() {
+  const d = document.createElement("dialog"); d.className = "bcfdiag";
+  d.innerHTML = '<h2 style="margin-top:0">BCF-Themen auslesen (Diagnose)</h2><p class="small mut">Liest die 10 zuletzt geänderten BCF-Themen des Projekts mit allen Feldern (ohne Bilddaten) und zeigt, welchem Dokument die Extension sie zuordnet und auf welchem Weg. Es wird nichts geändert. Den Text bitte kopieren und weitergeben.</p><p id="bdSt" class="small">Lese …</p><textarea id="bdTxt" readonly rows="22" style="width:100%;font:12px/1.35 ui-monospace,Consolas,monospace" hidden></textarea><div class="btns"><button id="bdCopy" class="pri" hidden>Text kopieren</button><button id="bdX">Schliessen</button></div>';
+  document.body.appendChild(d); const fin = () => { d.close(); d.remove(); }; d.querySelector("#bdX").onclick = fin; d.addEventListener("cancel", e => { e.preventDefault(); fin(); }); d.showModal();
+  const st = d.querySelector("#bdSt"), out = [];
+  try {
+    if (!bcfBereit()) { st.textContent = "BCF wird geladen …"; await bcfLaden(); }
+    if (BCFSTAND.stand === "fehler") throw new Error(BCFSTAND.fehler);
+    const all = [...BCFSTAND.topics.values()], l = all.slice().sort((a, b) => (b.modified || 0) - (a.modified || 0)).slice(0, 10), wege = {};
+    for (const z of BCFSTAND.zu.values()) wege[z.weg] = (wege[z.weg] || 0) + 1;
+    let gl = []; try { gl = await TC.guidLists(); } catch (e) { /* ohne */ }
+    out.push("Diagnose BCF-Themen · Projekt «" + ((TC.project || {}).name || "") + "» (" + ((TC.project || {}).id || "") + ") · " + new Date().toLocaleString("de-CH") + " · Version " + TC.appVersionText(),
+      "BCF-Schnittstelle: " + (BCF.base || "?"), "Themen gesamt: " + all.length + " · Zuordnung: " + Object.entries(wege).map(([k, n]) => (BCFSTAND.WEG[k] || k) + " " + n).join(", "),
+      "GUID-Listen im Datenordner: " + gl.length + " · Kommentar-Schnittstelle: " + (BCFSTAND.kommentarApi === false ? "nicht vorhanden" : BCFSTAND.kommentarApi ? "lesbar" : "nicht geprüft") + " (" + PLUR(BCFSTAND.kommentare.length + " Kommentar(e)") + " von Empfängern)",
+      "Empfänger: " + (BCFSTAND.empf(S.cfg).map(e => (e.name || "?") + " → " + PLUR([...BCFSTAND.empIdx.entries()].filter(([, k]) => k.includes(e.key)).length + " Person(en)") + " mit E-Mail").join(", ") || "keine"), "");
+    let i = 0;
+    for (const t of l) { i++; st.textContent = "Lese Thema " + i + " von " + l.length + " …"; const dt = BCFSTAND.detail(t);
+      try { if (!dt.fd) { dt.files = await BCF.topicFiles(t.guid); dt.docs = await BCF.topicDocRefs(t.guid); dt.fd = true; } if (!dt.vp) { dt.vps = await BCF.topicViewpoints(t.guid, 3); dt.guids = BCF.guidsOf(dt.vps); dt.vp = true; } } catch (e) { dt.fehler = String(e.message || e); }
+      const z = BCFSTAND.zu.get(t.guid) || {}, r = z.key ? S.rows.find(x => x.key === z.key) : null;
+      out.push("=== Thema " + i + ": " + t.title, "Zuordnung: " + (BCFSTAND.WEG[z.weg] || z.weg || "?") + (r ? " → «" + r.datei + "» · " + bcfVer(z) + " · Herkunft " + bcfHerkunft(z) + (z.kopie ? " · Kopie für «" + abName(z.kopie) + "»" : "") + (z.abg ? " · Abgabe «" + abName(z.abg) + "»" : "") : "") + (z.hinweis ? " · " + z.hinweis : "") + (dt.fehler ? " · Fehler beim Lesen: " + dt.fehler : ""),
+        "Erstellt von " + (t.author || "?") + (BCFSTAND.empfVon(t.author) ? " (Empfänger «" + bcfEmpName(BCFSTAND.empfVon(t.author)) + "»)" : "") + " · Status " + (t.status || "?") + (t.erledigt ? " (gilt als erledigt)" : " (gilt als offen)"),
+        JSON.stringify(BCFSTAND.roh(t), null, 1), ""); }
+    st.textContent = l.length ? l.length + " von " + all.length + " Themen ausgelesen." : "Im Projekt gibt es keine BCF-Themen (oder sie sind für dich nicht sichtbar).";
+  } catch (e) { st.textContent = "Nicht lesbar: " + ((e && e.message) || e); out.push("Fehler: " + ((e && e.message) || e)); }
+  const ta = d.querySelector("#bdTxt"); ta.value = out.join("\n"); ta.hidden = false; const cb = d.querySelector("#bdCopy"); cb.hidden = false;
+  cb.onclick = async () => { try { await navigator.clipboard.writeText(ta.value); cb.textContent = "Kopiert ✓"; } catch (e) { ta.select(); document.execCommand("copy"); cb.textContent = "Kopiert ✓"; } };
+}
 start();
 }

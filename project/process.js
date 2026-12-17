@@ -198,7 +198,7 @@ const PROC = {
     if (weg.length) throw new Error("Nicht gespeichert: " + weg.map(w => "«" + w + "»").join(", ") + (weg.length === 1 ? " ist" : " sind") + " in Trimble Connect nicht angekommen, auch nicht beim zweiten Versuch (die Datei erscheint nicht im Protokollordner). Bitte die Ansicht aktualisieren und den Schritt wiederholen.");
   },
   /* Bezeichnung eines Eintrags in Fehlermeldungen */
-  WAS: { adone: "Abgabe", alink: "Links nachliefern", arest: "Wiederherstellen", ovr: "Übersteuern", vote: "Prüfung melden", close: "Stufe abschliessen", undo: "Zurücksetzen", notify: "Benachrichtigung", arel: "Freigabe für die Abgabe", asub: "Einreichen", apin: "Vormerken", afor: "Abgabe wählen", askip: "Aus Paket nehmen", alock: "Abgeben beginnen", best: "Bestand", alauf: "Prüfung läuft für die Abgabe", aum: "Andere Abgabe" },
+  WAS: { adone: "Abgabe", alink: "Links nachliefern", arest: "Wiederherstellen", ovr: "Übersteuern", vote: "Prüfung melden", close: "Stufe abschliessen", undo: "Zurücksetzen", notify: "Benachrichtigung", arel: "Freigabe für die Abgabe", asub: "Einreichen", apin: "Vormerken", afor: "Abgabe wählen", askip: "Aus Paket nehmen", alock: "Abgeben beginnen", best: "Bestand", alauf: "Prüfung läuft für die Abgabe", aum: "Andere Abgabe", bcf: "BCF-Thema festhalten", bcfneu: "Neue Rückmeldung melden", bcfok: "Rückmeldung erledigt", bcfzu: "Aufgaben zur Rückmeldung schliessen" },
   /* Inhalt eines Eintrags lesen (einmal, dann gemerkt). Ist die Datei im Moment nicht lesbar – Trimble Connect lehnt das Lesen frischer Dateien anfangs mit HTTP 403 ab –,
      wird NICHTS gemerkt: Das Ergebnis ist dann ein leerer Inhalt nur für diesen Aufruf, und später wird nochmals gelesen (frühestens nach einigen Sekunden, damit ein Fenster
      mit vielen Einträgen Trimble Connect nicht bestürmt). ohneInhalt(ev) sagt, ob die Einzelheiten noch fehlen. Nur «gibt es nicht» (404) und unlesbarer Inhalt gelten endgültig als leer. */
@@ -787,7 +787,9 @@ const PROC = {
   /* Modell mit eingetragenen Links in den Zielordner schreiben. Gibt null zurück, wenn im Modell keine Dokumentnamen stehen oder kein Link einzutragen ist (dann wird wie üblich kopiert). */
   /* Zuletzt gelesene Modelle merken: die Vorschau vor dem Abgeben und das Abgeben selbst lesen dieselbe Datei */
   _ifc: new Map(),
-  async ifcOf(row, versionId) { const k = row.file.id + "|" + versionId; if (this._ifc.has(k)) return this._ifc.get(k); const t = this.ifcText(await this.bytes(row.file.id, versionId)); this._ifc.set(k, t); while (this._ifc.size > 12) this._ifc.delete(this._ifc.keys().next().value); return t; },
+  async ifcOf(row, versionId) { const k = row.file.id + "|" + versionId; if (this._ifc.has(k)) return this._ifc.get(k); const t = this.ifcText(await this.bytes(row.file.id, versionId)); this._ifc.set(k, t);
+    /* Das Modell ist ohnehin gelesen: GUID-Liste für die Zuordnung von BCF-Themen ablegen (im Hintergrund, Fehler still) */
+    if (TC.guidListSave && this.can && this.can.nutzen) setTimeout(() => { try { TC.guidListSave(row.file.id, versionId, TC.ifcGuids(t.text), row.file.name); } catch (e) { /* still */ } }, 0); while (this._ifc.size > 12) this._ifc.delete(this._ifc.keys().next().value); return t; },
   /* Vor dem Abgeben: Welche Links würden in diesem Modell fehlen? «gleich» = Dateinamen, die im selben Durchgang mit abgegeben werden */
   async linkVorschau(cfg, row, a, gleich) {
     /* Läuft auch, wenn das Eintragen der Links ausgeschaltet ist: Die Warnung «Dokumente zum Modell noch nicht abgegeben» gilt unabhängig davon */

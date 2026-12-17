@@ -117,6 +117,7 @@ function ensureModel() {
     let n = await convert(g => g);
     if (!n) n = await convert(g => toUuid(g) || g);
     V.read = m.id; bar(null);
+    TC.guidListSave(V.fileId, V.versionId, MODEL.elements.map(el => el.guid), m.name); /* GUID-Liste dieser Version für die Zuordnung von BCF-Themen in der Übersicht (im Hintergrund, Fehler still) */
     status(info.elements + " Bauteile eingelesen (" + info.schema + ", " + (bytes.length / 1048576).toFixed(1) + " MB)" + (n < info.elements ? " · " + (info.elements - n) + " ohne Darstellung im Viewer" : ""));
   })().finally(() => { reading = null; bar(null); }));
 }
