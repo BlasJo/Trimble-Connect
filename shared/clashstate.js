@@ -4,12 +4,18 @@
 
    Einstellungen:  cfg.clash = { pflichtStufe: "<Schlüssel der Stufe>" | "", regeln: [Regel im Aufbau von CLASHRULES] }
    Ereignis:       Typ «clash», Stufe = Schlüssel der Stufe (oder «clash» ohne Stufe), Wert «o<offen>a<akzeptiert>f<Fehlalarm>u<nicht beurteilt>»
-   Inhalt:         { datei, stufe, art: "entscheid" | "einschaetzung", versionen: [...], zahlen: {...}, beurteilungen: [...], ergebnisId, ergebnisDatei, bericht } */
+   Inhalt:         { datei, stufe, art: "entscheid" | "einschaetzung", versionen: [...], zahlen: {...}, beurteilungen: [...], ergebnisId, ergebnisDatei, bericht }
+   Freie Prüfung:  gleicher Typ, Stufe «kfrei» (FREI), Inhalt zusätzlich { frei: true, modelle: [Datei], toleranzMm, duplikate, innerhalb, ausgeblendet: [Gruppe], einschraenkung }.
+                   Sie zählt NIE als Pflicht-Kollisionsprüfung: checksOf (und damit lastCheck, zustand, spalte, abgabeHinweis, vorMelden, hinweisHtml, laden)
+                   lässt sie weg. Ihre Beurteilungen liest stand() mit (eigene Kennungen, da der Regelname «Frei: …» in die Kennung eingeht). */
 "use strict";
 const CLASHSTATE = {
   TYPE: "clash",
   STATUS: { offen: "offen", akzeptiert: "akzeptiert", fehlalarm: "Fehlalarm" },
   AUTO: { neu: "neu", wiederda: "wieder da", behoben: "behoben" },
+  FREI: "kfrei",
+  /* Freie Kollisionsprüfung (ohne Regeln)? Am Namen des Eintrags erkennbar (Stufe «kfrei»), auch solange der Inhalt noch nicht gelesen ist */
+  istFrei(e) { return !!e && (e.stage === this.FREI || !!(e.content && e.content.frei)); },
   cfg(cfg) { const c = (cfg && cfg.clash) || {}; return { pflichtStufe: c.pflichtStufe || "", regeln: Array.isArray(c.regeln) ? c.regeln : [] }; },
 
   /* ---- Fachmodell einer Zeile des Modellplans: Kürzel vor dem Bindestrich («WLB - Werkleitungen» → WLB), sonst der ganze Text ---- */
@@ -56,10 +62,13 @@ const CLASHSTATE = {
   },
   /* Gespeicherte Kollisionsprüfungen einer Fassung, älteste zuerst: [{ ts, user, stage, offen, akzeptiert, fehlalarm, unbeurteilt, zwischenstand, event }]
      (auch Zwischenstände – als abgeschlossen zählen nur die ohne zwischenstand, siehe zustand) */
-  checksOf(keys, fassungen, events) {
-    return (events || PROC.events).filter(e => e.type === this.TYPE && keys.includes(e.fileId) && (!fassungen || fassungen.includes(e.versionId))).map(e => { const z = this.parseValue(e.value); return z ? Object.assign({ ts: e.ts, user: e.user, stage: e.stage, event: e, zwischenstand: this.istZwischenstand(e) }, z) : null; }).filter(Boolean);
+  checksOf(keys, fassungen, events, frei) {
+    /* frei: true → nur die freien Prüfungen; sonst nur die Prüfungen nach Regeln (freie zählen nie als Pflicht) */
+    return (events || PROC.events).filter(e => e.type === this.TYPE && keys.includes(e.fileId) && (!fassungen || fassungen.includes(e.versionId)) && this.istFrei(e) === !!frei).map(e => { const z = this.parseValue(e.value); return z ? Object.assign({ ts: e.ts, user: e.user, stage: e.stage, event: e, zwischenstand: this.istZwischenstand(e) }, z) : null; }).filter(Boolean);
   },
   lastCheck(keys, fassungen) { return this.checksOf(keys, fassungen).pop() || null; },
+  /* Freie Kollisionsprüfungen (älteste zuerst), gleicher Aufbau wie checksOf */
+  freieChecks(keys, fassungen, events) { return this.checksOf(keys, fassungen, events, true); },
 
   /* ---- Zustand der Kollisionsprüfung eines Modells: aktuell, veraltet oder fehlt (Liste, Detailfenster, Rückfrage, Abgabe, Panel) ----
      «Veraltet» heisst: Seit dem abgeschlossenen Lauf liegt ein geprüftes Partnermodell in neuer Version vor – oder das Modell selbst
@@ -251,6 +260,7 @@ const CLASHSTATE = {
 
   /* ---- Klartext für den Verlauf (Projekt-Extension): [Was, Ergebnis, Bemerkung] ---- */
   logLine(e, stName) {
+    if (this.istFrei(e)) return this.logLineFrei(e);
     const c = e.content || {}, z = this.parseValue(e.value), art = c.art === "entscheid" ? "Entscheid" : "Einschätzung", b = c.beurteilungen || [];
     const vs = (c.versionen || []).filter(v => !v.eigen).map(v => (v.fach || v.datei) + (v.revision ? " V" + VNR(v.revision) : "") + (v.stand === "freigegeben" ? " (freigegeben)" : ""));
     const nGes = b.filter(x => x.gesammelt).length, nUeb = b.filter(x => x.uebernommen && !x.gesammelt).length;
@@ -259,6 +269,15 @@ const CLASHSTATE = {
       c.zahlen && c.zahlen.behoben ? c.zahlen.behoben + " behoben" : "", c.zahlen && c.zahlen.wiederDa ? c.zahlen.wiederDa + " wieder da" : "",
       c.ergebnisDatei ? "Ergebnis: " + c.ergebnisDatei : "", c.bericht ? "Excel: " + c.bericht : ""].filter(Boolean).join(" · ");
     return [(this.istZwischenstand(e) ? "Kollisionsprüfung: Zwischenstand gespeichert" : "Kollisionsprüfung abgeschlossen") + (c.stufe ? " («" + c.stufe + "», " + art + ")" : stName && e.stage !== "clash" ? " («" + stName(e.stage) + "»)" : ""), this.zahlenText(z), mehr];
+  },
+  /* Verlauf einer freien Prüfung: «Freie Kollisionsprüfung: 2 Modelle · BET V3 × WLB V2» (nicht im Prüfprozess) */
+  logLineFrei(e) {
+    const c = e.content || {}, z = this.parseValue(e.value), vs = (c.versionen || []).map(v => (v.fach || v.datei) + (v.revision ? " V" + VNR(v.revision) : ""));
+    const n = vs.length || (c.modelle || []).length, b = c.beurteilungen || [], aus = c.ausgeblendet || [];
+    const mehr = ["nicht im Prüfprozess (zählt nicht als Pflicht-Kollisionsprüfung)", c.innerhalb ? "auch innerhalb der Modelle" : "", Number.isFinite(c.toleranzMm) ? "Toleranz " + c.toleranzMm + " mm" : "",
+      c.einschraenkung ? "nur " + c.einschraenkung + " Bauteile" : "", aus.length ? aus.length + (aus.length === 1 ? " Gruppe ausgeblendet" : " Gruppen ausgeblendet") + " (" + aus.slice(0, 4).join(", ") + (aus.length > 4 ? ", …" : "") + ")" : "",
+      b.length ? b.length + (b.length === 1 ? " Beurteilung" : " Beurteilungen") : "", c.ergebnisDatei ? "Ergebnis: " + c.ergebnisDatei : "", c.bericht ? "Excel: " + c.bericht : ""].filter(Boolean).join(" · ");
+    return [(this.istZwischenstand(e) ? "Freie Kollisionsprüfung (Zwischenstand): " : "Freie Kollisionsprüfung: ") + n + (n === 1 ? " Modell" : " Modelle") + (vs.length ? " · " + vs.join(" × ") : ""), this.zahlenText(z), mehr];
   },
   /* Hinweis im Detailfenster: letzte Kollisionsprüfung dieser Version */
   hinweisHtml(cfg, row, fmtTime, rows) {

@@ -79,13 +79,19 @@
   <div id="dcOut"></div>
 </section>
 <section id="tab-clash" hidden>
+  <div class="seg clmodus" id="clModus" role="group" aria-label="Art der Kollisionsprüfung"><button data-modus="regeln" class="on">Nach Regeln</button><button data-modus="frei">Frei: Modelle wählen</button></div>
   <div id="clRole" class="small mut">Lade Freigabestand…</div>
+  <details class="fold" id="clFrei" open hidden><summary>Modelle wählen <span class="mut small" id="clFreiSum"></span></summary>
+    <input type="search" id="clFSu" class="clfsu" placeholder="Modell suchen …" aria-label="Modell suchen" hidden>
+    <div id="clFreiList"></div>
+    <div id="clFreiOpt"></div>
+  </details>
   <details class="fold" id="clSetup" open><summary>Geprüft wird gegen <span class="mut small" id="clSetupSum"></span></summary>
     <div id="clPartner"></div>
     <div class="chk small"><input type="checkbox" id="clShow" checked><label for="clShow">Partnermodell im Viewer einblenden, wenn eine Kollision gezeigt wird</label></div>
   </details>
   <div class="btns"><button id="clRun" class="pri" disabled>Kollisionsprüfung starten</button><button id="clStop" class="sm" hidden>Abbrechen</button><button id="clDone" class="sm" hidden title="Speichert den Lauf und deine Beurteilungen zum Modell (Protokoll, Ergebnisdatei, Excel-Bericht).">Kollisionsprüfung abschliessen</button><details class="menu" id="clMenu" hidden><summary class="btnlike">Ergebnis ▾</summary><div>
-      <button id="clReset">Farben zurücksetzen</button><button id="clBcfAll">BCF-Themen je Bauteil …</button><button id="clXls">Excel herunterladen</button><button id="clXlsUp">Excel im Projekt ablegen</button></div></details></div>
+      <button id="clReset">Farben zurücksetzen</button><button id="clBcfAll">BCF-Themen je Bauteil …</button><button id="clXls">Excel herunterladen</button><button id="clXlsUp">Excel im Projekt ablegen</button><button id="clRegel" hidden>Als Regel übernehmen …</button></div></details></div>
   <button class="lk small" id="clLast" hidden></button>
   <div id="clAlt" class="warn small" hidden></div>
   <div id="clDraft" class="hint small" hidden></div>
