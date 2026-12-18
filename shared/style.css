@@ -568,3 +568,62 @@ dialog.bcfdiag{width:min(980px,94vw)}
 #tPlan td.dcol,#tPlan thead th.dcol{box-shadow:inset -1px 0 0 #C7C7CC}#tPlan td.dcol{background:#fff}#tPlan thead th.dcol{background:var(--pan)}
 .planwrap.rolled #tPlan td.dcol,.planwrap.rolled #tPlan thead th.dcol{box-shadow:inset -1px 0 0 #AEAEB2,6px 0 8px -3px rgba(0,0,0,.2)}
 #tPlan tbody tr.clk:hover td.dcol{background:#F3F3F7}
+/* ---- Detailfenster mit Reitern: fester Kopf, nur der Inhalt des Reiters rollt ---- */
+dialog#dlg[open]{display:flex;flex-direction:column;overflow:hidden;height:min(780px,92vh)} /* feste Höhe: beim Wechsel der Reiter springt das Fenster nicht */
+#dlg>.okbar{flex:none}#dlgBody{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+#dlg .dkopf{flex:none}#dlg .dkopf .hint{margin:8px 0 0;padding:7px 10px}#dlg .dkopf .samec .small{color:var(--mut)}
+#dlg .dpane{flex:1 1 auto;min-height:0;overflow:auto;margin:0 -18px -16px;padding:12px 18px 16px;overscroll-behavior:contain}
+.dtabs{display:flex;flex-wrap:wrap;gap:0 2px;border-bottom:1px solid var(--line);margin:10px -18px 0;padding:0 14px}
+.dtabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:7px 10px 6px;color:var(--mut);font-weight:600;font-size:13.5px}
+.dtabs button.on{color:var(--ink);border-bottom-color:var(--red)}.dtabs button:hover:not(.on){color:var(--ink);background:var(--pan)}
+.dtabs .dtn{display:inline-block;background:var(--pan);color:var(--mut);border-radius:9px;padding:0 6px;font-size:11.5px;font-weight:600;margin-left:3px}.dtabs .dtn.off{background:#FBE0E6;color:var(--bad)}
+.dpn[hidden]{display:none}
+/* Übersicht: kompakte Zeilen */
+.dzl{margin:6px 0 4px}.dz{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 12px;padding:8px 0;border-bottom:1px solid var(--line);align-items:baseline}
+.dzk{font-weight:600;font-size:13px}.dzv{min-width:0;font-size:13px}.dzv .zsd>summary{margin-top:4px}
+.dz-jetzt .dzv{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.dbk{border:1px solid var(--line);border-radius:14px;background:#fff;padding:2px 10px;font-size:12.5px;margin:0 6px 4px 0}.dbk.off b{color:var(--bad)}.dbk:hover{border-color:#8E8E93}
+.dz .clhint{color:var(--mut)}
+details.zsd>summary{cursor:pointer;color:var(--mut)}details.zsd[open]>summary{margin-bottom:2px}details.zsd .dstl{margin:2px 0 4px}details.zsd h3{font-size:13px;margin:10px 0 2px}
+details.dweit{margin-top:14px;border-top:1px solid var(--line)}details.dweit .dwh{font-size:13px;margin:12px 0 2px}details.dweit .ovrp{margin:8px 0}
+/* Waagrechter Zeitstrahl der Abgaben (rollt seitlich, wenn er nicht Platz hat) */
+.zsq{margin:12px 0 4px}.zsqh{margin-bottom:4px;font-size:13px}
+.zsqs{list-style:none;display:flex;margin:0;padding:4px 0 6px;overflow-x:auto}
+.zsqp{flex:1 0 96px;position:relative;text-align:center}
+.zsqp::before{content:"";position:absolute;top:13px;left:0;right:0;border-top:2px solid #C7C7CC}.zsqp:first-child::before{left:50%}.zsqp:last-child::before{right:50%}.zsqp:only-child::before{display:none}
+.zsqp button{position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;width:100%;border:0;background:none;padding:4px 4px;font-size:12px;line-height:1.3;border-radius:6px}
+.zsqp button:hover{background:var(--pan)}.zsqp button>b{font-size:12.5px}
+.zsqd{width:14px;height:14px;border-radius:50%;background:#fff;border:2px dashed #AEAEB2;margin:1px 0 4px;box-sizing:border-box}
+.zq-ok .zsqd{background:var(--ok);border:2px solid var(--ok)}.zq-best .zsqd{background:#AEAEB2;border-color:#AEAEB2}.zq-wait .zsqd{border:2.5px solid #E6A23C;background:#fff}
+.zq-aus button{color:var(--mut)}.zq-plan button{color:var(--mut)}
+.zsqm{display:inline-block;margin-top:2px;background:#FAEFD6;color:var(--wait);border-radius:9px;padding:0 7px;font-size:11px;font-weight:600}
+/* Zeitstrahl (senkrecht, neuste zuoberst, Datum links) */
+.zsf{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0 0 8px}.zsf .sp{flex:1}
+.zsf button.on{background:#1c1c1e;color:#fff;border-color:#1c1c1e}.zsf button.on .mut{color:#d1d1d6}
+.zsl{list-style:none;margin:0;padding:0}
+.zse{display:grid;grid-template-columns:78px 18px minmax(0,1fr);gap:0 8px;position:relative;padding:0 0 12px;border-radius:6px;transition:background .4s}
+.zse::before{content:"";position:absolute;left:94px;top:4px;bottom:-4px;border-left:2px solid #D1D1D6}.zse:last-of-type::before{display:none}
+.zse[hidden]{display:none}
+.zsdat{font-size:12px;color:var(--mut);text-align:right;padding-top:1px;white-space:nowrap}
+.zsp{width:12px;height:12px;border-radius:50%;background:#8E8E93;margin:3px 0 0 3px;position:relative;z-index:1;box-sizing:border-box}
+.zs-ok .zsp{background:var(--ok)}.zs-bad .zsp{background:var(--bad)}.zs-blue .zsp{background:#2F6FD6}.zs-wait .zsp{background:#fff;border:2.5px solid #E6A23C}
+.zs-plan .zsp,.zs-aus .zsp{background:#fff;border:2px dashed #AEAEB2}.zs-alt .zsp{background:#C7C7CC}.zs-best .zsp{background:#AEAEB2}.zs-bcf .zsp{background:#7A5AF8}.zs-ver .zsp{background:#8E8E93}
+.zs-alt .zsb,.zs-aus .zsb{color:#48484A}
+.zsb{min-width:0;font-size:13px;line-height:1.55;overflow-wrap:break-word}.zsb .pill{margin:1px 0}
+.zsb .zssub{color:var(--ink);margin-top:1px}.zsb .zspf{margin-top:1px}.zsb .zsk{margin:5px 0 0;gap:6px}.zsb .zsh{margin:4px 0 0}.zsb .hint{margin:6px 0 0;padding:7px 10px;font-size:12.5px}
+.zse.zshl{background:#FFF4D6;box-shadow:0 0 0 6px #FFF4D6}
+#zsMehr,#logMehr{margin:2px 0 0 104px}#logMehr{margin-left:0}
+/* Verlauf als Reiter: ganze Höhe, die Tabelle rollt mit dem Reiter */
+#dLog .tblwrap.logw{max-height:none;overflow:visible}#dLog tr[hidden]{display:none}
+/* Schmales Fenster (eigenes Fenster, 3D-Viewer): Reiter brechen um, Zeitstrahl enger */
+@media (max-width:560px){
+  .dz{grid-template-columns:minmax(0,1fr);gap:2px}.dzk{font-size:12px;color:var(--mut)}
+  .dtabs{margin:8px -18px 0;padding:0 8px}.dtabs button{padding:6px 7px 5px;font-size:13px}
+  .zse{grid-template-columns:62px 16px minmax(0,1fr);gap:0 6px}.zse::before{left:76px}.zsdat{font-size:11px;white-space:normal}
+  #zsMehr{margin-left:84px}.zsqp{flex-basis:84px}
+  /* Verlauf: je Eintrag ein Block statt einer breiten Tabelle */
+  #dLog .tblwrap table.logt{min-width:0;table-layout:auto}#dLog table.logt colgroup,#dLog table.logt tr:first-child:has(th){display:none}
+  #dLog table.logt tr{display:block;padding:6px 0;border-bottom:1px solid var(--line)}#dLog table.logt td{display:block;border:0;padding:1px 0}
+  #dLog table.logt td:nth-child(1),#dLog table.logt td:nth-child(2){display:inline;font-size:12px;color:var(--mut)}#dLog table.logt td:nth-child(1) br{display:none}#dLog table.logt td:nth-child(2)::before{content:" · "}
+  #dLog table.logt td:nth-child(3){font-weight:600}#dLog table.logt td:empty{display:none}#dLog table.logt tr[hidden]{display:none}
+}
