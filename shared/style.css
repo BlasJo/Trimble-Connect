@@ -342,7 +342,13 @@ tr.clk:hover td{background:#F3F3F7}#tPlan tbody tr.clk:hover td.zb{background:#E
 #tPlan th .rz{position:absolute;top:0;right:-4px;width:9px;height:100%;cursor:col-resize;z-index:3}#tPlan th .rz:hover,body.colrz #tPlan th .rz:hover{background:linear-gradient(90deg,transparent 3px,var(--red) 3px,var(--red) 6px,transparent 6px)}
 body.colrz{cursor:col-resize;user-select:none}#tPlan th.cf input{min-width:0;width:100%}
 .abz{color:#1c4f86;font-weight:600;white-space:nowrap}.abn td,.abn th{font-size:13px}.abwarn{border-left:5px solid #E6A23C;margin:6px 0}
-#tPlan tr.vhas td.vc,#tPlan tr.vsub:not(.vlast) td{border-bottom:0}#tPlan tr.vsub td{border-top:1px dashed #d4d4da}#tPlan tr.vsub.old td{color:#55555a}#fVer{max-width:230px}
+#fVer{max-width:230px}
+/* Zeile «Früher:» unter einem Dokument: frühere Versionen in einer niedrigen Zeile, Einträge zum Anklicken (→ Zeitstrahl) */
+#tPlan tr.vhas>td.vc{border-bottom:0}#tPlan tr.vhas>td:not(.vc):not([rowspan]){border-bottom:0}
+#tPlan tr.vfr td.vfr{padding:1px 8px 3px;font-size:11.5px;line-height:1.5;color:#55555a;background:#FAFAFC;border-top:1px dashed #d4d4da;cursor:pointer}
+#tPlan .vfl{font-weight:600;color:#6e6e73;margin-right:2px}#tPlan .vfi{white-space:nowrap;display:inline-block}#tPlan .vfi+.vfi{margin-left:6px;padding-left:7px;border-left:1px solid #D1D1D6}
+#tPlan button.vfe{font:inherit;border:0;background:none;padding:0 1px;margin:0;min-height:0;color:#1c4f86;cursor:pointer;text-decoration:underline dotted #9fb4cc;text-underline-offset:2px}#tPlan button.vfe:hover{color:var(--red);text-decoration-color:currentColor}#tPlan button.vfe.vfm{color:#6e6e73}
+#tPlan .vfi .pill{font-size:10.5px;padding:0 6px;line-height:1.5}#tPlan .abv{color:#55555a;font-weight:600;white-space:nowrap}
 .abact{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;background:#1c1c1e;color:#fff;border-radius:8px;padding:9px 12px;margin:0 0 8px;font-size:13px}.abact>span{opacity:.85}.abact .abprog{opacity:1;display:inline-flex;align-items:center;gap:8px}.abact .sp{flex:1}.abact label{display:inline-flex;gap:5px;align-items:center}.abact button{color:#1c1c1e;background:#fff;border-color:#fff}.abact button.pri{background:var(--red);border-color:var(--red);color:#fff}.abact button:disabled{opacity:.5}.abact .abbar{background:#48484a}
 #tPlan td.act button+button{display:block;margin:4px 0 0 auto}#tPlan .abcb{vertical-align:-2px;margin:0 4px 0 0}button.abdue{border-color:#CC8400;background:#FFF4D6}
 .vote .abdb{grid-column:1/-1;text-align:right}.vote .abdb+.abdb{margin-top:-2px}

@@ -210,10 +210,10 @@ function planCols() {
 }
 /* Spalten mit «aus» sind ausgeblendet, bis sie über «Spalten wählen …» zugeschaltet werden (Merker «+id») */
 const colHidden = c => S.hide.has(c.id) || ((!!c.aus || (S.eng && ENG_AUS.includes(c.id))) && !S.hide.has("+" + c.id));
-/* ---- Eine Zeile je Version in den Spalten Lieferung / Prüfung / Vorgemerkt ---- */
+/* ---- Je Dokument eine Hauptzeile (aktuelle Version, alle Abgaben) und darunter eine dünne Zeile «Früher:» mit den früheren Versionen ---- */
 const VCOLS = ["lief", "frei", "rel"];
 S.verF = (() => { try { return localStorage.getItem("pf.verF") || "all"; } catch (e) { return "all"; } })();
-/* Zeilen eines Dokuments: aktuelle Version, frühere Versionen (neuste zuerst), zuletzt Abgaben ohne Version. Filter S.verF: all | rel (aktuelle, vorgemerkte, abgegebene) | cur */
+/* Versionen eines Dokuments: aktuelle Version, dann frühere Versionen (neuste zuerst; sie stehen in der Zeile «Früher:»). Filter S.verF: all | rel (nur frühere, die vorgemerkt oder abgegeben sind) | cur (keine früheren) */
 function verLines(r) {
   if (r.mit || !r.file) return [{ cur: true, whole: true }];
   const ab = abgOn() ? PROC.abgInfo(S.cfg, r) : null, list = ab ? ab.list : [], evs = PROC.eventsOf(r), olds = new Map(), same = [];
@@ -226,17 +226,14 @@ function verLines(r) {
      wenn die Kennungen nicht übereinstimmen. Solche Paare werden zusammengelegt: älteste ohne Nummer zur niedrigsten Nummer ohne Ereignisse. */
   { const hat = f => evs.some(e => e.versionId === f), first = f => Math.min(...evs.filter(e => e.versionId === f).map(e => e.ts)), un = [...olds.values()].filter(o => !o.rev && hat(o.f)).sort((x, y) => first(x.f) - first(y.f)), num = [...olds.values()].filter(o => o.rev && !hat(o.f)).sort((x, y) => x.rev - y.rev);
     for (let i = 0; i < Math.min(un.length, num.length); i++) { olds.delete(un[i].f); olds.delete(num[i].f); olds.set(un[i].f, { f: un[i].f, rev: num[i].rev, date: num[i].date || un[i].date }); } }
-  const abOf = f => list.filter(a => { const x = a.done ? a.done.versionId : a.pin ? a.pin.f : null; return x && (f ? x === f : isCurF(r, x)); });
-  const run = list.filter(a => abRunning(r, a));
-  const out = [{ cur: true, whole: !ab, abs: abOf(null).concat(run), same: same.sort((x, y) => x - y) }];
+  const abOf = f => list.filter(a => { const x = a.done ? a.done.versionId : a.pin ? a.pin.f : null; return x === f; });
+  const out = [{ cur: true, whole: !ab, same: same.sort((x, y) => x - y) }];
   if (S.verF !== "cur") for (const o of [...olds.values()].sort((x, y) => (y.rev || 0) - (x.rev || 0))) { o.abs = abOf(o.f); o.known = evs.some(e => e.versionId === o.f); if (S.verF === "all" || o.abs.length) out.push(o); }
-  /* Je Abgabe eine eigene Spalte: Abgaben ohne Version stehen auf der ersten Zeile, es braucht keine Zusatzzeile */
-  for (const l of out) l.all = out;
   return out;
 }
-/* Zelle in der Spalte einer Abgabe: der Stand steht auf der Zeile der Version, zu der er gehört; was zu keiner gezeigten Version gehört, auf der ersten Zeile */
-/* Knopf «Abgeben» direkt in der Spalte der Abgabe: nur bei der vorgemerkten Version und nur für Berechtigte */
-/* Knopf «Als Ersatz abgeben …»: steht auf der Zeile der neuen, freigegebenen Version (ersLine); nur wenn diese Zeile nicht gezeigt wird, bei der abgegebenen */
+/* Zelle in der Spalte einer Abgabe: steht immer in der Hauptzeile des Dokuments, gleich welche Version abgegeben oder vorgemerkt ist; eine frühere Version wird vorne genannt */
+/* Knopf «Abgeben» direkt in der Spalte der Abgabe: nur wenn eine Version vorgemerkt ist und nur für Berechtigte */
+/* Knopf «Als Ersatz abgeben …»: in der Spalte der Abgabe, deren abgegebene Version durch eine neuere freigegebene ersetzt werden kann */
 /* Laufende Abgabe: betroffene Zeilen zeigen «wird abgegeben …», alle Knöpfe zum Abgeben sind gesperrt, bis sie fertig ist */
 S.abBusy = new Set();
 const abBusyTip = "Es läuft gerade eine Abgabe. Bitte warten, bis sie fertig ist.";
@@ -245,10 +242,9 @@ const abIsBusy = (r, key) => S.abBusy.has(r.n + "|" + key) || (key == null && [.
 function abBusySet(list, on) { for (const x of list) on ? S.abBusy.add(x.r.n + "|" + x.a.key) : S.abBusy.delete(x.r.n + "|" + x.a.key); if ($("tPlan").tBodies[0]) renderBody(); else renderAbBar(); }
 function abBusyStop() { if (!S.abBusy.size) return false; toast(abBusyTip); return true; }
 const abDis = () => S.abBusy.size ? ' disabled title="' + abBusyTip + '"' : '';
-const ersHier = (r, a, l) => !!(a.ersatz && a.ersatz.eigen && (l.cur ? isCurF(r, a.ersatz.f) : l.f === a.ersatz.f));
-function abBtn(r, a, l) {
+function abBtn(r, a) {
   if (abIsBusy(r, a.key)) return '';
-  if (S.can.kopieren && !r.mit && a.ersatz && a.ersatz.eigen && (!l || ersHier(r, a, l) || !(l.all || []).some(x => ersHier(r, a, x)))) return ' <button class="sm abgo" data-abers="' + r.n + '" data-abk="' + esc(a.key) + '"' + (S.abBusy.size ? ' disabled title="' + abBusyTip : ' title="' + esc(abVer(r, a.ersatz.f) + " ist freigegeben. Beim Empfänger liegt für «" + a.name + "» noch " + abVer(r, a.done.versionId) + ". Die neue Version als Ersatz für dieselbe Abgabe abgeben (mit Rückfrage).")) + '">Als Ersatz abgeben …</button>';
+  if (S.can.kopieren && !r.mit && a.ersatz && a.ersatz.eigen) return ' <button class="sm abgo" data-abers="' + r.n + '" data-abk="' + esc(a.key) + '"' + (S.abBusy.size ? ' disabled title="' + abBusyTip : ' title="' + esc(abVer(r, a.ersatz.f) + " ist freigegeben. Beim Empfänger liegt für «" + a.name + "» noch " + abVer(r, a.done.versionId) + ". Die neue Version als Ersatz für dieselbe Abgabe abgeben (mit Rückfrage).")) + '">Als Ersatz abgeben …</button>';
   if (a.terminFehlt) return '';
   return S.can.kopieren && !r.mit && a.pin && !a.done && !a.skip ? ' <button class="sm abgo" data-abone="' + r.n + '" data-abp="' + esc(a.key + "|" + abDay(a)) + '"' + (abDis() || ' title="Diese vorgemerkte Version für «' + esc(a.name) + '» abgeben"') + '>Abgeben</button>' + (abUmZiele(r, a).length ? ' <button class="lk small" data-abum="' + r.n + '" data-abk="' + esc(a.key) + '"' + (abDis() || ' title="Diese Version nicht für «' + esc(a.name) + '», sondern für eine spätere Abgabe abgeben"') + '>andere Abgabe …</button>' : '') : ''; }
 /* Bereite Version für eine spätere Abgabe verwenden (z. B. statt Vorabzug direkt Ausführung): nur für die aktuelle Version; mögliche Ziele sind die späteren, noch offenen Abgaben des Dokuments */
@@ -292,37 +288,39 @@ function abgCell(c, r, l) {
     const eig = c.html(r), fr = abFreeBtn(r, key, !!eig); return [eig, fr].filter(Boolean).join(" ") || '<span class="mut">–</span>'; }
   const a = ((PROC.abgInfo(S.cfg, q) || {}).list || []).find(x => x.key === key);
   if (!a) { /* ohne Termin im Modellplan: freigegebene Dokumente lassen sich in der ersten Abgabe-Spalte einzeln abgeben */
-    const fr = l.cur && abFreeBtn(q, key); if (fr) return fr;
-    return l.cur ? '<span class="mut" title="Im Modellplan steht für diese Abgabe kein Termin">–</span>' : ''; }
-  if (l.abs && l.abs.includes(a)) return abLine(q, a, true) + abBtn(q, a, l) + abLate(a) + abTf(a);
-  if (ersHier(q, a, l)) return '<span class="mut small" title="Diese Version ist freigegeben. Für «' + esc(a.name) + '» ist noch die frühere Version abgegeben.">freigegeben</span>' + abBtn(q, a, l);
-  if (l.cur && !(l.all || []).some(x => x.abs && x.abs.includes(a))) return abLine(q, a, !(a.done || a.pin)) + abBtn(q, a, l) + (a.done || a.pin ? '' : abTf(a));
-  /* frühere Abgabe derselben Abgabe, inzwischen durch eine neuere Version ersetzt (Ersatz) */
-  { const fr = l.f && (a.dones || []).filter(e => e.versionId === l.f && e !== a.done).pop(); if (fr) return '<span class="mut small" title="Für «' + esc(a.name) + '» am ' + fmtDate(fr.ts) + ' abgegeben und später durch ' + esc(a.done ? abVer(q, a.done.versionId) : "eine neuere Version") + ' ersetzt">abgegeben ' + fmtDate(fr.ts) + ' · ersetzt</span>'; }
-  if (l.f && !l.abs.length && a.rels.some(e => e.versionId === l.f) && (a.ersetzt || (a.pin && a.pin.f !== l.f) || (a.done && a.done.versionId !== l.f))) return '<span class="mut small" title="Für «' + esc(a.name) + '» gilt inzwischen eine neuere Version">ersetzt</span>';
-  return '';
+    return abFreeBtn(q, key) || '<span class="mut" title="Im Modellplan steht für diese Abgabe kein Termin">–</span>'; }
+  /* Abgegeben oder vorgemerkt ist eine frühere Version: die Version vorne nennen (die Zelle selbst nennt nur die Version beim Empfänger) */
+  const f = a.done ? a.done.versionId : a.pin ? a.pin.f : null, alt = f && !isCurF(q, f) && !abIsBusy(q, a.key);
+  const vp = alt ? '<span class="abv" title="Für «' + esc(a.name) + '» ' + (a.done ? 'abgegeben' : 'vorgemerkt') + ' ist eine frühere Version, nicht die aktuelle (' + esc(revTxt(q.rev)) + ')">' + esc(revTxt(q.revOf ? q.revOf(f) : null)) + '</span> · ' : '';
+  return vp + abLine(q, a, true) + abBtn(q, a) + (a.done || a.pin || abRunning(q, a) ? abLate(a) : '') + abTf(a);
+}
+/* Kurze Marke zu einer früheren Version in der Zeile «Früher:» – nur, was wichtig ist (zurückgewiesen, übersteuert, Bestand, aus der Prüfung genommen, ersetzt).
+   Eine nicht abgeschlossene Prüfung einer früheren Version gilt als «überholt» (wie bisher) und bekommt keine Marke. */
+function altMarke(r, o) {
+  const ob = PROC.bestOf(r, o.f); if (ob) return PROC.bestArt(ob) === "nicht" ? '<span class="pill p-none">aus der Prüfung genommen</span>' : bestPill(ob);
+  const m = [], list = ((abgOn() && PROC.abgInfo(S.cfg, r)) || { list: [] }).list;
+  if (o.known) { const st = PROC.state(S.cfg, r, o.f).status;
+    if (st === "rejected") m.push('<span class="pill p-bad">zurückgewiesen</span>');
+    else if (st === "released" && !abgOn()) m.push('<span class="pill p-ok">freigegeben</span>');
+    const ovr = list.filter(a => a.rels.some(e => e.versionId === o.f) && !a.rels.some(e => e.versionId === o.f && e.type !== "ovr")), ab = ovr.some(a => (a.dones || []).some(e => e.versionId === o.f));
+    if (ovr.length) m.push('<span class="pill p-wait" title="Diese Version wurde nicht freigegeben, sondern übersteuert' + (ab ? " und abgegeben" : "") + ' (die Prüfung lief weiter).">übersteuert' + (ab ? " abgegeben" : "") + '</span>'); }
+  const ers = list.filter(a => a.done && a.done.versionId !== o.f && (a.dones || []).some(e => e.versionId === o.f));
+  if (ers.length) m.push('<span class="mut" title="' + esc(ers.map(a => "Für «" + a.name + "» abgegeben und später durch " + abVer(r, a.done.versionId) + " ersetzt").join(". ")) + '">ersetzt</span>');
+  return m.join(" ");
+}
+/* Zeile «Früher:»: frühere Versionen neuste zuerst, je Eintrag Name der Abgabe, Version, Datum des Hochladens; Klick zeigt den Eintrag im Zeitstrahl. Mehr als FR_MAX: die ältesten als «+ n ältere» zusammengefasst (deren Marken stehen dahinter) */
+const FR_MAX = 6;
+const zsVerId = (n, f) => n ? "zsV-" + n : "zsV-f-" + String(f || "").replace(/[^\w-]/g, "_");
+function frStrip(r, olds) {
+  const it = olds.map(o => { const ab = verAbg(r, o.f), mk = altMarke(r, o), d = o.date ? fmtDate(o.date).slice(0, 6) : "";
+    return { mk, id: zsVerId(o.rev, o.f), h: '<span class="vfi"><button type="button" class="vfe" data-zsv="' + esc(zsVerId(o.rev, o.f)) + '" data-n="' + r.n + '" title="' + esc(verLbl(r, o.f, o.rev) + (o.date ? " · hochgeladen am " + fmtDate(o.date) : "") + " – im Zeitstrahl zeigen") + '">' + esc([ab, o.rev ? "V" + VNR(o.rev) : "frühere Version", d].filter(Boolean).join(" · ")) + '</button>' + (mk ? ' ' + mk : '') + '</span>' }; });
+  const zeig = it.length > FR_MAX ? it.slice(0, FR_MAX - 1) : it, weg = it.slice(zeig.length);
+  /* Marken der zusammengefassten älteren Versionen gehen nicht verloren: sie stehen hinter «+ n ältere» */
+  return '<span class="vfl">Früher:</span> ' + zeig.map(x => x.h).join("") + (weg.length ? '<span class="vfi"><button type="button" class="vfe vfm" data-zsv="' + esc(weg[0].id) + '" data-n="' + r.n + '" title="Die älteren Versionen im Zeitstrahl zeigen">+ ' + weg.length + ' ältere</button>' + weg.filter(x => x.mk).map(x => ' ' + x.mk).join("") + '</span>' : '');
 }
 function verCell(c, r, l) {
   if (c.id.startsWith("abg:")) return abgCell(c, r, l);
-  const abs = () => l.abs.map(a => '<div class="abl">' + abChip(a) + ' ' + abLine(r, a) + '</div>').join("") || '<span class="mut">–</span>';
-  if (l.cur) return c.id === "rel" && !l.whole ? abs() : c.html(r) + (c.id === "lief" && l.same && l.same.length ? ' <span class="pill p-n" title="Der Inhalt der Datei ist Bit für Bit gleich wie bei Version ' + l.same.map(VNR).join(", ") + '. Darum gilt deren Prüfung weiter; die Prüfung beginnt nicht neu.">gleicher Inhalt wie Version ' + l.same.map(VNR).join(", ") + '</span>' : "");
-  if (l.none) return c.id === "lief" ? '<span class="mut small">noch keine Version</span>' : c.id === "rel" ? abs() : "";
-  if (c.id === "lief") return '<span class="pill p-n">' + esc(verLbl(r, l.f, l.rev)) + (l.date ? " · " + fmtDate(l.date).slice(0, 6) : "") + '</span>';
-  if (c.id === "frei") { const ob = PROC.bestOf(r, l.f); if (ob) return PROC.bestArt(ob) === "nicht" ? '<span class="pill p-none">aus der Prüfung genommen</span>' : bestPill(ob); if (!l.known) return '<span class="mut small" title="Diese Version wurde ersetzt, bevor jemand sie geprüft hat">nicht geprüft</span>'; const fa = altFrei(r, l.f); if (fa) return fa;
-    const st = PROC.state(S.cfg, r, l.f).status; return st === "released" ? '<span class="pill p-ok">freigegeben</span>' : st === "rejected" ? '<span class="pill p-bad">zurückgewiesen</span>' : '<span class="pill p-n" title="Durch eine neuere Version ersetzt, bevor die Prüfung abgeschlossen war">überholt</span>'; }
-  if (!abgOn()) return "";
-  if (!l.abs.length) { const rp = ((PROC.abgInfo(S.cfg, r) || {}).list || []).find(a => a.rels.some(e => e.versionId === l.f) && (a.ersetzt || (a.pin && a.pin.f !== l.f) || (a.done && a.done.versionId !== l.f))); if (rp) return '<span class="mut small" title="Für «' + esc(rp.name) + '» gilt inzwischen eine neuere Version">für «' + esc(rp.name) + '» ersetzt</span>'; }
-  return abs();
-}
-/* Stand einer früheren Version in Worten: «freigegeben» nur, wenn sie wirklich durch die Prüfung freigegeben wurde. Wurde sie übersteuert abgegeben (Prüfung lief weiter),
-   steht das so da – zusammen mit dem wahren Stand der Prüfung (z. B. zurückgewiesen). Leer, wenn die Version für keine Abgabe galt. */
-function altFrei(r, f) {
-  const l = ((abgOn() && PROC.abgInfo(S.cfg, r)) || { list: [] }).list.map(a => ({ a, e: a.rels.filter(e => e.versionId === f) })).filter(x => x.e.length); if (!l.length) return "";
-  const echt = l.filter(x => x.e.some(e => e.type !== "ovr")), ovr = l.filter(x => !x.e.some(e => e.type !== "ovr"));
-  let h = echt.length ? echt.map(x => abChip(x.a)).join(" ") + ' <span class="pill p-ok">freigegeben</span>' : "";
-  if (ovr.length) { const st = PROC.state(S.cfg, r, f).status, ab = ovr.some(x => (x.a.dones || []).some(e => e.versionId === f));
-    h += (h ? " " : "") + (st === "rejected" ? '<span class="pill p-bad">zurückgewiesen</span> ' : "") + ovr.map(x => abChip(x.a)).join(" ") + ' <span class="pill p-wait" title="Diese Version wurde nicht freigegeben, sondern übersteuert' + (ab ? " und abgegeben" : "") + ' (die Prüfung lief weiter).">übersteuert' + (ab ? " abgegeben" : "") + '</span>'; }
-  return h;
+  return c.html(r) + (c.id === "lief" && l.same && l.same.length ? ' <span class="pill p-n" title="Der Inhalt der Datei ist Bit für Bit gleich wie bei Version ' + l.same.map(VNR).join(", ") + '. Darum gilt deren Prüfung weiter; die Prüfung beginnt nicht neu.">gleicher Inhalt wie Version ' + l.same.map(VNR).join(", ") + '</span>' : "");
 }
 const visCols = () => planCols().filter(c => c.fix || !colHidden(c));
 function cfMatch(col, r, f) {
@@ -356,11 +354,11 @@ function renderBody() {
     if (r._blk !== null && r._blk !== undefined && r._blk !== blk) { blk = r._blk; last = null; const n = rows.filter(x => x._blk === blk).length; html += '<tr class="grp blk"><td colspan="' + (cols.length + 1) + '"><span class="gl">' + (blk === 2 ? "Abgegeben" : blk ? "Noch nicht bereit" : "Bereit zum Abgeben") + ' (' + n + ')</span></td></tr>'; }
     if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="' + (cols.length + 1) + '"><span class="gl">' + esc(r.objekt) + '</span></td></tr>'; }
     const has = (r.mit ? r.mit.file : r.file), dn = (r.mit || r).n;
-    /* Eine Zeile je Version: nur die hinteren Spalten (Lieferung, Prüfung, Vorgemerkt) wiederholen sich, alles davor gilt für das Dokument */
+    /* Hauptzeile mit der aktuellen Version und allen Abgaben; frühere Versionen darunter in einer dünnen Zeile «Früher:» über die Spalten ab «Lieferung» (alles davor und die Knöpfe reichen über beide Zeilen) */
     const ctl = S.abgF && abgOn() ? abRowCtl(r) : null;
-    const lines = vIdx.length ? verLines(r) : [{ cur: true }], L = lines.length, zb = i => (i % 2 ? " zb" : ""), rs = L > 1 ? ' rowspan="' + L + '"' : '', clk = has ? ' data-row="' + dn + '" title="Details öffnen"' : '';
-    html += '<tr class="' + (has ? "clk" : "") + (L > 1 ? " vhas" : "") + (ctl && ctl.skip ? " abskip" : "") + '"' + clk + '>' + cols.map((c, i) => vIdx.includes(i) ? '<td class="vc' + (c.nw ? " nw" : "") + zb(i) + '">' + verCell(c, r, lines[0]) + '</td>' : '<td' + rs + ' class="' + (c.id === "datei" ? "dcol" : c.id.startsWith("due:") ? "nw dt" : c.nw ? "nw" : "") + zb(i) + '">' + (ctl && ctl.cb && c.id === "datei" ? ctl.cb : "") + c.html(r) + '</td>').join("") + '<td' + rs + ' class="nw act' + zb(cols.length) + '">' + (has ? '<button class="sm det' + (waitsForMe(r) ? " pri" : "") + '" data-n="' + dn + '">' + (waitsForMe(r) ? "Prüfen" : "Öffnen") + '</button>' : "") + (ctl && ctl.btn ? ctl.btn : "") + '</td></tr>';
-    for (let k = 1; k < L; k++) html += '<tr class="vsub' + (has ? " clk" : "") + (lines[k].f ? " old" : "") + (k === L - 1 ? " vlast" : "") + '"' + clk + '>' + vIdx.map(i => '<td class="vc' + zb(i) + '">' + verCell(cols[i], r, lines[k]) + '</td>').join("") + '</tr>';
+    const lines = vIdx.length ? verLines(r) : [{ cur: true }], fr = lines.length > 1 ? frStrip(r, lines.slice(1)) : "", s0 = vIdx.length ? vIdx[0] : cols.length, zb = i => (i % 2 ? " zb" : ""), rs = fr ? ' rowspan="2"' : '', clk = has ? ' data-row="' + dn + '" title="Details öffnen"' : '';
+    html += '<tr class="' + (has ? "clk" : "") + (fr ? " vhas" : "") + (ctl && ctl.skip ? " abskip" : "") + '"' + clk + '>' + cols.map((c, i) => vIdx.includes(i) ? '<td class="vc' + (c.nw ? " nw" : "") + zb(i) + '">' + verCell(c, r, lines[0]) + '</td>' : '<td' + (i < s0 ? rs : '') + ' class="' + (c.id === "datei" ? "dcol" : c.id.startsWith("due:") ? "nw dt" : c.nw ? "nw" : "") + zb(i) + '">' + (ctl && ctl.cb && c.id === "datei" ? ctl.cb : "") + c.html(r) + '</td>').join("") + '<td' + rs + ' class="nw act' + zb(cols.length) + '">' + (has ? '<button class="sm det' + (waitsForMe(r) ? " pri" : "") + '" data-n="' + dn + '">' + (waitsForMe(r) ? "Prüfen" : "Öffnen") + '</button>' : "") + (ctl && ctl.btn ? ctl.btn : "") + '</td></tr>';
+    if (fr) html += '<tr class="vfr' + (ctl && ctl.skip ? " abskip" : "") + '"' + (has ? ' data-row="' + dn + '"' : '') + '><td class="vfr" colspan="' + (cols.length - s0) + '">' + fr + '</td></tr>';
   }
   if (!rows.length) html += '<tr><td colspan="' + (cols.length + 1) + '" class="mut">Keine Einträge für diese Auswahl.</td></tr>';
   $("tPlan").tBodies[0].innerHTML = html; engMsg();
@@ -1972,10 +1970,10 @@ async function zsEintraege(row, p, ab, checksAlle) {
   /* Versionen (Liste von Trimble Connect; sonst aktuelle Version und die Versionen aus dem Protokoll) */
   const rl = row.file ? (S.revList[row.file.id] || []).slice().sort((x, y) => x.n - y.n) : [];
   if (rl.length) for (const v of rl) { const same = rl.filter(w => w.n < v.n && w.keys.some(k => v.keys.includes(k))).map(w => VNR(w.n)), ts = zsTs(v.date);
-    add({ k: "ver", ts: ts || 0, dat: ts ? fmtDate(ts) : "", cls: "ver", html: '<b>Version ' + VNR(v.n) + '</b> hochgeladen' + (same.length ? ' · <span class="mut">gleicher Inhalt wie Version ' + esc(same.join(", ")) + '</span>' : '') + (v.n === row.rev ? ' <span class="pill p-n">aktuell</span>' : '') }); }
+    add({ id: zsVerId(v.n), k: "ver", ts: ts || 0, dat: ts ? fmtDate(ts) : "", cls: "ver", html: '<b>Version ' + VNR(v.n) + '</b> hochgeladen' + (same.length ? ' · <span class="mut">gleicher Inhalt wie Version ' + esc(same.join(", ")) + '</span>' : '') + (v.n === row.rev ? ' <span class="pill p-n">aktuell</span>' : '') }); }
   else if (row.file) { const ts = zsTs(row.file.modifiedOn), same = (verLines(row)[0] || {}).same || [];
-    add({ k: "ver", ts: ts || 0, dat: fmtDate(ts), cls: "ver", html: '<b>' + esc(revTxt(row.rev)) + '</b> hochgeladen' + (same.length ? ' · <span class="mut">gleicher Inhalt wie Version ' + esc(same.map(VNR).join(", ")) + '</span>' : '') + ' <span class="pill p-n">aktuell</span>' });
-    for (const vid of PROC.otherVersions(row)) { const t0 = Math.min(...evs.filter(e => e.versionId === vid).map(e => e.ts)); add({ k: "ver", ts: isFinite(t0) ? t0 : 0, dat: isFinite(t0) ? fmtDate(t0) : "", cls: "ver", html: '<b>' + esc(abVer(row, vid)) + '</b> <span class="mut small">(erster Eintrag im Protokoll)</span>' }); } }
+    add({ id: row.rev ? zsVerId(row.rev) : null, k: "ver", ts: ts || 0, dat: fmtDate(ts), cls: "ver", html: '<b>' + esc(revTxt(row.rev)) + '</b> hochgeladen' + (same.length ? ' · <span class="mut">gleicher Inhalt wie Version ' + esc(same.map(VNR).join(", ")) + '</span>' : '') + ' <span class="pill p-n">aktuell</span>' });
+    for (const vid of PROC.otherVersions(row)) { const t0 = Math.min(...evs.filter(e => e.versionId === vid).map(e => e.ts)); add({ id: zsVerId(row.revOf ? row.revOf(vid) : null, vid), k: "ver", ts: isFinite(t0) ? t0 : 0, dat: isFinite(t0) ? fmtDate(t0) : "", cls: "ver", html: '<b>' + esc(abVer(row, vid)) + '</b> <span class="mut small">(erster Eintrag im Protokoll)</span>' }); } }
   /* Prüfungsrunden je Version */
   for (const vid of [null].concat(PROC.otherVersions(row))) {
     const st = vid ? PROC.state(S.cfg, row, vid) : p; if (!st || !st.stages || st.nicht) continue;
@@ -2209,6 +2207,8 @@ async function renderDetail(msg, forRow) {
   $("dlgBody").innerHTML = h; zsApply(); logApply();
   /* Neu geöffnet und «Meine Prüfung» zu melden: immer «Übersicht», gleich welcher Reiter gemerkt ist (der Sprung aus der Spalte BCF hat Vorrang) */
   dTabZeig(S.bcfFokus ? "bcf" : S.dTabNow || (iAm ? "ov" : S.dTab) || "ov"); S.bcfFokus = false;
+  /* Sprung aus der Zeile «Früher:» in «Alle Dokumente»: Reiter Zeitstrahl, an die Version rollen (fehlt der Eintrag, nur den Reiter) */
+  if (S.zsFokus) { const id = S.zsFokus; S.zsFokus = null; if (id !== "zs" && $(id)) zsGo(id); else dTabZeig("zs"); }
   fillNachweis(row); if (row._busy) detailSperre(row);
   const w = $("dWhat"); if (w) $("dlgBody").querySelectorAll("input[name=vote]").forEach(r => r.onchange = () => { w.textContent = PROC.voteHint(p, r.value); });
   if (ent && iAm && $("dComment")) { $("dComment").value = ent.com || ""; const rb = ent.val && $("dlgBody").querySelector('input[name=vote][value="' + ent.val + '"]'); if (rb) { rb.checked = true; if (w) w.textContent = PROC.voteHint(p, ent.val); } }
@@ -2412,6 +2412,8 @@ $("dlg").addEventListener("click", async e => {
 document.addEventListener("click", e => {
   const b = e.target.closest("button.det"); if (b) { const row = S.rows.find(x => String(x.n) === b.dataset.n); if (row) openDetail(row); return; }
   const g = e.target.closest("button.go"); if (g) { const row = S.rows.find(x => String(x.n) === g.dataset.n); if (row && row.file) (isPdf(row) ? openCmp(row) : open3d(row.file)); return; }
+  /* Zeile «Früher:»: Eintrag → Detailfenster im Zeitstrahl an dieser Version; Klick daneben öffnet das Detailfenster im Zeitstrahl */
+  const v = e.target.closest("#tPlan [data-zsv], #tPlan tr.vfr[data-row]"); if (v && !(v.tagName === "TR" && e.target.closest("button, a, input, select, label"))) { const row = S.rows.find(x => String(x.n) === (v.dataset.n || v.dataset.row)); if (row) { S.zsFokus = v.dataset.zsv || "zs"; openDetail(row); } return; }
   const tr = e.target.closest("tr.clk"); if (tr && !e.target.closest("button, a, input, select, label") && !String(getSelection()).trim()) { const row = S.rows.find(x => String(x.n) === tr.dataset.row); if (row) openDetail(row); }
 });
 
