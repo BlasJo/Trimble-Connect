@@ -23,7 +23,7 @@
     <span class="fr"><span class="mut small" id="copyMsg"></span><button id="bRemind" class="sm" hidden title="Wähle, wer eine Erinnerung erhält. Sie wird als Kommentar in die bestehende Aufgabe der Person geschrieben.">Prüfende erinnern …</button><button id="bFilt" class="sm" aria-pressed="false" title="Unter jedem Spaltentitel ein Filterfeld ein- oder ausblenden">Spaltenfilter</button><button id="bFit" class="sm" hidden title="Du hast Spaltenbreiten von Hand verändert. Klick passt alle Spalten wieder automatisch ein.">⇔ Einpassen</button><button id="bCols" class="sm" title="Spalten der Tabelle ein- und ausblenden. Breite ändern: am rechten Rand eines Spaltentitels ziehen. Beides wird für dich in diesem Browser gespeichert.">Spalten wählen …</button><button id="bCopy" class="sm" hidden>Freigegebene bereitstellen …</button></span>
   </div>
   <div id="abBar" class="abact" hidden></div>
-  <div class="tblwrap"><table id="tPlan"></table></div>
+  <div class="tblwrap planwrap"><table id="tPlan"></table></div>
   <p class="mut small" style="margin:6px 0 0">Zeile anklicken öffnet die Details. Kennzahlen anklicken filtert die Liste.<span id="engMsg" hidden></span></p>
 </div>
 <div id="mRep" hidden></div>
@@ -106,8 +106,9 @@
   <div class="tblwrap" style="min-height:0"><table class="abt" id="tAbg"></table></div>
   <div class="btns"><button id="bAddAbg" class="sm">+ Abgabe hinzufügen</button><button id="bIdxAbg" class="sm" hidden></button></div>
 </div></div>
-<div class="sc scard" data-c="abgaben" data-k="empf"><header><span class="num">2</span><b>Empfänger und Rückmeldungen</b><span class="mut small">wer die Dokumente erhält und Rückmeldungen gibt</span><span class="st" id="stEmpf"></span></header><div class="sbody">
+<div class="sc scard" data-c="abgaben" data-k="empf"><header title="Jedes BCF-Thema steht in genau einer Spalte, je nachdem, wer es erstellt hat: internes Team → «BCF &lt;Gruppe&gt;», Empfänger → «Rückmeldung &lt;Kürzel&gt;», alle übrigen → «BCF andere». Ist jemand in mehreren Gruppen, gilt: intern vor Empfänger vor andere."><span class="num">2</span><b>Internes Team, Empfänger und Rückmeldungen</b><span class="mut small">wer die BCF-Themen erstellt: wir, die Empfänger oder andere</span><span class="st" id="stEmpf"></span></header><div class="sbody">
   <p class="small" style="margin:0 0 8px">Empfänger sind z. B. der Unternehmer oder das ASTRA. Sie arbeiten in Trimble Connect, benutzen die Extension aber nicht. Erstellt eine Person aus den gewählten Gruppen ein BCF-Thema zu einem Dokument oder schreibt sie einen Kommentar an die abgegebene Datei, erscheint das in «Alle Dokumente» in der Spalte «Rückmeldung …» (Kürzel). Wer in der ersten Stufe prüft, erhält dazu einen Hinweis und eine Aufgabe. Jede Abgabe hat einen Empfänger (Vorgabe: der erste); gewählt wird er oben in der Tabelle der Abgaben.</p>
+  <div id="bcfInt" class="bcfint"></div>
   <div class="tblwrap" style="min-height:0"><table class="abt" id="tEmpf"></table></div>
   <div class="btns"><button id="bAddEmpf" class="sm">+ Empfänger hinzufügen</button><button id="bBcfDiag" class="sm" title="Liest bis zu 10 BCF-Themen und zeigt ihre Felder als Text zum Kopieren, mit der gefundenen Zuordnung. Es wird nichts geändert.">Diagnose: BCF-Themen auslesen …</button></div>
 </div></div>

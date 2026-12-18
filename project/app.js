@@ -170,10 +170,20 @@ function colPx(cols) {
   const wrap = ($("tPlan").parentNode || {}).clientWidth || 1250, avail = wrap - ACTW - 2, w = new Map(); let frei = cols.slice(), rest = avail;
   for (let again = true; again && frei.length;) { again = false; const s = frei.reduce((n, c) => n + colWt(c), 0); for (const c of frei.slice()) if (colWt(c) / s * rest < colMin(c)) { w.set(c.id, colMin(c)); rest -= colMin(c); frei = frei.filter(x => x !== c); again = true; } }
   if (frei.length) { const s = frei.reduce((n, c) => n + colWt(c), 0); for (const c of frei) w.set(c.id, Math.max(colMin(c), colWt(c) / s * rest)); }
-  return { w, tot: cols.reduce((n, c) => n + w.get(c.id), 0) + ACTW };
+  const tot = cols.reduce((n, c) => n + w.get(c.id), 0) + ACTW;
+  /* Rollt die Tabelle seitlich, soll auch ganz rechts keine Spalte halb unter der festen Spalte «Dokument» stehen: Das Ende des Rollwegs liegt auf einer Spaltengrenze
+     (wie die Einrastpunkte); dafür wird die Aktionsspalte rechts so viel breiter wie nötig. */
+  let extra = 0; const smax = tot - wrap, d = w.get("datei") || 0;
+  if (smax > 1 && cols[0] && cols[0].id === "datei") { let left = d; const b = []; for (const c of cols.slice(1)) { b.push(left - d); left += w.get(c.id); } b.push(left - d);
+    const nx = b.find(x => x >= smax - 1); if (nx !== undefined && nx > smax + 1) extra = nx - smax; }
+  return { w, tot: tot + extra, act: ACTW + extra };
 }
-function fitCols() { const cols = visCols(), x = colPx(cols); $("tPlan").style.minWidth = Math.round(x.tot) + "px"; cols.forEach(c => { const e = [...$("tPlan").querySelectorAll("col[data-col]")].find(y => y.dataset.col === c.id); if (e) e.style.width = x.w.get(c.id).toFixed(1) + "px"; }); engMsg(); }
-function colGroup(cols) { const x = colPx(cols); $("tPlan").style.minWidth = Math.round(x.tot) + "px"; return '<colgroup>' + cols.map(c => '<col data-col="' + esc(c.id) + '" style="width:' + x.w.get(c.id).toFixed(1) + 'px">').join("") + '<col style="width:' + ACTW + 'px"></colgroup>'; }
+/* Feste Spalte «Dokument»: Beim seitlichen Rollen rastet die Tabelle an den Spaltengrenzen ein (scroll-snap, CSS), damit keine Spalte halb unter der festen Spalte steht.
+   Der Einrastpunkt liegt rechts der festen Spalte: scroll-padding-left = ihre Breite. Ab dem ersten Rollen zeigt ein Schatten die Kante («rolled»). */
+function dcolPad(px) { const w = $("tPlan").parentNode; if (w && px > 0) w.style.scrollPaddingLeft = Math.round(px) + "px"; }
+{ const w = $("tPlan").parentNode; if (w) w.addEventListener("scroll", () => w.classList.toggle("rolled", w.scrollLeft > 0), { passive: true }); }
+function fitCols() { const cols = visCols(), x = colPx(cols); $("tPlan").style.minWidth = Math.round(x.tot) + "px"; dcolPad(x.w.get("datei")); { const a = $("tPlan").querySelector('col[data-col="_act"]'); if (a) a.style.width = x.act.toFixed(1) + "px"; } cols.forEach(c => { const e = [...$("tPlan").querySelectorAll("col[data-col]")].find(y => y.dataset.col === c.id); if (e) e.style.width = x.w.get(c.id).toFixed(1) + "px"; }); engMsg(); }
+function colGroup(cols) { const x = colPx(cols); $("tPlan").style.minWidth = Math.round(x.tot) + "px"; dcolPad(x.w.get("datei")); return '<colgroup>' + cols.map(c => '<col data-col="' + esc(c.id) + '" style="width:' + x.w.get(c.id).toFixed(1) + 'px">').join("") + '<col data-col="_act" style="width:' + x.act.toFixed(1) + 'px"></colgroup>'; }
 /* Hinweis unter der Tabelle, solange Spalten wegen der Fensterbreite ausgeblendet sind */
 function engMsg() { const e = $("engMsg"); if (!e) return; const l = S.eng ? planCols().filter(c => ENG_AUS.includes(c.id) && !S.hide.has(c.id) && !S.hide.has("+" + c.id)) : []; e.hidden = !l.length; if (l.length) e.textContent = " Schmales Fenster: " + l.map(c => "«" + c.title + "»").join(", ") + (l.length === 1 ? " ist" : " sind") + " ausgeblendet («Spalten wählen …» blendet " + (l.length === 1 ? "sie" : "sie alle") + " wieder ein)."; }
 const wbr = t => esc(t).replace(/([_\/])/g, "$1<wbr>");
@@ -195,7 +205,7 @@ function planCols() {
     cc.html = r => { const h = h0(r); if (h) return h; const P = fehlt(r); return P ? '<span class="pill p-bad" title="Für diese Version gibt es keine abgeschlossene Kollisionsprüfung. Sie ist Pflicht in «' + esc(P.name) + '»; die Stufe wurde ohne sie abgeschlossen (übersteuert oder ohne Prüfung gemeldet).">fehlt</span>' : ""; };
     cols.push(cc); }
   /* BCF-Themen aus Trimble Connect je Dokument (shared/bcfstand.js) und je Empfänger eine Spalte «Rückmeldung …» */
-  if (typeof BCFSTAND !== "undefined") { cols.push(bcfSpalte()); for (const e of BCFSTAND.empfAktiv(S.cfg)) cols.push(rmSpalte(e)); }
+  if (typeof BCFSTAND !== "undefined") { cols.push(bcfSpalte("intern")); for (const e of BCFSTAND.empfAktiv(S.cfg)) cols.push(rmSpalte(e)); if (BCFSTAND.internAktiv(S.cfg)) cols.push(bcfSpalte("andere")); }
   return cols;
 }
 /* Spalten mit «aus» sind ausgeblendet, bis sie über «Spalten wählen …» zugeschaltet werden (Merker «+id») */
@@ -953,7 +963,7 @@ async function saveCfg() { await TC.writeJson("config.json", cfgForSave()); S.cf
 function updDirty() { const d = !!(S.can.einstellungen && S.cfgSaved !== undefined && S.plan && cfgSnap() !== S.cfgSaved); S.dirty = d; $("saveBar").hidden = !d; if (!d) $("saveMsg").textContent = ""; }
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, sheets: S.cfg.sheets || [], dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", viewer: S.cfg.viewer && Object.keys(S.cfg.viewer).length ? S.cfg.viewer : null, verStil: S.cfg.verStil === "abgabe" || S.cfg.verStil === "buchstabe" ? "abgabe" : "zahl", ovrGruende: S.cfg.ovrGruende || [], links: S.cfg.links || null, idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", einfuehrung: S.cfg.einfuehrung || null, stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], zuwArt: S.cfg.zuwArt, test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, colTitles: S.cfg.colTitles || {}, colZ: S.cfg.colZ || "", colIng: S.cfg.colIng || "", abgaben: (S.cfg.abgaben || []).map(a => Object.assign({ key: a.key, name: String(a.name || "").trim() || "Abgabe", col: a.col || "", stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" }, a.empfaenger ? { empfaenger: a.empfaenger } : {})), empfaenger: (S.cfg.empfaenger || []).map(e => ({ key: e.key, name: String(e.name || "").trim() || "Empfänger", kuerzel: String(e.kuerzel || "").trim(), gruppen: e.gruppen || [], personen: e.personen || [], seit: e.seit || "" })), objekt: S.cfg.objekt, modell: S.cfg.modell, clash: CLASHSET.forSave(S.cfg), geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, sheets: S.cfg.sheets || [], dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", viewer: S.cfg.viewer && Object.keys(S.cfg.viewer).length ? S.cfg.viewer : null, verStil: S.cfg.verStil === "abgabe" || S.cfg.verStil === "buchstabe" ? "abgabe" : "zahl", ovrGruende: S.cfg.ovrGruende || [], links: S.cfg.links || null, idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", einfuehrung: S.cfg.einfuehrung || null, stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], zuwArt: S.cfg.zuwArt, test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, colTitles: S.cfg.colTitles || {}, colZ: S.cfg.colZ || "", colIng: S.cfg.colIng || "", abgaben: (S.cfg.abgaben || []).map(a => Object.assign({ key: a.key, name: String(a.name || "").trim() || "Abgabe", col: a.col || "", stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" }, a.empfaenger ? { empfaenger: a.empfaenger } : {})), empfaenger: (S.cfg.empfaenger || []).map(e => ({ key: e.key, name: String(e.name || "").trim() || "Empfänger", kuerzel: String(e.kuerzel || "").trim(), gruppen: e.gruppen || [], personen: e.personen || [], seit: e.seit || "" })), bcfIntern: { gruppen: ((S.cfg.bcfIntern || {}).gruppen || []).slice(), personen: ((S.cfg.bcfIntern || {}).personen || []).slice() }, objekt: S.cfg.objekt, modell: S.cfg.modell, clash: CLASHSET.forSave(S.cfg), geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -2740,7 +2750,17 @@ const bcfLaedt = () => typeof BCFSTAND !== "undefined" && (BCFSTAND.stand === "l
 /* Name zu einer E-Mail (Projektmitglied), sonst die E-Mail */
 function bcfWer(mail) { const m = String(mail || "").toLowerCase(); if (!m) return ""; const x = S.members.find(y => String(y.email || "").toLowerCase() === m); return x ? nameOf(x.id) : mail; }
 const bcfEmpName = k => { const e = BCFSTAND.empf(S.cfg).find(x => x.key === k); return e ? e.name || BCFSTAND.kurz(e) : "Empfänger"; };
-const bcfHerkunft = z => z.emp ? "Empfänger «" + BCFSTAND.kurz(BCFSTAND.empf(S.cfg).find(x => x.key === z.emp)) + "»" : BCFSTAND.HERKUNFT[z.herkunft] || "Team";
+/* Internes Team (Einstellungen): Namen der Gruppen und Personen; Titel der Spalte «BCF <erste Gruppe> [+n]» */
+const bcfInternNamen = () => { const b = BCFSTAND.intern(S.cfg); return b.gruppen.map(g => (PROC.groups.find(x => x.id === g) || {}).name || "Gruppe ?").concat(b.personen.map(p => nameOf(p) || p)); };
+function bcfInternKurz() { const b = BCFSTAND.intern(S.cfg); if (!b.gruppen.length) return b.personen.length ? "intern" : ""; return bcfInternNamen()[0] + (b.gruppen.length > 1 ? " +" + (b.gruppen.length - 1) : ""); }
+const bcfInternTitel = () => BCFSTAND.internAktiv(S.cfg) ? "BCF " + bcfInternKurz() : "BCF";
+/* Herkunft eines Themas: intern (Team) | Empfänger «UN» | andere – dazu, falls von der Extension erstellt, wo (Prüfung, Kollision, Planfenster) */
+function bcfKlName(kl, z) {
+  if (kl === "emp") { const e = z && z.emp ? BCFSTAND.empf(S.cfg).find(x => x.key === z.emp) : null; return e ? "Empfänger «" + BCFSTAND.kurz(e) + "»" : "Empfänger"; }
+  if (kl === "andere") return "andere";
+  const k = bcfInternKurz(); return k && k !== "intern" ? "intern (" + k + ")" : "intern";
+}
+const bcfHerkunft = z => bcfKlName(z.kl || (z.emp ? "emp" : "intern"), z) + (z.herkunft && z.herkunft !== "team" && BCFSTAND.HERKUNFT[z.herkunft] ? " · " + BCFSTAND.HERKUNFT[z.herkunft] : "");
 const bcfVer = z => z.rev ? (z.cur ? revTxt(z.rev) : "aus " + revTxt(z.rev)) : z.cur ? "aktuelle Version" : "Version unbekannt";
 /* Lesen beim Öffnen und bei «Aktualisieren», im Hintergrund; die Spalte zeigt so lange «BCF wird geladen …» */
 function bcfLaden() {
@@ -2756,22 +2776,28 @@ let bcfStepT = 0;
 function bcfStep(t) { const now = Date.now(); if (t && now - bcfStepT < 300) return; bcfStepT = now; document.querySelectorAll("#tPlan .bcfl").forEach(e => { e.textContent = t || "BCF wird geladen …"; }); }
 function bcfZeigen() { if (!S.plan || !$("tPlan").tBodies[0]) return; try { renderBody(); renderLists(); applyTabs(); } catch (e) { console.warn(e); } if (detailZeigt(detailRow)) detailNachfuehren(); }
 /* ---- Spalte «BCF» ---- */
-function bcfZahl(r) {
+function bcfZahl(r, kl) {
   if (r.mit || !r.file || typeof BCFSTAND === "undefined") return null;
   if (bcfLaedt()) return { laedt: true };
   if (BCFSTAND.stand === "fehler") return { fehler: true };
-  const l = BCFSTAND.fuer(r), off = l.filter(x => !x.t.erledigt);
+  const l = BCFSTAND.fuerKl(r, kl || "intern"), off = l.filter(x => !x.t.erledigt);
   return { l, off, erl: l.length - off.length, mir: off.filter(x => BCFSTAND.mir(x.t)).length, ueb: off.filter(x => BCFSTAND.ueberfaellig(x.t)).length, alt: off.filter(x => !x.z.cur).length };
 }
-function bcfSpalte() {
-  return { id: "bcf", title: "BCF", tip: "Offene BCF-Themen aus Trimble Connect zu diesem Dokument (auch aus früheren Versionen, bis sie erledigt sind). Klick: Liste im Detailfenster",
-    text: r => { const s = bcfZahl(r); if (!s || s.laedt || s.fehler) return ""; return [s.off.length ? s.off.length + " offen" : "", s.mir ? s.mir + " dir zugewiesen" : "", s.ueb ? s.ueb + " überfällig" : "", s.erl ? s.erl + " erledigt" : ""].filter(Boolean).join(" "); },
-    html: r => { const s = bcfZahl(r); if (!s) return "";
+/* Spalte «BCF <internes Team>» (kl «intern», id «bcf») oder «BCF andere» (kl «andere», id «bcfa»); Themen der Empfänger stehen nur in «Rückmeldung …» */
+function bcfSpalte(kl) {
+  const andere = kl === "andere", an = BCFSTAND.internAktiv(S.cfg), hin = " (auch aus früheren Versionen, bis sie erledigt sind). Klick: Liste im Detailfenster";
+  const tip = andere ? "Offene BCF-Themen von Personen, die weder zum internen Team noch zu einem Empfänger gehören (z. B. Fachplaner, Bauherr)" + hin
+    : an ? "Offene BCF-Themen des internen Teams: " + bcfInternNamen().join(", ") + hin + ". Rückmeldungen der Empfänger stehen unter «Rückmeldung …», Themen anderer unter «BCF andere»."
+    : "Offene BCF-Themen zu diesem Dokument, ohne die Rückmeldungen der Empfänger" + hin + ".\nInternes Team in den Einstellungen festlegen (Abgaben › Empfänger und Rückmeldungen): dann zählen hier nur dessen Themen, die übrigen unter «BCF andere».";
+  const zahl = r => bcfZahl(r, kl), kla = ' data-bcfkl="' + kl + '"';
+  return { id: andere ? "bcfa" : "bcf", title: andere ? "BCF andere" : bcfInternTitel(), tip,
+    text: r => { const s = zahl(r); if (!s || s.laedt || s.fehler) return ""; return [s.off.length ? s.off.length + " offen" : "", s.mir ? s.mir + " dir zugewiesen" : "", s.ueb ? s.ueb + " überfällig" : "", s.erl ? s.erl + " erledigt" : ""].filter(Boolean).join(" "); },
+    html: r => { const s = zahl(r); if (!s) return "";
       if (s.laedt) return '<span class="mut small bcfl">BCF wird geladen …</span>';
       if (s.fehler) return '<span class="mut small" title="' + esc(BCFSTAND.fehler) + '">nicht lesbar</span>';
-      if (!s.off.length) return s.erl ? '<button class="lk small mut" data-bcfn="' + r.n + '" title="Keine offenen BCF-Themen. Erledigte im Detailfenster mit «erledigte zeigen».">' + s.erl + ' erledigt</button>' : '';
+      if (!s.off.length) return s.erl ? '<button class="lk small mut" data-bcfn="' + r.n + '"' + kla + ' title="Keine offenen BCF-Themen. Erledigte im Detailfenster mit «erledigte zeigen».">' + s.erl + ' erledigt</button>' : '';
       const tip = s.off.slice(0, 15).map(x => "• " + x.t.title).join("\n") + (s.off.length > 15 ? "\n… +" + (s.off.length - 15) : "");
-      return '<button class="lk bcfc" data-bcfn="' + r.n + '" title="' + esc(tip) + '"><b>' + s.off.length + ' offen</b></button>' +
+      return '<button class="lk bcfc" data-bcfn="' + r.n + '"' + kla + ' title="' + esc(tip) + '"><b>' + s.off.length + ' offen</b></button>' +
         (s.mir || s.ueb ? '<div class="small">' + [s.mir ? s.mir + " dir zugewiesen" : "", s.ueb ? '<span class="bcfueb">' + s.ueb + " überfällig</span>" : ""].filter(Boolean).join(" · ") + '</div>' : '') +
         (s.alt ? '<div class="small mut">' + (s.alt === s.off.length ? (s.alt === 1 ? "aus früherer Version" : "aus früheren Versionen") : "davon " + s.alt + " aus früherer Version") + '</div>' : '') +
         (s.erl ? '<div class="small mut">' + s.erl + ' erledigt</div>' : ''); } };
@@ -2782,35 +2808,50 @@ function rmSpalte(e) {
   return { id: "rm:" + e.key, title: "Rückmeldung " + k, tip: "Rückmeldungen von «" + (e.name || k) + "»: BCF-Themen und Kommentare an der abgegebenen Datei. Klick: Liste im Detailfenster",
     text: r => { const s = stat(r); if (!s || s.laedt || s.fehler) return ""; return [s.off.length ? s.off.length + " offen" : "", s.abg.length ? "zu " + s.abg.map(abName).join(", ") : "", s.erl ? s.erl + " erledigt" : ""].filter(Boolean).join(" "); },
     html: r => { const s = stat(r); if (!s) return ""; if (s.laedt) return '<span class="mut small bcfl">BCF wird geladen …</span>'; if (s.fehler) return '<span class="mut small">nicht lesbar</span>';
-      if (!s.off.length) return s.erl ? '<button class="lk small mut" data-bcfn="' + r.n + '">' + s.erl + ' erledigt</button>' : '';
-      return '<button class="lk bcfc rmc" data-bcfn="' + r.n + '" title="' + esc(s.off.slice(0, 15).map(x => "• " + x.titel).join("\n")) + '"><b>' + s.off.length + ' offen</b></button>' + (s.abg.length ? ' <span class="small">· zu ' + esc(s.abg.map(abName).join(", ")) + '</span>' : '') + (s.erl ? '<div class="small mut">' + s.erl + ' erledigt</div>' : ''); } };
+      if (!s.off.length) return s.erl ? '<button class="lk small mut" data-bcfn="' + r.n + '" data-bcfkl="emp">' + s.erl + ' erledigt</button>' : '';
+      return '<button class="lk bcfc rmc" data-bcfn="' + r.n + '" data-bcfkl="emp" title="' + esc(s.off.slice(0, 15).map(x => "• " + x.titel).join("\n")) + '"><b>' + s.off.length + ' offen</b></button>' + (s.abg.length ? ' <span class="small">· zu ' + esc(s.abg.map(abName).join(", ")) + '</span>' : '') + (s.erl ? '<div class="small mut">' + s.erl + ' erledigt</div>' : ''); } };
 }
 /* ---- Detailfenster: Abschnitt «BCF-Themen» ---- */
-S.bcfErl = false;
+S.bcfErl = false; S.bcfKl = "";
 function bcfDetail(row) {
   if (row.mit || typeof BCFSTAND === "undefined") return "";
-  const kopf = n => '<div id="dBcf"' + (S.bcfErl ? ' class="erl"' : '') + '><h2>BCF-Themen' + (n || "") + '</h2>';
+  let kl = "";
+  const kopf = n => '<div id="dBcf"' + (S.bcfErl ? ' class="erl"' : '') + ' data-kl="' + kl + '"><h2>BCF-Themen' + (n || "") + '</h2>';
   if (bcfLaedt()) return kopf() + '<p class="small mut">BCF wird geladen …</p></div>';
   if (BCFSTAND.stand === "fehler") return kopf() + '<p class="small mut">Die BCF-Themen konnten nicht gelesen werden: ' + esc(BCFSTAND.fehler) + '</p></div>';
   const l = BCFSTAND.fuer(row), off = l.filter(x => !x.t.erledigt), erl = l.length - off.length, ko = BCFSTAND.kommentare.filter(k => k.key === row.key), koOff = ko.filter(k => !BCFSTAND.kommentarErledigt(k));
   let h = kopf(' <span class="mut small">· ' + (off.length ? off.length + " offen" : "keine offenen") + (erl ? " · " + erl + " erledigt" : "") + '</span>');
   if (!l.length && !ko.length) return h + '<p class="small mut">Zu diesem Dokument gibt es keine BCF-Themen in Trimble Connect' + (BCFSTAND.ohne().length ? ' (oder sie lassen sich ihm nicht zuordnen – siehe «Ablage-Hinweise › BCF ohne Zuordnung»)' : '') + '.</p></div>';
+  /* Herkunft: intern | Empfänger | andere – Filter (Knöpfe) und Gruppen in der Tabelle; der Klick in einer Spalte wählt deren Herkunft vor */
+  const klOf = x => x.z.kl || (x.z.emp ? "emp" : "intern"), da = BCFSTAND.KL.filter(k => l.some(x => klOf(x) === k) || (k === "emp" && ko.length));
+  kl = da.length > 1 && da.includes(S.bcfKl) ? S.bcfKl : "";
+  h = h.replace(' data-kl=""', ' data-kl="' + kl + '"');
+  const nOff = k => l.filter(x => klOf(x) === k && !x.t.erledigt).length + (k === "emp" ? koOff.length : 0), klTit = k => k === "emp" ? "Empfänger" : bcfKlName(k);
+  if (da.length > 1) h += '<div class="bcfklf small" role="group" aria-label="Herkunft"><span class="mut">Herkunft:</span> <button class="sm' + (kl ? "" : " on") + '" data-bcfklf="" aria-pressed="' + !kl + '">alle</button>' +
+    da.map(k => '<button class="sm' + (kl === k ? " on" : "") + '" data-bcfklf="' + k + '" aria-pressed="' + (kl === k) + '" title="' + esc(k === "intern" ? (BCFSTAND.internAktiv(S.cfg) ? "Themen des internen Teams: " + bcfInternNamen().join(", ") : "Themen, die nicht von Empfängern stammen (internes Team in den Einstellungen nicht festgelegt)") : k === "emp" ? "Rückmeldungen der Empfänger (BCF-Themen und Kommentare)" : "Themen von Personen, die weder zum internen Team noch zu einem Empfänger gehören") + '">' + esc(klTit(k)) + ' <span class="mut">' + nOff(k) + '</span></button>').join("") + '</div>';
   if (erl || koOff.length < ko.length) h += '<label class="small bcferl"><input type="checkbox" id="dBcfErl"' + (S.bcfErl ? " checked" : "") + '> erledigte zeigen</label>';
   const tr = x => { const t = x.t, z = x.z, ueb = BCFSTAND.ueberfaellig(t), aend = bcfZuDarf() && /^(hand|name|bauteile)$/.test(z.weg);
-    return '<tr class="' + (t.erledigt ? "berl" : "") + (z.cur ? "" : " balt") + '"><td><b>' + esc(t.title) + '</b>' + (z.emp && z.abg ? '<div class="small mut">zu «' + esc(abName(z.abg)) + '»</div>' : '') + '</td>' +
+    return '<tr data-kl="' + klOf(x) + '" class="' + (t.erledigt ? "berl" : "") + (z.cur ? "" : " balt") + '"><td><b>' + esc(t.title) + '</b>' + (z.emp && z.abg ? '<div class="small mut">zu «' + esc(abName(z.abg)) + '»</div>' : '') + '</td>' +
       '<td><span class="pill ' + (t.erledigt ? "p-ok" : ueb ? "p-bad" : "p-wait") + '">' + esc(t.status ? BCF.label(t.status) : t.erledigt ? "erledigt" : "offen") + '</span></td>' +
       '<td>' + (t.assigned ? esc(bcfWer(t.assigned)) + (BCFSTAND.mir(t) ? ' <span class="pill p-n">du</span>' : '') : '<span class="mut">–</span>') + '</td>' +
       '<td class="nw' + (ueb ? ' bcfueb' : '') + '">' + (t.due ? fmtDate(t.due) + (ueb ? '<br><span class="small">überfällig</span>' : '') : '<span class="mut">–</span>') + '</td>' +
       '<td>' + esc(bcfWer(t.author) || "–") + '<div class="small mut">' + fmtDate(t.created) + '</div></td>' +
       '<td class="nw">' + esc(bcfVer(z)) + '</td><td>' + esc(bcfHerkunft(z)) + '<div class="small mut" title="Wie die Extension das Thema diesem Dokument zugeordnet hat">' + esc(BCFSTAND.WEG[z.weg] || z.weg) + (z.anteil ? " (" + esc(z.anteil) + ")" : "") + '</div></td>' +
       '<td class="nw"><button class="sm" data-bcfopen="' + esc(t.guid) + '" title="' + (/\.ifc$/i.test(row.file.name) ? "Modell und Thema im 3D-Viewer öffnen" : "Datei im 2D-Viewer von Trimble Connect öffnen (neues Fenster); das Thema steht dort unter «BCF-Themen»") + '">Im Viewer öffnen</button>' + (aend ? '<br><button class="lk small" data-bcfzu="' + esc(t.guid) + '" title="Das Thema einem anderen Dokument zuweisen">anders zuweisen …</button>' : '') + '</td></tr>'; };
-  if (l.length) h += '<div class="tblwrap" style="min-height:0;max-height:340px"><table class="plain bcft"><tr><th>Titel</th><th>Status</th><th>Zugewiesen</th><th>Fällig</th><th>Erstellt</th><th>Version</th><th>Herkunft</th><th></th></tr>' + l.map(tr).join("") + (off.length ? '' : '<tr class="bkeine"><td colspan="8" class="mut small">Keine offenen Themen.</td></tr>') + '</table></div>';
-  if (ko.length) h += '<h3 style="margin:10px 0 4px">Kommentare der Empfänger an der abgegebenen Datei</h3><table class="plain bcft">' + ko.map(k => { const ok = BCFSTAND.kommentarErledigt(k);
-    return '<tr class="' + (ok ? "berl" : "") + '"><td>' + esc(k.text || "(ohne Text)") + '<div class="small mut">zu «' + esc(abName(k.abg)) + '»</div></td><td>' + esc(bcfWer(k.author)) + '<div class="small mut">' + fmtDate(k.created) + '</div></td><td>' + esc("Empfänger «" + BCFSTAND.kurz(BCFSTAND.empf(S.cfg).find(e => e.key === k.emp)) + "»") + '</td><td class="nw">' + (ok ? '<span class="pill p-ok">erledigt</span><div class="small mut">' + esc(nameOf(ok.user)) + ', ' + fmtDate(ok.ts) + '</div>' : '<span class="pill p-wait">offen</span> <button class="sm" data-bcfok="' + esc(k.okId) + '" title="Die Rückmeldung gilt danach als erledigt (für alle; steht im Verlauf)">erledigt</button>') + '</td></tr>'; }).join("") + '</table>';
+  /* nach Herkunft gruppiert (intern, Empfänger, andere), je Gruppe neuste zuerst; Gruppenkopf nur bei mehr als einer Herkunft */
+  const body = BCFSTAND.KL.map(k => { const g = l.filter(x => klOf(x) === k); if (!da.includes(k)) return "";
+    const go = g.filter(x => !x.t.erledigt).length, ge = g.length - go;
+    return (da.length > 1 && g.length ? '<tr class="bklh' + (go ? "" : " berl") + '" data-kl="' + k + '"><td colspan="8">' + esc(k === "emp" ? "Rückmeldungen der Empfänger" : bcfKlName(k)) + ' <span class="mut">· ' + (go ? go + " offen" : "keine offenen") + (ge ? " · " + ge + " erledigt" : "") + '</span></td></tr>' : '') + g.map(tr).join("") +
+      (go || da.length < 2 ? '' : '<tr class="bkl0" data-kl="' + k + '"><td colspan="8" class="mut small">Keine offenen Themen (' + esc(klTit(k)) + ').</td></tr>'); }).join("");
+  if (l.length) h += '<div class="tblwrap" style="min-height:0;max-height:340px"><table class="plain bcft"><tr><th>Titel</th><th>Status</th><th>Zugewiesen</th><th>Fällig</th><th>Erstellt</th><th>Version</th><th>Herkunft</th><th></th></tr>' + body + (off.length ? '' : '<tr class="bkeine"><td colspan="8" class="mut small">Keine offenen Themen.</td></tr>') + '</table></div>';
+  if (ko.length) h += '<div class="bko" data-kl="emp"><h3 style="margin:10px 0 4px">Kommentare der Empfänger an der abgegebenen Datei</h3><table class="plain bcft">' + ko.map(k => { const ok = BCFSTAND.kommentarErledigt(k);
+    return '<tr class="' + (ok ? "berl" : "") + '"><td>' + esc(k.text || "(ohne Text)") + '<div class="small mut">zu «' + esc(abName(k.abg)) + '»</div></td><td>' + esc(bcfWer(k.author)) + '<div class="small mut">' + fmtDate(k.created) + '</div></td><td>' + esc("Empfänger «" + BCFSTAND.kurz(BCFSTAND.empf(S.cfg).find(e => e.key === k.emp)) + "»") + '</td><td class="nw">' + (ok ? '<span class="pill p-ok">erledigt</span><div class="small mut">' + esc(nameOf(ok.user)) + ', ' + fmtDate(ok.ts) + '</div>' : '<span class="pill p-wait">offen</span> <button class="sm" data-bcfok="' + esc(k.okId) + '" title="Die Rückmeldung gilt danach als erledigt (für alle; steht im Verlauf)">erledigt</button>') + '</td></tr>'; }).join("") + '</table></div>';
   if (BCFSTAND.kommentarApi === false && BCFSTAND.empfAktiv(S.cfg).length && PROC.eventsOf(row).some(e => e.type === "adone")) h += '<p class="small mut">Kommentare an den abgegebenen Dateien lassen sich in diesem Projekt nicht lesen; es zählen nur BCF-Themen.</p>';
   return h + '</div>';
 }
 $("dlg").addEventListener("change", e => { if (e.target.id !== "dBcfErl") return; S.bcfErl = e.target.checked; const d = $("dBcf"); if (d) d.classList.toggle("erl", S.bcfErl); });
+$("dlg").addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-bcfklf]"), d = $("dBcf"); if (!b || !d || !d.contains(b)) return; S.bcfKl = b.dataset.bcfklf; d.dataset.kl = S.bcfKl;
+  d.querySelectorAll("[data-bcfklf]").forEach(x => { const on = x.dataset.bcfklf === S.bcfKl; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on); }); });
 /* Verlauf: Erstellen und Erledigen der Themen (Erledigen mit dem letzten Änderungsdatum des Themas) */
 function bcfLogEvs(row) {
   if (!bcfBereit() || row.mit) return [];
@@ -2875,7 +2916,7 @@ $("tBcf").addEventListener("click", async e => { const t = e.target.closest("but
   if (t.dataset.bcfzu) return bcfZuDlg(t.dataset.bcfzu);
   if (t.dataset.bcf0) { let ok = false; try { ok = await TC.api.extension.goTo("3dviewer", { projectId: TC.project.id, topicId: t.dataset.bcf0 }); } catch (x) { ok = false; } if (ok === false) toast("Trimble Connect hat das BCF nicht geöffnet. Du findest es im 3D-Viewer links unter «BCF-Themen»."); } });
 /* Klick auf die Zahl in der Spalte «BCF» oder «Rückmeldung …»: Detailfenster beim Abschnitt «BCF-Themen» */
-document.addEventListener("click", e => { const b = e.target.closest("[data-bcfn]"); if (!b) return; e.preventDefault(); e.stopPropagation(); const row = S.rows.find(x => String(x.n) === b.dataset.bcfn); if (row) { S.bcfFokus = true; openDetail(row); } }, true);
+document.addEventListener("click", e => { const b = e.target.closest("[data-bcfn]"); if (!b) return; e.preventDefault(); e.stopPropagation(); const row = S.rows.find(x => String(x.n) === b.dataset.bcfn); if (row) { S.bcfFokus = true; S.bcfKl = b.dataset.bcfkl || ""; openDetail(row); } }, true);
 /* ---- Rückmeldungen: Hinweis unter «Meine Aufgaben» für die Personen der ersten Stufe (neue: erstellt nach dem Erfassen des Empfängers, ohne dieses Datum in den letzten 14 Tagen) ---- */
 const rmSeit = e => Date.parse(e.seit || "") || Date.now() - 14 * DAY;
 function rmMeine() {
@@ -2944,9 +2985,24 @@ function renderEmpfSet() {
       '<td><span class="chips">' + (w.map(n => '<span class="chip">' + esc(n) + '</span>').join("") || '<span class="miss">noch niemand gewählt</span>') + '</span><div style="margin-top:4px"><button class="sm" data-epick="1"' + dis + '>Gruppen und Personen wählen …</button></div></td>' +
       '<td>' + (abl.length ? esc(abl.join(", ")) + '<div class="small mut">Spalte «Rückmeldung ' + esc(BCFSTAND.kurz(e)) + '»</div>' : '<span class="mut">keine Abgabe – keine Spalte</span>') + '</td><td><button class="sm" data-edel="1"' + dis + '>Entfernen</button></td></tr>'; }).join("") || '<tr><td colspan="5" class="mut">Noch kein Empfänger erfasst – es gibt keine Spalte «Rückmeldung …».</td></tr>');
   $("bAddEmpf").disabled = !S.can.einstellungen; $("bBcfDiag").disabled = !S.can.einstellungen;
-  renderEmpfStatus();
+  renderBcfInt(); renderEmpfStatus();
 }
-function renderEmpfStatus() { const l = S.cfg.empfaenger || [], bad = l.filter(empfUnvollst).length, st = $("stEmpf"); st.className = "st " + (bad ? "miss" : l.length ? "ok" : "mut2"); st.textContent = bad ? "! " + bad + " unvollständig" : l.length ? "✓ " + l.length + " Empfänger" : "keine"; }
+/* ---- Einstellungen › Abgaben › Internes Team: wessen BCF-Themen in der Spalte «BCF <Gruppe>» stehen (cfg.bcfIntern = { gruppen, personen }) ---- */
+function renderBcfInt() {
+  const b = S.cfg.bcfIntern = S.cfg.bcfIntern || { gruppen: [], personen: [] }, dis = S.can.einstellungen ? "" : " disabled", an = BCFSTAND.internAktiv(S.cfg);
+  const w = (b.gruppen || []).map(g => "Gruppe " + ((PROC.groups.find(x => x.id === g) || {}).name || "?")).concat((b.personen || []).map(nameOf));
+  $("bcfInt").innerHTML = '<div class="bcfint-k"><b>Internes Team</b> <span class="mut small">– Spalte «' + esc(bcfInternTitel()) + '»</span></div>' +
+    '<div><span class="chips">' + (w.map(n => '<span class="chip">' + esc(n) + '</span>').join("") || '<span class="mut">noch nicht festgelegt</span>') + '</span> <button class="sm" id="bIntPick"' + dis + '>Gruppen und Personen wählen …</button></div>' +
+    '<p class="small mut" style="margin:4px 0 0">' + (an ? 'BCF-Themen, die eine dieser Personen erstellt (auch über die Extension: Prüfung, Kollision, Planfenster), stehen in «Alle Dokumente» in der Spalte «' + esc(bcfInternTitel()) + '». Themen der Empfänger stehen unter «Rückmeldung …», alle übrigen (z. B. Fachplaner, Bauherr) unter «BCF andere».'
+      : 'Noch nicht festgelegt: Die Spalte heisst «BCF» und zählt alle Themen, die nicht von Empfängern stammen. Wähle die Gruppe deines Teams; dann erhält die Spalte ihren Namen (z. B. «BCF B+S Team») und Themen anderer (z. B. Fachplaner, Bauherr) stehen in einer eigenen Spalte «BCF andere».') +
+    ' Ist jemand in mehreren Gruppen, gilt: <b>intern vor Empfänger vor andere</b>.</p>';
+  $("bIntPick").onclick = async () => {
+    const items = [{ head: "Gruppen" }].concat(PROC.groups.length ? PROC.groups.map(g => ({ id: "g:" + g.id, label: g.name })) : [{ head: "(im Projekt sind keine Gruppen angelegt)" }], [{ head: "Personen" }], S.members.filter(m => !m.test).map(m => ({ id: "p:" + m.id, label: nameOf(m.id) + (m.email ? " · " + m.email : "") })));
+    const sel = await pickItems("Wer gehört zum internen Team?", items, (b.gruppen || []).map(g => "g:" + g).concat((b.personen || []).map(p => "p:" + p))); if (!sel) return;
+    b.gruppen = sel.filter(s => s.startsWith("g:")).map(s => s.slice(2)); b.personen = sel.filter(s => s.startsWith("p:")).map(s => s.slice(2));
+    updDirty(); renderAbgSet(); renderSetNav(); };
+}
+function renderEmpfStatus() { const l = S.cfg.empfaenger || [], bad = l.filter(empfUnvollst).length, st = $("stEmpf"); st.className = "st " + (bad ? "miss" : l.length ? "ok" : "mut2"); st.textContent = (bad ? "! " + bad + " unvollständig" : l.length ? "✓ " + l.length + " Empfänger" : "keine Empfänger") + (BCFSTAND.internAktiv(S.cfg) ? " · intern: " + bcfInternKurz() : ""); }
 $("tEmpf").addEventListener("input", e => { const k = e.target.dataset.ef, tr = e.target.closest("[data-em]"); if (!k || !tr) return; const x = (S.cfg.empfaenger || []).find(y => y.key === tr.dataset.em); if (x) x[k] = e.target.value; $("tEmpf").dataset.alt = "1"; updDirty(); });
 /* nach dem Ändern eines Felds neu zeichnen, aber erst, wenn die Eingabe die Tabelle verlassen hat (sonst ginge beim Weiterspringen mit Tab der Fokus verloren) */
 $("tEmpf").addEventListener("change", e => { if (e.target.dataset.ef) setTimeout(() => { if (!$("tEmpf").contains(document.activeElement)) renderAbgSet(); renderEmpfStatus(); }, 0); });
@@ -2978,13 +3034,14 @@ async function bcfDiag() {
     out.push("Diagnose BCF-Themen · Projekt «" + ((TC.project || {}).name || "") + "» (" + ((TC.project || {}).id || "") + ") · " + new Date().toLocaleString("de-CH") + " · Version " + TC.appVersionText(),
       "BCF-Schnittstelle: " + (BCF.base || "?"), "Themen gesamt: " + all.length + " · Zuordnung: " + Object.entries(wege).map(([k, n]) => (BCFSTAND.WEG[k] || k) + " " + n).join(", "),
       "GUID-Listen im Datenordner: " + gl.length + " · Kommentar-Schnittstelle: " + (BCFSTAND.kommentarApi === false ? "nicht vorhanden" : BCFSTAND.kommentarApi ? "lesbar" : "nicht geprüft") + " (" + PLUR(BCFSTAND.kommentare.length + " Kommentar(e)") + " von Empfängern)",
+      "Internes Team: " + (BCFSTAND.internAn ? bcfInternNamen().join(", ") + " → " + PLUR(BCFSTAND.internIdx.size + " Person(en)") + " mit E-Mail" : "nicht festgelegt") + " · Spalten: " + ["intern", "emp", "andere"].map(k => k + " " + [...BCFSTAND.zu.values()].filter(z => z.key && z.kl === k).length).join(", "),
       "Empfänger: " + (BCFSTAND.empf(S.cfg).map(e => (e.name || "?") + " → " + PLUR([...BCFSTAND.empIdx.entries()].filter(([, k]) => k.includes(e.key)).length + " Person(en)") + " mit E-Mail").join(", ") || "keine"), "");
     let i = 0;
     for (const t of l) { i++; st.textContent = "Lese Thema " + i + " von " + l.length + " …"; const dt = BCFSTAND.detail(t);
       try { if (!dt.fd) { dt.files = await BCF.topicFiles(t.guid); dt.docs = await BCF.topicDocRefs(t.guid); dt.fd = true; } if (!dt.vp) { dt.vps = await BCF.topicViewpoints(t.guid, 3); dt.guids = BCF.guidsOf(dt.vps); dt.vp = true; } } catch (e) { dt.fehler = String(e.message || e); }
       const z = BCFSTAND.zu.get(t.guid) || {}, r = z.key ? S.rows.find(x => x.key === z.key) : null;
       out.push("=== Thema " + i + ": " + t.title, "Zuordnung: " + (BCFSTAND.WEG[z.weg] || z.weg || "?") + (r ? " → «" + r.datei + "» · " + bcfVer(z) + " · Herkunft " + bcfHerkunft(z) + (z.kopie ? " · Kopie für «" + abName(z.kopie) + "»" : "") + (z.abg ? " · Abgabe «" + abName(z.abg) + "»" : "") : "") + (z.hinweis ? " · " + z.hinweis : "") + (dt.fehler ? " · Fehler beim Lesen: " + dt.fehler : ""),
-        "Erstellt von " + (t.author || "?") + (BCFSTAND.empfVon(t.author) ? " (Empfänger «" + bcfEmpName(BCFSTAND.empfVon(t.author)) + "»)" : "") + " · Status " + (t.status || "?") + (t.erledigt ? " (gilt als erledigt)" : " (gilt als offen)"),
+        "Erstellt von " + (t.author || "?") + (BCFSTAND.empfVon(t.author) ? " (Empfänger «" + bcfEmpName(BCFSTAND.empfVon(t.author)) + "»)" : BCFSTAND.istIntern(t.author) ? " (internes Team)" : BCFSTAND.internAn ? " (andere)" : "") + " · Status " + (t.status || "?") + (t.erledigt ? " (gilt als erledigt)" : " (gilt als offen)"),
         JSON.stringify(BCFSTAND.roh(t), null, 1), ""); }
     st.textContent = l.length ? l.length + " von " + all.length + " Themen ausgelesen." : "Im Projekt gibt es keine BCF-Themen (oder sie sind für dich nicht sichtbar).";
   } catch (e) { st.textContent = "Nicht lesbar: " + ((e && e.message) || e); out.push("Fehler: " + ((e && e.message) || e)); }

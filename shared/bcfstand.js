@@ -7,13 +7,20 @@
      kopie     – wie «datei», aber die abgegebene Kopie beim Empfänger (über den Abgabe-Nachweis zurück zu unserem Dokument und zur Abgabe)
      bauteile  – IFC-GUIDs der Ansicht gegen die GUID-Listen der Modelle («…/Guids/<Datei>.<Version>.json»)
      name      – Dateiname im Titel oder in der Beschreibung (unsicher: «bitte prüfen»)
-     ohne      – nichts davon: «Ablage-Hinweise › BCF ohne Zuordnung» */
+     ohne      – nichts davon: «Ablage-Hinweise › BCF ohne Zuordnung»
+   Herkunft eines Themas nach seinem Ersteller (creation_author), festgehalten in z.kl – jedes Thema steht in genau einer Spalte:
+     intern – Mitglied des internen Teams (Einstellungen: cfg.bcfIntern = { gruppen, personen }) → Spalte «BCF <Gruppe>»
+     emp    – Mitglied eines Empfängers (cfg.empfaenger[].gruppen/personen) → Spalte «Rückmeldung <Kürzel>» (z.emp)
+     andere – weder noch (z. B. Fachplaner, Bauherr) → Spalte «BCF andere»
+   Reihenfolge, wenn jemand in mehreren Gruppen ist: intern vor Empfänger vor andere. Ohne internes Team gilt alles, was nicht von Empfängern stammt, als «intern»
+   (Spalte heisst dann «BCF»). Von der Extension erstellte Themen ohne Ersteller gelten als intern. */
 "use strict";
 const BCFSTAND = {
   WEG: { extension: "von der Extension erstellt", hand: "von Hand zugewiesen", datei: "Datei im Thema", kopie: "Kopie beim Empfänger", bauteile: "Bauteile im Modell", name: "Dateiname im Titel – bitte prüfen", ohne: "ohne Zuordnung" },
   HERKUNFT: { pruefung: "Prüfung", kollision: "Kollision", planfenster: "Planfenster", team: "Team" },
   HAND_DATEI: "bcf-zuordnung.json",
-  topics: new Map(), det: new Map(), zu: new Map(), stand: "leer", fehler: "", schritt: "", ts: 0, hand: {}, kommentare: [], kommentarApi: null, empIdx: new Map(),
+  KL: ["intern", "emp", "andere"],
+  topics: new Map(), det: new Map(), zu: new Map(), stand: "leer", fehler: "", schritt: "", ts: 0, hand: {}, kommentare: [], kommentarApi: null, empIdx: new Map(), internIdx: new Set(), internAn: false,
   _gl: null, _gIdx: null, _lauf: null,
 
   /* ---- Empfänger (Einstellungen › Abgaben › Empfänger) ---- */
@@ -26,8 +33,15 @@ const BCFSTAND = {
   /* Empfänger, die mindestens einer Abgabe zugeordnet sind (je eine Spalte «Rückmeldung …») */
   empfAktiv(cfg) { const l = this.empf(cfg); return l.filter(e => ((cfg && cfg.abgaben) || []).some(a => a && a.key && a.col && (this.empfFuer(cfg, a.key) || {}).key === e.key)); },
   kurz(e) { return String((e && (e.kuerzel || e.name)) || "Empfänger").trim(); },
-  /* E-Mail (klein) → Empfänger-Schlüssel, aus den Gruppen und Personen der Empfänger */
+  /* Internes Team (Einstellungen › Abgaben › Empfänger und Rückmeldungen): Gruppen und Personen */
+  intern(cfg) { const b = (cfg && cfg.bcfIntern) || {}; return { gruppen: (b.gruppen || []).filter(Boolean), personen: (b.personen || []).filter(Boolean) }; },
+  internAktiv(cfg) { const b = this.intern(cfg); return !!(b.gruppen.length || b.personen.length); },
+  /* E-Mail (klein) → Empfänger-Schlüssel, aus den Gruppen und Personen der Empfänger; dazu die E-Mails des internen Teams */
   async empfMitglieder(cfg) {
+    const ii = new Set(), b = this.intern(cfg), addI = mail => { mail = String(mail || "").trim().toLowerCase(); if (mail) ii.add(mail); };
+    for (const g of b.gruppen) for (const u of await PROC.groupUsers(g)) addI(PROC.emailOf(u));
+    for (const u of b.personen) addI(PROC.emailOf(u));
+    this.internIdx = ii; this.internAn = !!(b.gruppen.length || b.personen.length);
     const m = new Map(), add = (mail, k) => { mail = String(mail || "").trim().toLowerCase(); if (!mail) return; if (!m.has(mail)) m.set(mail, []); if (!m.get(mail).includes(k)) m.get(mail).push(k); };
     for (const e of this.empf(cfg)) {
       for (const g of e.gruppen || []) for (const u of await PROC.groupUsers(g)) add(PROC.emailOf(u), e.key);
@@ -36,7 +50,16 @@ const BCFSTAND = {
     }
     return (this.empIdx = m);
   },
-  empfVon(mail) { const l = this.empIdx.get(String(mail || "").trim().toLowerCase()); return l && l.length ? l[0] : null; },
+  /* Empfänger einer Person; wer zum internen Team gehört, ist nie Empfänger (intern vor Empfänger) */
+  istIntern(mail) { return this.internIdx.has(String(mail || "").trim().toLowerCase()); },
+  empfVon(mail) { const k = String(mail || "").trim().toLowerCase(); if (this.internIdx.has(k)) return null; const l = this.empIdx.get(k); return l && l.length ? l[0] : null; },
+  /* Herkunft nach dem Ersteller: intern | emp | andere (siehe oben) */
+  klasse(author, eigen) {
+    if (this.istIntern(author)) return "intern";
+    if (this.empfVon(author)) return "emp";
+    if (!this.internAn || (eigen && !String(author || "").trim())) return "intern";
+    return "andere";
+  },
 
   /* ---- Thema in eine einheitliche Form bringen (Felder defensiv) ---- */
   mail(x) { if (!x) return ""; if (typeof x === "string") return x; return String(x.email || x.mail || x.id || ""); },
@@ -181,7 +204,8 @@ const BCFSTAND = {
     if (!z.cur && !rev && z.fass && (r.fassungen || []).includes(z.fass)) z.cur = true;
     z.fileId = z.kopie ? z.datei : f.id; z.versionId = z.kopie ? null : (z.ver || (z.cur ? f.versionId : null));
     if (!z.herkunft) z.herkunft = "team";
-    const emp = this.empfVon(t.author); if (emp) z.emp = emp;
+    const emp = this.empfVon(t.author); if (emp) z.emp = emp; else delete z.emp;
+    z.kl = this.klasse(t.author, z.weg === "extension");
     if (emp) z.abg = this.abgFuer(r, emp, z, cr, X.ctx.cfg);
     return z;
   },
@@ -225,6 +249,8 @@ const BCFSTAND = {
       for (const l of m.values()) l.sort((a, b) => (b.t.created || 0) - (a.t.created || 0)); this._by = m; this._byFor = this.zu; }
     return (this._by.get(row.key) || []).slice();
   },
+  /* Themen eines Dokuments einer Herkunft (intern | emp | andere) */
+  fuerKl(row, kl) { return this.fuer(row).filter(x => (x.z.kl || "intern") === kl); },
   ohne() { const out = []; for (const [g, z] of this.zu) if (!z.key) { const t = this.topics.get(g); if (t) out.push({ t, z }); } return out.sort((a, b) => (b.t.created || 0) - (a.t.created || 0)); },
   /* Rückmeldungen eines Empfängers zu einem Dokument: BCF-Themen und Kommentare an der Kopie */
   rueck(row, empKey) {

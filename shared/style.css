@@ -553,3 +553,18 @@ details.claus>summary{font-size:13px}
 .minerm{margin:0 0 10px}.minerm .mw{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-top:5px}
 dialog.bcfdiag{width:min(980px,94vw)}
 #tEmpf td{white-space:normal;vertical-align:top}#tEmpf td:last-child{text-align:right}
+/* BCF-Themen im Detailfenster: Filter nach Herkunft (intern | Empfänger | andere), Gruppenköpfe */
+#dBcf .bcfklf{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0 0 6px}#dBcf .bcfklf button.on{background:#1c1c1e;color:#fff;border-color:#1c1c1e}#dBcf .bcfklf button.on .mut{color:#d1d1d6}
+#dBcf tr.bklh td{background:#F2F2F7;font-weight:600;font-size:12.5px;padding:3px 6px}#dBcf tr.bkl0{display:none}
+#dBcf[data-kl="intern"] [data-kl]:not([data-kl="intern"]),#dBcf[data-kl="emp"] [data-kl]:not([data-kl="emp"]),#dBcf[data-kl="andere"] [data-kl]:not([data-kl="andere"]){display:none}
+#dBcf[data-kl="intern"] tr.bkl0[data-kl="intern"],#dBcf[data-kl="emp"] tr.bkl0[data-kl="emp"],#dBcf[data-kl="andere"] tr.bkl0[data-kl="andere"]{display:table-row}
+#dBcf:not([data-kl=""]) tr.bklh,#dBcf:not([data-kl=""]) tr.bkeine{display:none}
+/* Einstellungen › Internes Team (Spalte «BCF <Gruppe>») */
+.bcfint{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 10px;background:#FAFAFC}.bcfint .bcfint-k{margin:0 0 4px}.bcfint .chips{display:inline-flex;flex-wrap:wrap;gap:6px;vertical-align:middle;margin-right:6px}
+/* «Alle Dokumente», feste Spalte «Dokument»: deckender Hintergrund, klare Kante (Linie, beim Rollen zusätzlich Schatten); seitliches Rollen rastet an den Spaltengrenzen ein,
+   damit keine Spalte halb unter der festen Spalte steht (Einrastpunkt rechts der festen Spalte: scroll-padding-left aus app.js) */
+.planwrap{scroll-snap-type:x mandatory}
+#tPlan thead th{scroll-snap-align:start}#tPlan thead th.dcol,#tPlan thead tr.cfr th{scroll-snap-align:none}#tPlan thead tr:first-child th:last-child{scroll-snap-align:end}
+#tPlan td.dcol,#tPlan thead th.dcol{box-shadow:inset -1px 0 0 #C7C7CC}#tPlan td.dcol{background:#fff}#tPlan thead th.dcol{background:var(--pan)}
+.planwrap.rolled #tPlan td.dcol,.planwrap.rolled #tPlan thead th.dcol{box-shadow:inset -1px 0 0 #AEAEB2,6px 0 8px -3px rgba(0,0,0,.2)}
+#tPlan tbody tr.clk:hover td.dcol{background:#F3F3F7}
