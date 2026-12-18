@@ -902,28 +902,62 @@ const PROC = {
       catch (e) { n.fehlt = TC.istStatus(e, 404) && !(TC.lastFiles || []).some(x => x.id === id); /* nur melden, wenn die Datei auch in der Dateiliste fehlt */ } }
     return out;
   },
-  /* ---- Abgabeliste.pdf: liegt zuoberst im Zielordner des Empfängers und wird nach jeder Abgabe als neue Version derselben Datei geschrieben ---- */
+  /* ---- Abgabeliste.pdf: liegt zuoberst im Zielordner des Empfängers und wird nach jeder Abgabe als neue Version derselben Datei geschrieben ----
+     Layout wie das HTML-Tool «Modelllieferliste»: ALLE Dokumente des Modellplans mit einer Abgabe an diesen Zielordner (Termin im Modellplan oder schon abgegeben),
+     gegliedert nach Objekt (neue Seite je Objekt), darin nach Art. Mitte je Abgabe der Termin («<Abgabe> an <Kürzel> bis»), rechts das Datum der Lieferung
+     («<Abgabe> ausgeliefert am»: neuste Abgabe, also bei Ersatz/Nachtrag das neuste Datum; Bestand als «vor <Stichtag>»).
+     Gelb = aktuelle Lieferung: Dokumente mit einer Abgabe in diesen Ordner am Kalendertag der neusten Abgabe in diesen Ordner. Begründung: Die Liste wird
+     nach dem Abgeben im Hintergrund geschrieben und auch nach «Links nachliefern» oder «Wiederherstellen» neu erstellt; der Liefertag ergibt sich allein aus
+     dem Protokoll, bleibt also bei jedem Neuschreiben gleich, und ein Paket, das in mehreren Schritten (Dokumente, dann Modelle, Ersatz) am selben Tag
+     abgegeben wird, gilt als eine Lieferung – wie im Tool, wo eine Lieferung ein Datum ist. Bestand zählt nie als aktuelle Lieferung. */
   LISTE: "Abgabeliste.pdf",
+  LISTE_GRUPPEN: [["Modelle", ["Modell"]], ["Pläne", ["Plan"]], ["Listen und Dokumente", ["Liste", "Dokument"]]],
+  /* Empfänger einer Abgabe (wie im Reiter Abgaben: ohne Angabe der erste der Liste, «-» = keiner) */
+  abgEmpfaenger(cfg, a) { const l = cfg.empfaenger || []; if (a.empfaenger === "-") return null; return l.find(e => e.key === a.empfaenger) || (a.empfaenger ? null : l[0]) || null; },
+  /* Dateiname in der Liste: Hauptdatei mit den Begleitformaten des Modellplans, z. B. «P_001.pdf / .dwg / .abs» */
+  listeDatei(row, rows) {
+    const namen = (row.namen && row.namen.length ? row.namen : [row.datei]).slice(); for (const r of rows) if (r.mit === row && !namen.some(n => n.toLowerCase() === r.datei.toLowerCase())) namen.push(r.datei);
+    const haupt = row.datei, stamm = haupt.replace(/\.[a-z0-9]{1,6}$/i, "").toLowerCase();
+    return [haupt].concat(namen.filter(n => n.toLowerCase() !== haupt.toLowerCase()).map(n => n.replace(/\.[a-z0-9]{1,6}$/i, "").toLowerCase() === stamm ? n.slice(n.lastIndexOf(".")) : n)).join(" / ");
+  },
+  /* Spalte des Modellplans nach Titel (ohne Gross-/Kleinschreibung), z. B. «Beschrieb» oder «Objektname» */
+  planWert(row, re) { const k = Object.keys(row.raw || {}).find(t => re.test(t.trim())); return k ? String(row.raw[k] || "").trim() : ""; },
   async abgabelisteDaten(cfg, rows, zielOrdnerId) {
-    const root = (TC.folders || []).find(f => f.id === zielOrdnerId), keys = this.abgaben(cfg).filter(a => a.zielOrdnerId === zielOrdnerId).map(a => a.key), name = k => (this.abgaben(cfg).find(a => a.key === k) || {}).name || "Abgabe", all = [];
+    const root = (TC.folders || []).find(f => f.id === zielOrdnerId), ab = this.abgaben(cfg).filter(a => a.zielOrdnerId === zielOrdnerId);
+    const ziel = this.ziele(cfg).find(z => z.zielOrdnerId === zielOrdnerId), empf = String((ziel && ziel.name) || (root ? root.path.replace(/\/$/, "").split("/").pop() : "") || "Empfänger").trim();
+    const projekt = (TC.project && TC.project.name) || "", tt = t => this.bestTT(t), keys = ab.map(a => a.key);
+    /* je Dokument: Termine und Lieferungen je Abgabe */
+    const liste = []; let letzte = 0;
     for (const row of rows) { if (row.mit) continue;
-      for (const e of this.eventsOf(row)) { if ((e.type !== "adone" && e.type !== "alink" && e.type !== "arest") || !keys.includes(e.stage)) continue; const c = await this.content(e); if (!c.zielPfad) continue;
-        all.push({ am: e.ts, datei: c.datei || row.datei, art: row.art || "Modell", abgabe: c.abgabe || name(e.stage), version: (this.zielRev(e) || c.zielRevision) ? "V" + VNR(this.zielRev(e) || c.zielRevision) : "–", standPlaner: c.revision ? "Version " + VNR(c.revision) : row.revOf && row.revOf(e.versionId) ? "Version " + VNR(row.revOf(e.versionId)) : "", ordner: root && c.zielPfad.startsWith(root.path) ? c.zielPfad.slice(root.path.length) || "/" : c.zielPfad, bemerkung: c.linkText || "", k: c.zielPfad + "|" + (c.datei || row.datei) }); } }
-    all.sort((x, y) => y.am - x.am);
-    /* Bemerkung «ersetzt V1 (Vorabzug)»: die nächstältere Abgabe derselben Datei */
-    for (let i = 0; i < all.length; i++) { const prev = all.slice(i + 1).find(x => x.k === all[i].k); if (prev && prev.version !== all[i].version && !/^Ersatz: /.test(all[i].bemerkung)) all[i].bemerkung = ["ersetzt " + prev.version + (prev.abgabe !== all[i].abgabe ? " (" + prev.abgabe + ")" : ""), all[i].bemerkung].filter(Boolean).join("; "); }
-    const seen = new Set(), aktuell = all.filter(x => !seen.has(x.k) && seen.add(x.k)).sort((x, y) => x.ordner.localeCompare(y.ordner, "de") || x.datei.localeCompare(y.datei, "de"));
-    /* Eigener Abschnitt: vor der Einführung abgegeben (Bestand) – ohne Nachweis der Extension */
-    const bestand = [];
-    for (const row of rows) { if (row.mit) continue;
-      for (const e of this.bestList(row)) { if (this.bestArt(e) !== "abg" || !keys.includes(e.stage)) continue; const c = await this.content(e);
-        bestand.push({ datei: c.datei || row.datei, art: row.art || "Modell", abgabe: c.abgabe || name(e.stage), standPlaner: c.revision ? "Version " + VNR(c.revision) : row.revOf && row.revOf(e.versionId) ? "Version " + VNR(row.revOf(e.versionId)) : "", stichtag: this.bestDatum(e), bemerkung: c.bemerkung || "" }); } }
-    bestand.sort((x, y) => x.datei.localeCompare(y.datei, "de"));
-    return { projekt: (TC.project && TC.project.name) || "", empfaenger: root ? root.path.replace(/\/$/, "") : "", stand: Date.now(), aktuell, verlauf: all, bestand };
+      const evs = this.eventsOf(row).filter(e => e.type === "adone" && keys.includes(e.stage)), best = row.file ? this.bestList(row).filter(e => this.bestArt(e) === "abg" && keys.includes(e.stage)) : [];
+      const termine = [], geliefert = []; let hat = false;
+      for (const a of ab) {
+        const t = (row.dates || {})[a.col], d = evs.filter(e => e.stage === a.key).sort((x, y) => x.ts - y.ts).pop(), b = best.filter(e => e.stage === a.key).pop();
+        termine.push(t != null ? tt(t) : "");
+        geliefert.push(d && (!b || d.ts > b.ts) ? tt(d.ts) : b ? "vor " + (this.bestDatum(b) || "Einführung") : "");
+        if (t != null || d || b) hat = true;
+      }
+      if (!hat) continue;
+      for (const e of evs) if (e.ts > letzte) letzte = e.ts;
+      liste.push({ row, evs, termine, geliefert });
+    }
+    const tag = letzte ? this.dayStamp(letzte) : null, art = r => this.LISTE_GRUPPEN.findIndex(g => g[1].includes(r.art || "Modell"));
+    /* Objekt (Reihenfolge wie im Modellplan), darin Art */
+    const objekte = [];
+    for (const x of liste) { const r = x.row, k = String(r.objekt || "").trim() || "Ohne Objekt";
+      let o = objekte.find(y => y.k === k); if (!o) { const nm = this.planWert(r, /^objekt[\s_-]*(name|bezeichnung)/i); o = { k, titel: k + (nm && nm !== k ? " – " + nm : ""), gruppen: this.LISTE_GRUPPEN.map(g => ({ titel: g[0], zeilen: [] })) }; objekte.push(o); }
+      const gi = art(r); o.gruppen[gi < 0 ? 2 : gi].zeilen.push({ datei: this.listeDatei(r, rows), beschrieb: this.planWert(r, /^beschrieb/i) || r.modell || r.bauteil || "", buero: r.buero || "",
+        gelb: !!tag && x.evs.some(e => this.dayStamp(e.ts) === tag), termine: x.termine, geliefert: x.geliefert }); }
+    for (const o of objekte) o.gruppen = o.gruppen.filter(g => g.zeilen.length);
+    const kz = a => { const e = this.abgEmpfaenger(cfg, a); return (e && e.kuerzel) || "UN"; }, heute = tt(Date.now());
+    return { projekt, titel: projekt || "Abgabeliste", untertitel: "Inhaltsverzeichnis Abgaben an " + empf + " – Stand " + heute, kopf1: projekt, kopf2: ab.map(a => a.name || "Abgabe").join(" / "),
+      boxMitte: "Externe Termine", boxRechts: "Daten Lieferungen", fussFett: projekt, fussText: "erstellt mit «Prüfung & Freigabe»", fussDatei: cfg.planName || ((TC.lastFiles || []).find(f => f.id === cfg.planFileId) || {}).name || "", stand: Date.now(),
+      empfaenger: empf, spalten: ab.map(a => ({ termin: (a.name || "Abgabe") + " an " + kz(a) + " bis", geliefert: (a.name || "Abgabe") + " ausgeliefert am" })), objekte,
+      anzahl: liste.length, geliefert: liste.filter(x => x.geliefert.some(Boolean)).length, liefertag: letzte ? tt(letzte) : "" };
   },
   async abgabeliste(cfg, rows, zielOrdnerId, logo) {
     const d = await this.abgabelisteDaten(cfg, rows, zielOrdnerId); d.logo = logo || null;
-    if (!d.verlauf.length) return null;
+    if (!d.geliefert) return null;
     await TC.uploadText(zielOrdnerId, this.LISTE, ABGLISTE.build(d)); return d;
   },
   /* Frühere Versionen mit Ereignissen */

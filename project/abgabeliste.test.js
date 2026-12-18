@@ -23,57 +23,55 @@ var LOGO_B64 = "/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQw
 var LOGO = { jpeg: new Uint8Array(Buffer.from(LOGO_B64, "base64")), w: 160, h: 56 };
 
 // ---------- Beispieldaten ----------
-var T0 = new Date(2026, 10, 3, 14, 5).getTime();   // 03.11.2026 14:05 lokal
-var TAG = 86400000;
-var ARTEN = ["Modell", "Plan", "Liste", "Dokument"];
-
-function kleineDaten(logo) {
+var ABG = ["Vorabzug", "Ausführung", "Index A", "Index B", "Index C", "Index D", "Index E", "Index F"];
+function spalten(n) { return ABG.slice(0, n).map(function (a) { return { termin: a + " an UN bis", geliefert: a + " ausgeliefert am" }; }); }
+function Z(datei, beschrieb, buero, gelb, termine, geliefert) { return { datei: datei, beschrieb: beschrieb, buero: buero, gelb: gelb, termine: termine, geliefert: geliefert }; }
+function basis(logo, n) {
   return {
-    projekt: "LuHae Los Mitte · UA", empfaenger: "03_Unternehmer", stand: new Date(2026, 11, 10, 9, 7),
-    logo: logo,
-    aktuell: [
-      { datei: "LHM_TRA_Tragwerk_UG.ifc", art: "Modell", abgabe: "Abgabe 3 – Rohbau", version: "V2", am: T0, standPlaner: "Version 9", ordner: "03_Unternehmer/Modelle", bemerkung: "ersetzt V1 → bitte alte Datei nicht mehr verwenden" },
-      { datei: "LHM_ARC_Grundriss_EG_1-50.pdf", art: "Plan", abgabe: "Abgabe 3 – Rohbau", version: "V1", am: T0 - 2 * TAG, standPlaner: "Version 4", ordner: "03_Unternehmer/Pläne", bemerkung: "" },
-      { datei: "Türliste_Übersicht.xlsx", art: "Liste", abgabe: "Abgabe 2", version: "V3", am: T0 - 9 * TAG, standPlaner: "Version 12", ordner: "03_Unternehmer/Listen", bemerkung: "Maße geprüft «Änderung Böden»" }
-    ],
-    verlauf: [
-      { am: T0, datei: "LHM_TRA_Tragwerk_UG.ifc", abgabe: "Abgabe 3 – Rohbau", version: "V2", standPlaner: "Version 9", bemerkung: "ersetzt V1 → bitte alte Datei nicht mehr verwenden" },
-      { am: T0 - 2 * TAG, datei: "LHM_ARC_Grundriss_EG_1-50.pdf", abgabe: "Abgabe 3 – Rohbau", version: "V1", standPlaner: "Version 4", bemerkung: "" },
-      { am: T0 - 9 * TAG, datei: "Türliste_Übersicht.xlsx", abgabe: "Abgabe 2", version: "V3", standPlaner: "Version 12", bemerkung: "Maße geprüft «Änderung Böden»" },
-      { am: T0 - 30 * TAG, datei: "LHM_TRA_Tragwerk_UG.ifc", abgabe: "Abgabe 1", version: "V1", standPlaner: "Version 5", bemerkung: "Erstabgabe" }
-    ]
+    projekt: "LuHae Los Mitte · UA", titel: "6-Streifen-Ausbau Luterbach - Härkingen, Los Mitte", untertitel: "Inhaltsverzeichnis Abgaben an Unternehmer – Stand 18.12.2026",
+    kopf1: "6-Streifen-Ausbau Luterbach - Härkingen, Los Mitte", kopf2: ABG.slice(0, n).join(" / "), boxMitte: "Externe Termine", boxRechts: "Daten Lieferungen",
+    fussFett: "LuHae Los Mitte", fussText: "erstellt mit «Prüfung & Freigabe»", fussDatei: "Modellplan_LosMitte.xlsx", stand: new Date(2026, 11, 18, 9, 7),
+    logo: logo, spalten: spalten(n), objekte: []
   };
 }
-
+function kleineDaten(logo) {
+  var d = basis(logo, 3);
+  d.objekte = [
+    { titel: "TESTA – Testobjekt A", gruppen: [
+      { titel: "Modelle", zeilen: [
+        Z("TESTA_K_BET_GES.ifc", "Betonmodell Gesamt", "B+S", true, ["10.12.2026", "18.12.2026", ""], ["", "18.12.2026", ""]),
+        Z("TESTA_GM_WLB_GES.ifc", "Werkleitungen Bestand", "B+S", true, ["10.12.2026", "18.12.2026", ""], ["14.12.2026", "18.12.2026", ""]),
+        Z("TESTA_GM_ENT_GES.ifc", "Entwässerung", "B+S", false, ["30.11.2026", "30.04.2027", ""], ["vor 01.12.2026", "", ""]),
+        Z("TESTA_T-U_STR_GES.ifc", "Strassenbau", "Partner AG", false, ["", "30.06.2027", ""], ["", "", ""])] },
+      { titel: "Pläne", zeilen: [Z("TESTA_P_001_Grundriss.pdf / .dwg / .abs", "Grundriss Übersicht", "B+S", true, ["", "18.12.2026", ""], ["", "18.12.2026", ""])] }] },
+    { titel: "TESTB – Testobjekt B", gruppen: [
+      { titel: "Listen und Dokumente", zeilen: [Z("TESTB_Türliste_Übersicht.xlsx", "Türliste «Änderung Böden»", "Müller & Söhne", false, ["", "01.02.2027", "01.03.2027"], ["", "", ""])] }] }
+  ];
+  return d;
+}
+var ARTEN = ["Modelle", "Pläne", "Listen und Dokumente"];
 function grosseDaten() {
-  var d = kleineDaten(LOGO);
-  d.aktuell = []; d.verlauf = [];
+  var d = basis(LOGO, 2), g = ARTEN.map(function (t) { return { titel: t, zeilen: [] }; });
   for (var i = 0; i < 300; i++) {
-    var art = ARTEN[i % 4];
     var lang = i % 17 === 0;
     var datei = lang
       ? "LHM_GEB-A_Fachmodell-Gebäudetechnik_Lüftung_Heizung_Kälte_Sanitär_Koordination_Untergeschoss-bis-Dachgeschoss_Revision-" + i + "_freigegeben.ifc"
-      : "LHM_" + art.toUpperCase().substr(0, 3) + "_Bauteil_" + ("00" + i).slice(-3) + (art === "Modell" ? ".ifc" : ".pdf");
-    d.aktuell.push({ datei: datei, art: art, abgabe: "Abgabe " + (1 + i % 5), version: "V" + (1 + i % 4), am: T0 - i * TAG / 3,
-      standPlaner: "Version " + (3 + i % 11), ordner: "03_Unternehmer/" + art + "/Geschoss " + (i % 6),
-      bemerkung: i % 9 === 0 ? "Zeile " + i + ": Änderungen gemäss Besprechung, grössere Aussparungen in Achse C–F berücksichtigt" : "" });
-    d.verlauf.push({ am: T0 - i * TAG / 3, datei: datei, abgabe: "Abgabe " + (1 + i % 5), version: "V" + (1 + i % 4),
-      standPlaner: "Version " + (3 + i % 11), bemerkung: i % 9 === 0 ? "Verlauf " + i + ": nachgeführt" : "" });
+      : "LHM_Bauteil_" + ("00" + i).slice(-3) + ".ifc";
+    g[i % 3].zeilen.push(Z(datei, i % 9 === 0 ? "Zeile " + i + ": Änderungen gemäss Besprechung, grössere Aussparungen in Achse C–F berücksichtigt" : "Bauteil " + i, "B+S", i % 5 === 0,
+      ["10.12.2026", "18.12.2026"], [i % 4 ? "14.12.2026" : "", i % 5 === 0 ? "18.12.2026" : ""]));
   }
+  d.objekte = [{ titel: "LHM – Los Mitte", gruppen: g }];
   return d;
 }
-
 function langeNamen() {
   var d = kleineDaten(LOGO);
-  d.projekt = "Sehr langer Projektname der eigentlich viel zu lang ist für die Kopfzeile und deshalb gekürzt werden muss · Teilprojekt Erweiterung Süd · Unterabschnitt";
+  d.kopf1 = d.titel = d.fussFett = "Sehr langer Projektname der eigentlich viel zu lang ist für die Kopfzeile und deshalb gekürzt werden muss · Teilprojekt Erweiterung Süd · Unterabschnitt";
   var ohneTrenner = "";
   for (var i = 0; i < 12; i++) ohneTrenner += "OhneTrennzeichenSehrLang" + i;
-  d.aktuell = [
-    { datei: "Projekt_Los-Mitte/Unterordner_A/Fachmodell_Tragwerk_Untergeschoss-2_bis_Dachgeschoss_inklusive_Aussparungen_und_Einlagen_Revision-C_2026-11-03_freigegeben_durch_Bauleitung.ifc", art: "Modell", abgabe: "Abgabe 3 – Rohbau Etappe 2 Nord", version: "V12", am: T0, standPlaner: "Version 109", ordner: "03_Unternehmer/Modelle/Tragwerk/Untergeschoss/Etappe_2/Nord", bemerkung: "Mehrzeilige Bemerkung:\nZeile zwei mit Sonderzeichen € … „Zitat“ → Pfeil, 中文 und 😀 werden ersetzt." },
-    { datei: ohneTrenner + ".pdf", art: "Plan", abgabe: "Abgabe 1", version: "V1", am: T0 - TAG, standPlaner: "Version 1", ordner: "03_Unternehmer", bemerkung: "harter Umbruch ohne Trennzeichen" },
-    { datei: "(Klammern) \\Backslash\\ [eckig].pdf", art: "Dokument", abgabe: "Abgabe 1", version: "V1", am: null, standPlaner: null, ordner: undefined, bemerkung: "fehlende Werte bleiben leer" }
-  ];
-  d.verlauf = d.aktuell.map(function (r) { return { am: r.am, datei: r.datei, abgabe: r.abgabe, version: r.version, standPlaner: r.standPlaner, bemerkung: r.bemerkung }; });
+  d.objekte = [{ titel: "LANG – Objekt mit Sonderzeichen € … „Zitat“ → Pfeil", gruppen: [{ titel: "Pläne", zeilen: [
+    Z("Projekt_Los-Mitte/Unterordner_A/Fachmodell_Tragwerk_Untergeschoss-2_bis_Dachgeschoss_inklusive_Aussparungen_und_Einlagen_Revision-C_2026-11-03_freigegeben_durch_Bauleitung.ifc", "Mehrzeiliger Beschrieb:\nZeile zwei mit 中文 und 😀", "Ingenieurbüro mit sehr langem Namen AG", false, ["10.12.2026", "", ""], ["", "", ""]),
+    Z(ohneTrenner + ".pdf", "harter Umbruch ohne Trennzeichen", "B+S", true, ["", "", ""], ["", "", ""]),
+    Z("(Klammern) \\Backslash\\ [eckig].pdf", null, undefined, false, [null], [])] }] }];
   return d;
 }
 
@@ -113,9 +111,9 @@ function pruefeStruktur(u8, name) {
   ok(lenFalsch === 0, name + ": /Length aller Ströme stimmt");
   var seiten = (s.match(/\/Type \/Page /g) || []).length;
   var count = +(/\/Type \/Pages \/Count (\d+)/.exec(s) || [0, -1])[1];
-  ok(seiten === count && seiten >= 2, name + ": /Count (" + count + ") = Anzahl Seitenobjekte (" + seiten + ")");
+  ok(seiten === count && seiten >= 1, name + ": /Count (" + count + ") = Anzahl Seitenobjekte (" + seiten + ")");
   for (var n = 1; n <= seiten; n++) {
-    if (s.indexOf("(Seite " + n + " von " + seiten + ")") < 0) { ok(false, name + ": Fusszeile «Seite " + n + " von " + seiten + "» fehlt"); break; }
+    if (s.indexOf("(Seite " + n + " / " + seiten + ")") < 0) { ok(false, name + ": Fusszeile «Seite " + n + " / " + seiten + "» fehlt"); break; }
   }
   return seiten;
 }
@@ -201,98 +199,158 @@ var ji = ABGLISTE._jpegInfo(LOGO.jpeg);
 ok(ji && ji.w === 160 && ji.h === 56 && ji.kanaele === 3, "Test-JPEG wird erkannt (160x56, RGB)");
 
 // ---------- Fälle ----------
-var KOPF1 = ["Datei", "Art", "Abgabe", "Version hier", "Abgegeben am", "Stand Planer", "Ordner", "Bemerkung"];
+var SH = 595.28, RECHTS = 799.2;
+// Alle Textstücke mit Farbe, Schrift, Grösse und Lage
+function plaetze(roh) {
+  var re = /([\d.]+) ([\d.]+) ([\d.]+) rg BT \/(F[12]) ([\d.]+) Tf ([\d.-]+) ([\d.-]+) Td \(((?:\\.|[^\\()])*)\) Tj ET/g, m, aus = [];
+  var dec = new TextDecoder("windows-1252");
+  while ((m = re.exec(roh))) {
+    var ws = m[8].replace(/\\(.)/g, "$1");
+    aus.push({ farbe: m[1] + " " + m[2] + " " + m[3], fett: m[4] === "F2", gr: +m[5], x: +m[6], y: +m[7], ws: ws, t: dec.decode(Buffer.from(ws, "latin1")),
+      r: +m[6] + ABGLISTE._breite(ws, m[4] === "F2", +m[5]) });
+  }
+  return aus;
+}
+function fuellungen(roh, farbe) { return (roh.match(new RegExp(farbe.replace(/\./g, "\\.") + " rg [\\d.]+ [\\d.]+ [\\d.]+ [\\d.]+ re f", "g")) || []).length; }
+var GELB = "1 1 0", GRAU = "0.85 0.85 0.85", BLAU = "0 0 1";
+
+// Geometrie: Blöcke überlappen nicht, enden rechts bei 793.14, Datumsspalten gleich breit, Mindestgrössen
+(function () {
+  console.log("• Geometrie");
+  for (var n = 0; n <= 10; n++) {
+    var g = ABGLISTE._geometrie(n), k = Math.max(1, n);
+    ok(g.M.length === k + 1 && g.R.length === k + 1, "n=" + n + ": Spaltenzahl");
+    ok(g.L[0] === 47.84 && g.L[0] < g.L[1] && g.L[1] < g.L[2] && g.L[2] < g.L[3] && g.L[3] < g.M[0] && g.M[k] < g.R[0], "n=" + n + ": Blöcke in Reihenfolge ohne Überlappung");
+    ok(Math.abs(g.R[k] - 793.14) < 0.01, "n=" + n + ": rechter Block endet bei 793.14");
+    ok(g.fs <= 4.7 && g.fs >= 2.5, "n=" + n + ": Schrift zwischen 2.5 und 4.7 (" + g.fs.toFixed(2) + ")");
+    if (n <= 6) ok(g.fs >= 3.6, "n=" + n + ": bis 6 Abgaben Schrift mindestens 3.6");
+    if (n <= 3) ok(g.fs === 4.7 && g.L[3] - g.L[0] >= 350, "n=" + n + ": bis 3 Abgaben Schrift wie im Tool und linker Block mindestens 350 pt (" + (g.L[3] - g.L[0]).toFixed(1) + ")");
+    if (n <= 5) ok(g.L[3] - g.L[0] >= 249.9, "n=" + n + ": linker Block mindestens 250 pt");
+    ok(ABGLISTE._breite(ABGLISTE._win("vor 30.11.2026"), false, g.fs) <= g.D - 2 + 0.01 || n > 8, "n=" + n + ": «vor 30.11.2026» passt in die Datumsspalte");
+  }
+})();
 
 fall("klein-mit-logo", kleineDaten(LOGO), function (i) {
-  ok(i.seiten === 2, "klein: genau 2 Seiten");
+  var pl = plaetze(i.roh);
+  ok(i.seiten === 2, "klein: neue Seite je Objekt (2 Seiten)");
   ok(/\/Subtype \/Image \/Width 160 \/Height 56 \/ColorSpace \/DeviceRGB \/BitsPerComponent 8 \/Filter \/DCTDecode/.test(i.roh), "klein: Logo als DCTDecode eingebettet");
   ok((i.roh.match(/\/Im1 Do/g) || []).length === 2, "klein: Logo auf jeder Seite");
-  ok(i.text.indexOf("Kein Logo") < 0, "klein: kein Hinweis «Kein Logo»");
-  ["Abgabeliste · LuHae Los Mitte · UA", "Empfänger: 03_Unternehmer", "Aktueller Stand", "eine Zeile je Datei: was jetzt gilt",
-    "Verlauf", "eine Zeile je Abgabe, neuste zuoberst", "Stand 10.12.2026 09:07 · wird bei jeder Abgabe automatisch neu erstellt",
-    "Seite 1 von 2", "Seite 2 von 2", "LHM_TRA_Tragwerk_UG.ifc", "Abgabe 3 – Rohbau", "V2", "Version 9", "03.11.2026", "03.11.2026 14:05",
-    "Türliste_Übersicht.xlsx", "03_Unternehmer/Pläne", "Maße geprüft «Änderung Böden»", "Erstabgabe"
-  ].concat(KOPF1).forEach(function (w) { enthaelt(i, w, "klein"); });
-  ok(i.text.indexOf("→") < 0 && i.text.indexOf("-> bitte") >= 0, "klein: Pfeil ersetzt");
-  // Reihenfolge wie geliefert
-  ok(i.text.indexOf("LHM_TRA_Tragwerk_UG.ifc") < i.text.indexOf("LHM_ARC_Grundriss_EG_1-50.pdf") &&
-    i.text.indexOf("LHM_ARC_Grundriss_EG_1-50.pdf") < i.text.indexOf("Türliste"), "klein: Reihenfolge wie geliefert");
-  // Kopf und Fuss auf jeder Seite
-  ok(i.teile.filter(function (t) { return t.indexOf("Abgabeliste ·") === 0; }).length === 2, "klein: Kopf auf jeder Seite");
-  ok(i.teile.filter(function (t) { return t.indexOf("Stand 10.12.2026") === 0; }).length === 2, "klein: Fuss auf jeder Seite");
+  ["6-Streifen-Ausbau Luterbach - Härkingen, Los Mitte", "Inhaltsverzeichnis Abgaben an Unternehmer – Stand 18.12.2026", "Vorabzug / Ausführung / Index A",
+    "Externe Termine", "Daten Lieferungen", "TESTA – Testobjekt A", "TESTB – Testobjekt B", "Modelle", "Pläne", "Listen und Dokumente",
+    "Dateiname", "Beschrieb", "Verantwortlich", "(Büro)", "TESTA_K_BET_GES.ifc", "Betonmodell Gesamt", "Partner AG", "Entwässerung", "vor 01.12.2026", "30.04.2027",
+    "TESTA_P_001_Grundriss.pdf / .dwg / .abs", "TESTB_Türliste_Übersicht.xlsx", "Türliste «Änderung Böden»", "Müller & Söhne",
+    "LuHae Los Mitte", ", erstellt mit «Prüfung & Freigabe»", "Seite 1 / 2", "Seite 2 / 2", "Modellplan_LosMitte.xlsx"
+  ].forEach(function (w) { enthaelt(i, w, "klein"); });
+  var kopf = i.teile.join(" ");
+  ["Vorabzug", "an UN bis", "Ausführung", "Index A", "ausgeliefert"].forEach(function (w) { ok(kopf.indexOf(w) >= 0, "klein: Spaltenkopf enthält «" + w + "»"); });
+  // Kopf auf jeder Seite
+  ok(i.teile.filter(function (t) { return t === "Dateiname"; }).length === 2, "klein: Tabellenkopf auf jeder Seite");
+  ok(i.teile.filter(function (t) { return t === "Externe Termine"; }).length === 2 && i.teile.filter(function (t) { return t === "Daten Lieferungen"; }).length === 2, "klein: Kästen auf jeder Seite");
+  ok(i.teile.filter(function (t) { return t === "6-Streifen-Ausbau Luterbach - Härkingen, Los Mitte"; }).length === 4, "klein: Titel und Kopfzeile auf jeder Seite");
+  // gelb / grau
+  ok(fuellungen(i.roh, GELB) === 3, "klein: 3 Zeilen gelb (" + fuellungen(i.roh, GELB) + ")");
+  ok(fuellungen(i.roh, GRAU) === 3, "klein: 3 Zeilen grau (" + fuellungen(i.roh, GRAU) + ")");
+  // Termine blau, Lieferdaten schwarz
+  var blau = pl.filter(function (p) { return p.farbe === BLAU; }).map(function (p) { return p.t; });
+  ok(blau.length === 10 && blau.every(function (t) { return /^\d\d\.\d\d\.\d{4}$/.test(t); }), "klein: Termine blau (" + blau.length + ")");
+  ok(pl.filter(function (p) { return p.t === "vor 01.12.2026"; })[0].farbe === "0 0 0", "klein: Lieferdatum schwarz");
+  // Kastentexte farbig
+  ok(pl.filter(function (p) { return p.t === "Externe Termine"; })[0].farbe === "0 0.69 0.31", "klein: «Externe Termine» grün");
+  ok(pl.filter(function (p) { return p.t === "Daten Lieferungen"; })[0].farbe === "1 0 0", "klein: «Daten Lieferungen» rot");
+  // Reihenfolge und Seiten
+  if (i.ptext != null) {
+    var s = i.ptext.split("\f");
+    ok(s[0].indexOf("TESTA – Testobjekt A") >= 0 && s[0].indexOf("TESTB") < 0 && s[1].indexOf("TESTB – Testobjekt B") >= 0, "klein: Objekt B auf eigener Seite");
+    ok(s[0].indexOf("Modelle") < s[0].indexOf("Pläne") && s[0].indexOf("TESTA_K_BET_GES.ifc") < s[0].indexOf("TESTA_T-U_STR_GES.ifc"), "klein: Reihenfolge Art und Zeilen wie geliefert");
+  }
+  // gleiche Zeile: Termin und Lieferdatum auf derselben Grundlinie wie der Dateiname
+  var bet = pl.filter(function (p) { return p.t === "TESTA_GM_WLB_GES.ifc"; })[0], zeile = pl.filter(function (p) { return Math.abs(p.y - bet.y) < 0.01; }).map(function (p) { return p.t; });
+  ok(zeile.join("|") === "TESTA_GM_WLB_GES.ifc|Werkleitungen Bestand|B+S|10.12.2026|14.12.2026|18.12.2026|18.12.2026", "klein: Zeile vollständig auf einer Linie: " + zeile.join("|"));
   png(i.datei, 1, path.join(AUS, "klein-mit-logo-s1.png"));
   png(i.datei, 2, path.join(AUS, "klein-mit-logo-s2.png"));
 });
 
 fall("ohne-logo", kleineDaten(null), function (i) {
   ok(i.roh.indexOf("/XObject") < 0, "ohne Logo: kein Bildobjekt");
-  ok(i.teile.filter(function (t) { return t === "Kein Logo hinterlegt (Einstellungen › Logo)"; }).length === 1, "ohne Logo: Hinweis genau einmal");
-  enthaelt(i, "Kein Logo hinterlegt (Einstellungen › Logo)", "ohne Logo");
-  if (i.ptext != null) ok(i.ptext.split("\f")[0].indexOf("Kein Logo hinterlegt") >= 0 && i.ptext.split("\f")[1].indexOf("Kein Logo") < 0, "ohne Logo: Hinweis nur auf Seite 1");
-  png(i.datei, 1, path.join(AUS, "ohne-logo-s1.png"));
+  ok(i.text.indexOf("Kein Logo") < 0, "ohne Logo: kein Hinweistext");
 });
 
-fall("leer", { projekt: "Leeres Projekt", empfaenger: "03_Unternehmer", stand: T0, logo: null, aktuell: [], verlauf: [] }, function (i) {
-  ok(i.seiten === 2, "leer: 2 Seiten");
-  ok(i.teile.filter(function (t) { return t === "Noch keine Abgaben."; }).length === 2, "leer: «Noch keine Abgaben.» in beiden Teilen");
+fall("leer", Object.assign(basis(null, 2), { objekte: [] }), function (i) {
+  ok(i.seiten === 1, "leer: 1 Seite");
+  enthaelt(i, "Keine Dokumente mit Abgaben an diesen Empfänger.", "leer");
+  ok(i.teile.indexOf("Dateiname") >= 0, "leer: Tabellenkopf vorhanden");
   png(i.datei, 1, path.join(AUS, "leer-s1.png"));
 });
 
 fall("gross-300", grosseDaten(), function (i) {
-  ok(i.seiten >= 10, "gross: mehrere Seiten (" + i.seiten + ")");
-  var kopfzeilen = i.teile.filter(function (t) { return t === "Stand Planer"; }).length;
-  ok(kopfzeilen === i.seiten, "gross: Tabellenkopf auf jeder Seite (" + kopfzeilen + "/" + i.seiten + ")");
-  ok(i.teile.filter(function (t) { return t === "Aktueller Stand"; }).length + i.teile.filter(function (t) { return t === "Verlauf"; }).length === i.seiten, "gross: Abschnittstitel auf jeder Seite");
-  // jede der 300 Zeilen kommt in beiden Teilen vor
+  var pl = plaetze(i.roh);
+  ok(i.seiten >= 4, "gross: mehrere Seiten (" + i.seiten + ")");
+  ok(i.teile.filter(function (t) { return t === "Dateiname"; }).length === i.seiten, "gross: Tabellenkopf auf jeder Seite");
+  ok(i.teile.filter(function (t) { return t === "LHM – Los Mitte (Fortsetzung)"; }).length === i.seiten - 1, "gross: Objekttitel mit «Fortsetzung» auf Folgeseiten");
+  ok(i.teile.filter(function (t) { return / \(Fortsetzung\)$/.test(t) && ARTEN.some(function (a) { return t === a + " (Fortsetzung)"; }); }).length >= i.seiten - 2, "gross: Gruppentitel wiederholt");
+  ARTEN.forEach(function (a) { ok(i.teile.indexOf(a) >= 0, "gross: Gruppe «" + a + "»"); });
   var fehlt = 0;
-  for (var n = 0; n < 300; n++) {
-    if (n % 17 === 0) continue;
-    var name = "LHM_" + ARTEN[n % 4].toUpperCase().substr(0, 3) + "_Bauteil_" + ("00" + n).slice(-3);
-    if (i.teile.filter(function (t) { return t.indexOf(name) === 0; }).length !== 2) fehlt++;
-  }
-  ok(fehlt === 0, "gross: alle Zeilen je zweimal vorhanden (fehlend: " + fehlt + ")");
-  enthaelt(i, "Verlauf 297: nachgeführt", "gross");
-  // Verlauf beginnt auf neuer Seite
-  if (i.ptext != null) {
-    var seiten = i.ptext.split("\f").filter(function (s) { return s.trim(); });
-    var ersteV = -1;
-    seiten.forEach(function (s, k) { if (ersteV < 0 && /^\s*Verlauf\s/m.test(s)) ersteV = k; });
-    ok(ersteV > 0 && seiten[ersteV].indexOf("eine Zeile je Abgabe, neuste zuoberst") >= 0 && seiten[ersteV].indexOf("Aktueller Stand") < 0, "gross: Verlauf beginnt auf neuer Seite (" + (ersteV + 1) + ")");
-    png(i.datei, 1, path.join(AUS, "gross-300-s1.png"));
-    png(i.datei, ersteV + 1, path.join(AUS, "gross-300-verlauf.png"));
-    png(i.datei, i.seiten, path.join(AUS, "gross-300-letzte.png"));
-  }
-  // nichts ragt unter den Fuss: kleinste y-Koordinate von Tabellentext
-  var re = /\/F1 8\.5 Tf [\d.]+ ([\d.]+) Td/g, m, minY = 999;
-  while ((m = re.exec(i.roh))) minY = Math.min(minY, +m[1]);
-  ok(minY > 46, "gross: Tabellentext bleibt über der Fusszeile (min y = " + minY + ")");
+  for (var n = 0; n < 300; n++) { if (n % 17 === 0) continue; if (i.teile.filter(function (t) { return t === "LHM_Bauteil_" + ("00" + n).slice(-3) + ".ifc"; }).length !== 1) fehlt++; }
+  ok(fehlt === 0, "gross: alle Zeilen genau einmal (fehlend: " + fehlt + ")");
+  enthaelt(i, "Zeile 297: Änderungen gemäss", "gross");
+  ok(fuellungen(i.roh, GELB) === 60 && fuellungen(i.roh, GRAU) === 240, "gross: 60 gelb, 240 grau");
+  // nichts ragt in die Fusszeile: Tabellentext liegt über 595.28 - 548
+  var tief = pl.filter(function (p) { return p.y > 32 && p.y < SH - 548; });
+  ok(tief.length === 0, "gross: kein Tabellentext unter der Tabellenkante (" + tief.map(function (p) { return p.t + "@" + p.y; }).slice(0, 3).join(", ") + ")");
+  ok(pl.every(function (p) { return p.r <= RECHTS + 0.01; }), "gross: kein Text über den rechten Rand");
+  png(i.datei, 1, path.join(AUS, "gross-300-s1.png"));
+  png(i.datei, 2, path.join(AUS, "gross-300-s2.png"));
+  png(i.datei, i.seiten, path.join(AUS, "gross-300-letzte.png"));
+});
+
+[1, 5, 8].forEach(function (n) {
+  var d = kleineDaten(LOGO); d.spalten = spalten(n); d.kopf2 = ABG.slice(0, n).join(" / ");
+  d.objekte.forEach(function (o) { o.gruppen.forEach(function (g) { g.zeilen.forEach(function (z) {
+    z.termine = ABG.slice(0, n).map(function (a, k) { return "0" + (k + 1) + ".02.2027"; }); z.geliefert = ABG.slice(0, n).map(function (a, k) { return k % 2 ? "vor 30.11.2026" : "18.12.2026"; }); }); }); });
+  fall("abgaben-" + n, d, function (i) {
+    var pl = plaetze(i.roh), g = ABGLISTE._geometrie(n);
+    ok(pl.every(function (p) { return p.r <= RECHTS + 0.01 && p.x >= 42; }), "abgaben-" + n + ": kein Text über den Rand");
+    // Datumswerte liegen ganz in ihrer Spalte
+    var aus = 0;
+    pl.forEach(function (p) {
+      if (!/^(vor )?\d\d\.\d\d\.\d{4}$/.test(p.t) || p.y < 30) return;
+      var xs = g.M.concat(g.R), drin = false;
+      for (var k = 0; k < xs.length - 1; k++) if (p.x >= xs[k] && p.r <= xs[k + 1]) drin = true;
+      if (!drin) aus++;
+    });
+    ok(aus === 0, "abgaben-" + n + ": alle Daten innerhalb ihrer Spalte (ausserhalb: " + aus + ")");
+    ok(pl.filter(function (p) { return p.farbe === BLAU; }).length === 6 * n, "abgaben-" + n + ": " + 6 * n + " Termine");
+    var titel = pl.filter(function (p) { return p.fett && p.gr === 8.2; })[0];
+    ok(titel && titel.r <= g.M[0], "abgaben-" + n + ": Titel endet vor dem Kasten «Externe Termine»");
+    ok(i.teile.join(" ").indexOf(ABG[n - 1]) >= 0, "abgaben-" + n + ": letzte Abgabe im Kopf");
+    png(i.datei, 1, path.join(AUS, "abgaben-" + n + "-s1.png"));
+  });
 });
 
 fall("lange-namen", langeNamen(), function (i) {
-  ok(i.seiten === 2, "lang: 2 Seiten");
+  var pl = plaetze(i.roh);
+  ok(i.seiten === 1, "lang: 1 Seite");
   ok(i.text.replace(/\n/g, "").indexOf("Fachmodell_Tragwerk_Untergeschoss-2_bis_Dachgeschoss_inklusive_Aussparungen_und_Einlagen_Revision-C_2026-11-03_freigegeben_durch_Bauleitung.ifc") >= 0, "lang: Dateiname vollständig (über Zeilen verteilt)");
   ok(i.text.replace(/\n/g, "").indexOf("OhneTrennzeichenSehrLang11.pdf") >= 0, "lang: hart umbrochener Name vollständig");
   enthaelt(i, "(Klammern) \\Backslash\\ [eckig].pdf", "lang");
-  enthaelt(i, "„Zitat“ -> Pfeil,", "lang");
+  enthaelt(i, "„Zitat“ -> Pfeil", "lang");
   enthaelt(i, "Sonderzeichen € …", "lang");
-  ok(i.text.indexOf("?? und ?") >= 0, "lang: CJK/Emoji durch ? ersetzt");
-  ok(i.teile.some(function (t) { return t.indexOf("Abgabeliste · Sehr langer") === 0 && /…$/.test(t); }), "lang: Kopfzeile gekürzt");
-  // keine Textzeile ragt rechts über den Satzspiegel hinaus
-  var re = /\/(F[12]) ([\d.]+) Tf ([\d.]+) [\d.]+ Td \(((?:\\.|[^\\()])*)\) Tj/g, m, maxR = 0;
-  while ((m = re.exec(i.roh))) {
-    var b = ABGLISTE._breite(m[4].replace(/\\(.)/g, "$1"), m[1] === "F2", +m[2]);
-    maxR = Math.max(maxR, +m[3] + b);
-  }
-  ok(maxR <= 841.89 - 40 + 0.01, "lang: kein Text über den rechten Rand (max x = " + maxR.toFixed(1) + ")");
+  enthaelt(i, "Zeile zwei mit ?? und ?", "lang");
+  ok(i.teile.some(function (t) { return t.indexOf("Sehr langer") === 0 && /…$/.test(t); }), "lang: Titel/Kopfzeile gekürzt");
+  ok(pl.every(function (p) { return p.r <= RECHTS + 0.01; }), "lang: kein Text über den rechten Rand");
+  var g = ABGLISTE._geometrie(3), name = pl.filter(function (p) { return p.y > 30 && p.y < SH - 120 && p.x < g.L[1]; });
+  ok(name.every(function (p) { return p.r <= g.L[1]; }), "lang: Dateiname bleibt in seiner Spalte");
+  ok(i.text.indexOf("undefined") < 0 && i.text.indexOf("null") < 0, "lang: fehlende Werte bleiben leer");
   png(i.datei, 1, path.join(AUS, "lange-namen-s1.png"));
-  png(i.datei, 2, path.join(AUS, "lange-namen-s2.png"));
 });
 
 // Robustheit: fehlende Felder, kaputtes Logo
-fall("robust", { logo: { jpeg: new Uint8Array([1, 2, 3]), w: 10, h: 10 }, aktuell: [{}, null, { datei: 42 }] }, function (i) {
+fall("robust", { logo: { jpeg: new Uint8Array([1, 2, 3]), w: 10, h: 10 }, spalten: [null, { termin: "T" }], objekte: [null, { gruppen: [null, { zeilen: [{}, null, { datei: 42, termine: [5] }] }] }] }, function (i) {
   ok(i.roh.indexOf("/XObject") < 0, "robust: ungültiges JPEG wird ignoriert");
-  ok(i.text.indexOf("Kein Logo hinterlegt") >= 0, "robust: Hinweis bei ungültigem Logo");
+  ok(i.seiten === 1, "robust: 1 Seite");
   ok(i.text.indexOf("undefined") < 0 && i.text.indexOf("null") < 0 && i.text.indexOf("NaN") < 0, "robust: kein undefined/null/NaN im Text");
+  ok(i.teile.indexOf("42") >= 0, "robust: Zahl als Dateiname");
+  ok(i.teile.indexOf("01.01.1970") >= 0, "robust: Zahl als Termin wird als Datum gelesen");
 });
 
 // Als Browser-Global verfügbar
