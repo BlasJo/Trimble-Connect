@@ -1592,7 +1592,7 @@ async function abErsatz(r, key, los) {
   let warn = ""; const istIfc = /\.ifc$/i.test(r.file.name), dw = a.zielOrdnerId && istIfc ? await abDocWarn([x], []) : { html: "", add: [] };
   warn += dw.html + abClashWarn([x]) + abBcfWarn([x]) + await abBemWarn([x]) + abBegleitWarn([x]);
   if (!await confirmDlg("Als Ersatz abgeben: " + a.name, '<p><b>' + esc(abVer(r, a.ersatz.f)) + '</b> von «' + esc(r.datei) + '» wird als <b>Ersatz für «' + esc(a.name) + '»</b> abgegeben' + (fo ? ' und in den Ordner «' + esc(fo) + '» kopiert' : ' (festgehalten, ohne Kopie in einen Ordner)') + '.</p>' +
-    '<p class="small">Für «' + esc(a.name) + '» wurde am ' + fmtDate(a.done.ts) + ' schon ' + esc(abVer(r, a.done.versionId, a.key)) + ' abgegeben' + (zv ? ' (beim Empfänger V' + VNR(zv) + ')' : '') + '. ' + (fo ? 'Beim Empfänger entsteht eine <b>neue Version</b> derselben Datei; die bisherige bleibt dort als ältere Version erhalten.' : '') + ' Im Verlauf und in der Abgabeliste steht «ersetzt Version ' + VNR(r.revOf ? r.revOf(a.done.versionId) || "?" : "?") + '».</p>' + warn + '<p class="small mut">Mit «Abbrechen» geschieht nichts.</p>', "Als Ersatz abgeben")) return false;
+    '<p class="small">Für «' + esc(a.name) + '» wurde am ' + fmtDate(a.done.ts) + ' schon ' + esc(abVer(r, a.done.versionId, a.key)) + ' abgegeben' + (zv ? ' (beim Empfänger V' + VNR(zv) + ')' : '') + '. ' + (fo ? 'Beim Empfänger entsteht eine <b>neue Version</b> derselben Datei; die bisherige bleibt dort als ältere Version erhalten.' : '') + ' Im Verlauf steht «ersetzt Version ' + VNR(r.revOf ? r.revOf(a.done.versionId) || "?" : "?") + '»; in der Abgabeliste steht bei «' + esc(a.name) + '» das Datum dieser Lieferung.</p>' + warn + '<p class="small mut">Mit «Abbrechen» geschieht nichts.</p>', "Als Ersatz abgeben")) return false;
   if (los) los(); $("sub").textContent = "Gebe ab…"; const busy = [x].concat(dw.add); abBusySet(busy, true);
   try {
   try { const sp = await PROC.abgSperre([x]); if (!sp.frei.length) { abRefresh(); toast("«" + r.datei + "» wird gerade von " + shortName(sp.besetzt[0].von) + " abgegeben."); return false; } } catch (e) { console.warn("Sperre beim Abgeben", e); }
@@ -1903,7 +1903,7 @@ function detailSperre(row) {
 let detailSeq = 0;
 /* ---- Detailfenster: fester Kopf und Reiter «Übersicht» · «Zeitstrahl» · «BCF» · «Verlauf»; nur der Inhalt des Reiters rollt ----
    Alle Reiter werden zusammen gezeichnet (nur einer ist sichtbar), damit Knöpfe und Nachladen (Abgabe-Nachweis) wie bisher funktionieren.
-   Der gewählte Reiter gilt für die Sitzung; der Sprung aus der Spalte «BCF …» zeigt einmalig den Reiter BCF. */
+   Der gewählte Reiter gilt für die Sitzung; der Sprung aus der Spalte «BCF …» zeigt einmalig den Reiter BCF; wer «Meine Prüfung» zu melden hat, sieht beim Öffnen immer «Übersicht». */
 const D_TABS = [["ov", "Übersicht"], ["zs", "Zeitstrahl"], ["bcf", "BCF"], ["log", "Verlauf"]];
 try { S.dTab = sessionStorage.getItem("bs-pf-dtab") || ""; } catch (e) { S.dTab = ""; }
 S.zsF = ""; S.logF = ""; S.dOpen = new Set();
@@ -2207,7 +2207,8 @@ async function renderDetail(msg, forRow) {
   /* Inzwischen ein anderes Dokument geöffnet oder neu gezeichnet: Dieser (ältere) Stand darf das Fenster nicht mehr überschreiben */
   if (seq !== detailSeq || detailRow !== row) return;
   $("dlgBody").innerHTML = h; zsApply(); logApply();
-  dTabZeig(S.bcfFokus ? "bcf" : S.dTabNow || S.dTab || "ov"); S.bcfFokus = false;
+  /* Neu geöffnet und «Meine Prüfung» zu melden: immer «Übersicht», gleich welcher Reiter gemerkt ist (der Sprung aus der Spalte BCF hat Vorrang) */
+  dTabZeig(S.bcfFokus ? "bcf" : S.dTabNow || (iAm ? "ov" : S.dTab) || "ov"); S.bcfFokus = false;
   fillNachweis(row); if (row._busy) detailSperre(row);
   const w = $("dWhat"); if (w) $("dlgBody").querySelectorAll("input[name=vote]").forEach(r => r.onchange = () => { w.textContent = PROC.voteHint(p, r.value); });
   if (ent && iAm && $("dComment")) { $("dComment").value = ent.com || ""; const rb = ent.val && $("dlgBody").querySelector('input[name=vote][value="' + ent.val + '"]'); if (rb) { rb.checked = true; if (w) w.textContent = PROC.voteHint(p, ent.val); } }
