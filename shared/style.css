@@ -348,6 +348,21 @@ body.colrz{cursor:col-resize;user-select:none}#tPlan th.cf input{min-width:0;wid
 #tPlan tr.vfr td.vfr{padding:1px 8px 3px;font-size:11.5px;line-height:1.5;color:#55555a;background:#FAFAFC;border-top:1px dashed #d4d4da;cursor:pointer}
 #tPlan .vfl{font-weight:600;color:#6e6e73;margin-right:2px}#tPlan .vfi{white-space:nowrap;display:inline-block}#tPlan .vfi+.vfi{margin-left:6px;padding-left:7px;border-left:1px solid #D1D1D6}
 #tPlan button.vfe{font:inherit;border:0;background:none;padding:0 1px;margin:0;min-height:0;color:#1c4f86;cursor:pointer;text-decoration:underline dotted #9fb4cc;text-underline-offset:2px}#tPlan button.vfe:hover{color:var(--red);text-decoration-color:currentColor}#tPlan button.vfe.vfm{color:#6e6e73}
+/* Sammelspalte «Abgaben»: kleiner Zeitstrahl je Dokument (Punkte in der Reihenfolge der Abgaben; Linie grün bis zur letzten Abgabe) */
+#tPlan .as{min-width:0}#tPlan .asl{list-style:none;display:flex;margin:0;padding:0 0 2px;overflow-x:auto;scrollbar-width:thin}
+#tPlan .asp{flex:1 0 70px;min-width:70px;max-width:120px;position:relative;text-align:center;display:flex;flex-direction:column;align-items:center}
+#tPlan .asp::before,#tPlan .asp::after{content:"";position:absolute;top:9px;border-top:2px solid #C7C7CC}#tPlan .asp::before{left:0;right:50%}#tPlan .asp::after{left:50%;right:0}
+#tPlan .asp:first-child::before,#tPlan .asp:last-child::after{display:none}#tPlan .asp.gl::before,#tPlan .asp.gr::after{border-top-color:var(--ok)}
+#tPlan .asb{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;width:100%;min-width:0;border:0;background:none;padding:1px 2px;font:inherit;font-size:11px;line-height:1.25;border-radius:5px;cursor:pointer;color:inherit}
+#tPlan .asb:hover{background:var(--pan)}#tPlan .asb:focus-visible{outline:2px solid var(--pri,#0063A3)}
+#tPlan .asd{width:14px;height:14px;border-radius:50%;background:#fff;border:2px dashed #8E8E93;box-sizing:border-box;margin:3px 0 2px;flex:none}
+#tPlan .as-ok .asd{background:var(--ok);border:2px solid var(--ok)}#tPlan .as-wait .asd{border:2.5px solid #E6A23C;background:#fff}
+#tPlan .as-best .asd,#tPlan .as-ueb .asd{background:#AEAEB2;border:2px solid #AEAEB2}#tPlan .as-aus .asd{background:#F2F2F7;border:2px solid #D1D1D6}#tPlan .as-late .asd{border-color:var(--bad)}
+#tPlan .asn{font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tPlan .as-aus .asn{text-decoration:line-through;color:var(--mut);font-weight:500}#tPlan .as-ueb .asn,#tPlan .as-best .asn{color:var(--mut)}
+#tPlan .asx{white-space:nowrap;color:var(--mut)}#tPlan .as-ok .asx{color:#1d7a3e}#tPlan .as-wait .asx{color:#8A5A00}#tPlan .asx.bad{color:var(--bad);font-weight:600}
+#tPlan .asw{position:relative;z-index:1;border:0;background:none;color:#9a5400;padding:0 5px;font-size:12px;line-height:1.1;cursor:pointer;border-radius:4px}#tPlan .asw:hover{background:#FAEFD6}
+#tPlan .asgo{margin-top:3px}#tPlan .asgo button{white-space:normal;text-align:left}
+#abPop{position:fixed;z-index:1000;background:#fff;border:1px solid #D1D1D6;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.16);padding:8px 10px;font-size:12px;line-height:1.45;color:#1d1d1f}
 #tPlan .vfi .pill{font-size:10.5px;padding:0 6px;line-height:1.5}#tPlan .abv{color:#55555a;font-weight:600;white-space:nowrap}
 .abact{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;background:#1c1c1e;color:#fff;border-radius:8px;padding:9px 12px;margin:0 0 8px;font-size:13px}.abact>span{opacity:.85}.abact .abprog{opacity:1;display:inline-flex;align-items:center;gap:8px}.abact .sp{flex:1}.abact label{display:inline-flex;gap:5px;align-items:center}.abact button{color:#1c1c1e;background:#fff;border-color:#fff}.abact button.pri{background:var(--red);border-color:var(--red);color:#fff}.abact button:disabled{opacity:.5}.abact .abbar{background:#48484a}
 #tPlan td.act button+button{display:block;margin:4px 0 0 auto}#tPlan .abcb{vertical-align:-2px;margin:0 4px 0 0}button.abdue{border-color:#CC8400;background:#FFF4D6}
