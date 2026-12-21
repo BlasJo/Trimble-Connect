@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Geometrievergleich – Test ohne Trimble</title>
+<style>body{font:14px system-ui,sans-serif;margin:16px;max-width:900px}pre{background:#f4f4f6;padding:10px;white-space:pre-wrap}label{margin-right:14px}</style></head>
+<body>
+<h1>Geometrievergleich – Test ohne Trimble Connect</h1>
+<p>Zwei IFC-Dateien wählen (oder mit <code>?alt=…&amp;neu=…&amp;tol=1&amp;geo=1</code> aufrufen). Es läuft derselbe Ablauf wie im Panel «Vergleich» (<code>GEO.run</code>).</p>
+<p><label>alt <input type="file" id="fa" accept=".ifc"></label><label>neu <input type="file" id="fb" accept=".ifc"></label></p>
+<p><label><input type="checkbox" id="geo" checked> Geometrie vergleichen</label><label>Toleranz (mm) <input type="number" id="tol" value="1" min="0.01" step="0.1" style="width:70px"></label><button id="go">Vergleichen</button></p>
+<div id="st"></div><pre id="out"></pre>
+<script src="../vendor/web-ifc-api-iife.js"></script>
+<script src="../shared/model.js"></script>
+<script src="../shared/geocmp.js"></script>
+<script>
+"use strict";
+/* Ergebnis als einfache Übersicht (auch für Playwright: window.GEOTEST.run(alt, neu, { geometry, tol })) */
+const GEOTEST = {
+  async run(oldBytes, newBytes, opt) {
+    const say = t => { document.getElementById("st").textContent = t; };
+    const t0 = performance.now(); await MODEL.read(newBytes, say); const msRead = performance.now() - t0;
+    GEO._cache = null;
+    const r = await GEO.run(oldBytes, { geometry: opt.geometry !== false, tol: (opt.tol || 1) / 1000, status: say });
+    const nm = l => l.slice(0, 5).map(e => e.guid + " " + e.cls + " «" + e.name + "»");
+    const first = m => { const o = {}; let n = 0; for (const [e, l] of m) { o[e.guid] = l; if (++n >= 3) break; } return o; };
+    say("fertig");
+    return { anzahl: { neu: r.neu.length, chg: r.chg.length, geo: r.geo.length, kept: r.kept.length, guid: r.guid.length, del: r.del.length },
+      bauteileNeu: MODEL.elements.length, bauteileAlt: r.oldEls.length, mitGeometrie: r.withGeo, punktvergleiche: r.refined,
+      ms: Math.round(r.ms), msGeometrie: Math.round(r.msGeo), msModellLesen: Math.round(msRead),
+      neu: nm(r.neu), del: nm(r.del), chg: nm(r.chg), geo: nm(r.geo), guid: nm(r.guid), guidMap: r.guidMap.slice(0, 5), guidMapAnzahl: r.guidMap.length,
+      attribute: first(r.changes), geometrie: first(r.geoChanges) };
+  }
+};
+(async () => {
+  const q = new URLSearchParams(location.search), out = document.getElementById("out");
+  const show = async (a, b) => { try { out.textContent = JSON.stringify(await GEOTEST.run(a, b, { geometry: document.getElementById("geo").checked, tol: parseFloat(document.getElementById("tol").value) || 1 }), null, 1); } catch (e) { out.textContent = "Fehler: " + e.message; } };
+  const get = async u => new Uint8Array(await (await fetch(u)).arrayBuffer());
+  if (q.get("tol")) document.getElementById("tol").value = q.get("tol");
+  if (q.get("geo") === "0") document.getElementById("geo").checked = false;
+  document.getElementById("go").onclick = async () => { const a = document.getElementById("fa").files[0], b = document.getElementById("fb").files[0]; if (a && b) await show(new Uint8Array(await a.arrayBuffer()), new Uint8Array(await b.arrayBuffer())); };
+  if (q.get("alt") && q.get("neu")) await show(await get(q.get("alt")), await get(q.get("neu")));
+})();
+</script>
+</body></html>

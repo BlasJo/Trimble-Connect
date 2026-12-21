@@ -18,8 +18,11 @@ Projekt öffnen → Einstellungen → Apps und Funktionen → Benutzerdefiniert 
 | stabil | `manifest-project.json`, `manifest-viewer.json` | `stabil/` | echte Projekte |
 | test | `manifest-project-test.json`, `manifest-viewer-test.json` | Wurzel (`project/`, `viewer/`, `shared/`) | Entwicklung und Testprojekt |
 | Archiv | `archiv/v<Nr>/manifest-project.json`, `…/manifest-viewer.json` | `archiv/v<Nr>/` | Zurückstellen, feste Version |
+| Projekt | `projekte/<Projekt>/manifest-project.json`, `…/manifest-viewer.json` | `projekte/<Projekt>/` | eigene, feste Version für ein Projekt (z. B. `projekte/LuHae/` = LuHä) |
 
-Entwickelt wird nur in der Wurzel. `tools/freigeben.sh` kopiert den geprüften Stand nach `stabil/` und `archiv/v<Nr>/` (die letzten 5 bleiben). `tools/zurueck.sh <Nr>` stellt den stabilen Kanal auf eine archivierte Version zurück. Versionsnummern: `Haupt.Stand.Korrektur`, z. B. `0.125.0`. Bis zum ersten echten Projekt bleibt die Hauptnummer 0; mit dem Start wird es `1.0.0`. Jeder neue Stand im Testkanal erhöht die mittlere Zahl, eine reine Fehlerkorrektur an der stabilen Version die letzte. In `stabil/` und `archiv/` nie von Hand ändern. Den Testkanal nie in einem echten Projekt verwenden: beide Kanäle lesen dieselben Daten im Projekt.
+Entwickelt wird nur in der Wurzel. `tools/freigeben.sh` kopiert den geprüften Stand nach `stabil/` und `archiv/v<Nr>/` (die letzten 5 bleiben). `tools/zurueck.sh <Nr>` stellt den stabilen Kanal auf eine archivierte Version zurück. Versionsnummern: `Haupt.Stand.Korrektur`, z. B. `0.125.0`. Bis zum ersten echten Projekt bleibt die Hauptnummer 0; mit dem Start wird es `1.0.0`. Jeder neue Stand im Testkanal erhöht die mittlere Zahl, eine reine Fehlerkorrektur an der stabilen Version die letzte. In `stabil/`, `archiv/` und `projekte/` nie von Hand ändern.
+
+**Projektversionen:** `tools/projekt.sh <Ordner> "<Name>" [stabil|<Nr>|test]` legt `projekte/<Ordner>/` als feste Kopie an (Standard: aktuelle stabile Version) bzw. stellt sie um, z. B. `tools/projekt.sh LuHae "LuHä" 0.135.0`. Die Projektversion verhält sich wie die stabile (kein Testbalken), zeigt aber «Projektversion <Name>» und ändert sich bei `tools/freigeben.sh` nicht mit. Braucht ein Projekt eine gezielte Anpassung, wird sie im Testkanal gebaut, freigegeben bzw. archiviert und dann nur diesem Projekt zugewiesen. `freigabe.json` im Projektordner zeigt Version, Quelle und Vorversion. Den Testkanal nie in einem echten Projekt verwenden: beide Kanäle lesen dieselben Daten im Projekt.
 
 ## Was die Extensions tun
 

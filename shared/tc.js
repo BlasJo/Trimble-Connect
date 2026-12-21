@@ -547,6 +547,7 @@ const TC = {
 /* Mehrzahl in Meldungen: «1 Aufgabe(n)» → «1 Aufgabe», «3 Aufgabe(n)» → «3 Aufgaben»; «1 freigegebene(s) Dokument(e)» → «1 freigegebenes Dokument» */
 /* ---- Kanal: «stabil» (für echte Projekte), «test» (Entwicklung, Wurzel der Seite) oder eine archivierte Version. Abgeleitet aus der Adresse.
    Zeigt den Kanal neben der Versionsnummer und im Testkanal einen schmalen Balken. ---- */
+/* tools/projekt.sh ersetzt in Projektkopien diese und die nächste Zeile (Text muss gleich bleiben) */
 TC.kanal = /\/stabil\//.test(location.pathname) ? "stabil" : /\/archiv\/v[\d.]+\//.test(location.pathname) ? "archiv" : "test";
 TC.kanalText = { stabil: "Stabile Version", test: "Testversion", archiv: "Archivierte Version" }[TC.kanal];
 /* Name im Menü von Trimble Connect: Im Testkanal mit «(Test)», damit sich die Kanäle unterscheiden lassen, wenn beide eingebunden sind */
