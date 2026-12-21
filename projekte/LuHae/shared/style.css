@@ -342,7 +342,13 @@ tr.clk:hover td{background:#F3F3F7}#tPlan tbody tr.clk:hover td.zb{background:#E
 #tPlan th .rz{position:absolute;top:0;right:-4px;width:9px;height:100%;cursor:col-resize;z-index:3}#tPlan th .rz:hover,body.colrz #tPlan th .rz:hover{background:linear-gradient(90deg,transparent 3px,var(--red) 3px,var(--red) 6px,transparent 6px)}
 body.colrz{cursor:col-resize;user-select:none}#tPlan th.cf input{min-width:0;width:100%}
 .abz{color:#1c4f86;font-weight:600;white-space:nowrap}.abn td,.abn th{font-size:13px}.abwarn{border-left:5px solid #E6A23C;margin:6px 0}
-#tPlan tr.vhas td.vc,#tPlan tr.vsub:not(.vlast) td{border-bottom:0}#tPlan tr.vsub td{border-top:1px dashed #d4d4da}#tPlan tr.vsub.old td{color:#55555a}#fVer{max-width:230px}
+#fVer{max-width:230px}
+/* Zeile «Früher:» unter einem Dokument: frühere Versionen in einer niedrigen Zeile, Einträge zum Anklicken (→ Zeitstrahl) */
+#tPlan tr.vhas>td.vc{border-bottom:0}#tPlan tr.vhas>td:not(.vc):not([rowspan]){border-bottom:0}
+#tPlan tr.vfr td.vfr{padding:1px 8px 3px;font-size:11.5px;line-height:1.5;color:#55555a;background:#FAFAFC;border-top:1px dashed #d4d4da;cursor:pointer}
+#tPlan .vfl{font-weight:600;color:#6e6e73;margin-right:2px}#tPlan .vfi{white-space:nowrap;display:inline-block}#tPlan .vfi+.vfi{margin-left:6px;padding-left:7px;border-left:1px solid #D1D1D6}
+#tPlan button.vfe{font:inherit;border:0;background:none;padding:0 1px;margin:0;min-height:0;color:#1c4f86;cursor:pointer;text-decoration:underline dotted #9fb4cc;text-underline-offset:2px}#tPlan button.vfe:hover{color:var(--red);text-decoration-color:currentColor}#tPlan button.vfe.vfm{color:#6e6e73}
+#tPlan .vfi .pill{font-size:10.5px;padding:0 6px;line-height:1.5}#tPlan .abv{color:#55555a;font-weight:600;white-space:nowrap}
 .abact{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;background:#1c1c1e;color:#fff;border-radius:8px;padding:9px 12px;margin:0 0 8px;font-size:13px}.abact>span{opacity:.85}.abact .abprog{opacity:1;display:inline-flex;align-items:center;gap:8px}.abact .sp{flex:1}.abact label{display:inline-flex;gap:5px;align-items:center}.abact button{color:#1c1c1e;background:#fff;border-color:#fff}.abact button.pri{background:var(--red);border-color:var(--red);color:#fff}.abact button:disabled{opacity:.5}.abact .abbar{background:#48484a}
 #tPlan td.act button+button{display:block;margin:4px 0 0 auto}#tPlan .abcb{vertical-align:-2px;margin:0 4px 0 0}button.abdue{border-color:#CC8400;background:#FFF4D6}
 .vote .abdb{grid-column:1/-1;text-align:right}.vote .abdb+.abdb{margin-top:-2px}
@@ -473,3 +479,164 @@ dialog.einfdlg{width:min(1320px,97vw);height:90vh;max-height:92vh;padding:0;over
 .etbl select{font-size:12.5px;padding:2px 4px;max-width:210px}.etbl select.e-abg,.etbl select.e-frei{background:#F2F2F7;font-weight:600}.etbl select.e-nicht{color:var(--mut)}.evl{white-space:nowrap;margin-bottom:3px}
 .esum{display:flex;flex-wrap:wrap;gap:10px}.esum .ek{border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-width:150px}.esum .ek b{display:block;font-size:22px}.esum .ek span{font-size:12.5px;color:var(--mut)}.esum .ek.e-abg,.esum .ek.e-frei{background:#F2F2F7}table.esabg{width:auto}table.esabg td{padding:2px 14px 2px 0}
 .eprog{height:10px;border-radius:99px;background:#E5E5EA;overflow:hidden;margin:8px 0 12px}.eprog i{display:block;height:100%;background:var(--ok);transition:width .2s}
+
+/* --- Fenster «Vor dem Melden» (shared/vormelden.js), Meldung unten im Prüf-Panel, fester Platz für den Rollbalken --- */
+.vmlist{margin:6px 0 10px;padding:0;list-style:none}.vmlist li{border-left:4px solid #E6A23C;background:#FFF9EC;border-radius:4px;padding:7px 10px;margin:0 0 6px}.vmlist li b{display:block}.vmlist li .small{margin-top:2px;overflow-wrap:anywhere}
+html.vpanel{scrollbar-gutter:stable}
+.sttoast{position:fixed;left:8px;right:8px;bottom:8px;z-index:60;background:#1C1C1E;color:#fff;font-size:12.5px;line-height:1.35;padding:8px 10px;border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer}
+.cld .clfehlt{margin-top:4px}
+/* Rote Meldung im Detailfenster (Fehler, nicht gespeichert) */
+.hint.err { background: #fef2f2; border: 1px solid #b91c1c; color: #7f1d1d; font-weight: 600; }
+/* Eigene Warnung «Pflicht-Kollisionsprüfung fehlt» und Hinweis «Abgabe nachtragen» */
+.hint.clpf { border-left: 4px solid #b91c1c; }
+.hint.abnach { margin: 4px 0 8px; }
+.hint.abnach button { margin-left: 6px; }
+/* ---- Paket 3: Rückmeldung und Lesbarkeit ---- */
+/* Bleibende Meldung oben (bis «Schliessen»); liegt über der Seite, damit darunter nichts verrutscht */
+.okslot{flex:1 1 0;min-width:0;align-self:stretch;position:relative}
+.okbar{position:absolute;top:0;right:0;width:100%;min-width:min(380px,calc(100vw - 40px));max-width:760px;z-index:55;display:flex;gap:10px;align-items:flex-start;background:#EAF6EE;border:1px solid var(--ok);border-left-width:5px;border-radius:6px;padding:8px 10px 8px 12px;box-shadow:0 3px 14px rgba(0,0,0,.22);font-size:13px;line-height:1.4}
+.okbar[hidden]{display:none}.okbar .okic{color:var(--ok);font-weight:700}.okbar .okt{flex:1;min-width:0;overflow-wrap:anywhere;max-height:30vh;overflow:auto}.okbar .okz{color:var(--mut)}.okbar button{flex:0 0 auto;white-space:nowrap}
+/* Zeile unter dem Titel: immer gleich hoch, auch wenn sie leer ist */
+#sub{display:inline-block;min-height:1.45em}
+.abbusy{display:inline-block;color:var(--wait,#9A6400);font-weight:600}.abact .abbusy{color:#FFD479}
+h3.dlgh{font-size:13px;margin:12px 0 2px;padding-bottom:2px;border-bottom:1px solid var(--line)}h3.dlgh:first-of-type{margin-top:4px}
+/* Pflichtfeld fehlt: Feld rot umrandet, Meldung rot */
+.pfl-bad,textarea.pfl-bad,input.pfl-bad,select.pfl-bad{outline:2px solid var(--bad)!important;outline-offset:1px;border-color:var(--bad)!important;border-radius:5px}
+.pfl-err{color:var(--bad)!important;font-weight:600;font-size:13px!important}
+/* Verlauf im Detailfenster: feste Spaltenbreiten, alles bricht um (nichts läuft senkrecht) */
+#dLog .tblwrap table.logt{table-layout:fixed;width:100%;min-width:560px}#dLog .tblwrap table.logt th{white-space:normal}
+#dLog table.logt col.c1{width:92px}#dLog table.logt col.c2{width:15%}#dLog table.logt col.c3{width:29%}#dLog table.logt col.c4{width:21%}
+#dLog .tblwrap table.logt td,#dLog .tblwrap table.logt th{white-space:normal;overflow-wrap:break-word;word-break:normal;hyphens:manual;vertical-align:top}
+#dLog table.logt .pill{white-space:normal;border-radius:9px;display:inline-block}#dLog table.logt .lb{white-space:pre-wrap}#dLog table.logt button.lk{text-align:left}
+/* Detailfenster › Abgaben: Name und Termin bleiben lesbar; Stand und Marken brechen um und rutschen bei wenig Platz darunter */
+.vote.abv{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 12px}.vote.abv>span:first-child{flex:0 0 auto;white-space:nowrap}
+.vote.abv>span:nth-child(2){flex:1 1 280px;min-width:0;text-align:right;overflow-wrap:break-word;line-height:1.7}.vote.abv>span:nth-child(2) .pill{margin:1px 0}
+.vote.abv .abdb{flex:1 1 100%;text-align:right}
+.hint.samec{margin:8px 0 0;padding:7px 12px;font-size:13px;border-left:4px solid var(--mut)}
+.setline{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.setline label{flex:0 0 auto;white-space:nowrap}.setline select{flex:0 1 auto;min-width:0;max-width:100%}
+/* Alle Dokumente bei wenig Platz: Die Tabelle rollt seitlich, «Dokument» (links) und die Spalte mit den Knöpfen (rechts) bleiben stehen. Wörter werden nicht mitten durch getrennt. */
+#tPlan{min-width:0}#tPlan td,#tPlan th{hyphens:manual;-webkit-hyphens:manual;overflow-wrap:break-word;word-break:normal}#tPlan thead tr:first-child th{hyphens:manual;-webkit-hyphens:manual;max-width:none}
+#tPlan td.dt{overflow:visible;text-overflow:clip}
+#tPlan td.dcol{position:sticky;left:0;z-index:1;background:#fff;box-shadow:6px 0 6px -6px #0003}#tPlan tbody tr.clk:hover td.dcol{background:#F3F3F7}
+#tPlan thead th.dcol{position:sticky;left:0;z-index:4;background:var(--pan);box-shadow:6px 0 6px -6px #0003}
+#tPlan tr.grp td .gl{position:sticky;left:6px;display:inline-block}
+.aehn{display:block;margin-top:3px;font-size:12px;color:var(--wait);font-weight:400;overflow-wrap:anywhere}#tExtra .aehn{margin-top:1px}#tExtra tr.ignk td{background:var(--pan)}
+
+/* ---- Runde 2 (Testbericht 2): Projekt-Extension ---- */
+/* Bleibende Meldung oben: rot = nicht gelungen, orange = teilweise gelungen. Ist das Detailfenster offen, steht sie zuoberst im Fenster (sonst läge sie dahinter). */
+.okbar.bad{background:#FEF2F2;border-color:#B91C1C;color:#7F1D1D}.okbar.bad .okic{color:#B91C1C}
+.okbar.teil{background:#FFF7E6;border-color:#B26A00;color:#5C3A00}.okbar.teil .okic{color:#B26A00}
+.okbar.indlg{position:sticky;top:-16px;left:auto;right:auto;transform:none;width:auto;min-width:0;max-width:none;margin:-16px -18px 10px;border-radius:8px 8px 0 0;z-index:5}
+/* Detailfenster: Hinweis «wird gespeichert …», solange gespeichert wird */
+.hint.dbusy{background:#FFF7E6;border:1px solid #B26A00;border-left-width:5px;color:#5C3A00;font-weight:600;margin:8px 0}
+.hint.dbusy::before{content:"";display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid #B26A00;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:dbusy 0.9s linear infinite}
+@keyframes dbusy{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.hint.dbusy::before{animation:none}}
+/* Kollisionsmatrix: Diagonale (innerhalb desselben Fachmodells) neutral, nie grün */
+table.clmx button.mx.dg{background:#F3F4F6;color:var(--mut);font-weight:400}
+/* «Versionen und Abgaben»: kein Umbruch in Wörtern oder Datumsangaben; nur der Ordnerpfad darf umbrechen */
+#abNach table.abn th,#abNach table.abn td{word-break:normal;overflow-wrap:normal;hyphens:manual;-webkit-hyphens:manual}
+#abNach table.abn th,#abNach table.abn td.nw{white-space:nowrap}
+#abNach table.abn td:last-child{overflow-wrap:anywhere}
+/* Bestand-Assistent: Vorschlag als Text, Sicherheit mit zwei Angaben */
+.etbl .evorx{margin-top:3px}.etbl td.esich .pill{display:inline-block;margin:0 2px 2px 0;white-space:normal}
+/* Kollisionen: Umschalter «Nach Regeln» / «Frei: Modelle wählen» und freie Prüfung (viewer/clashui.js) */
+.seg.clmodus{display:flex;margin:4px 0 8px}.seg.clmodus button{flex:1;font-size:12.5px;padding:5px 8px}
+.clfsu{width:100%;box-sizing:border-box;font:inherit;font-size:12.5px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;margin:0 0 6px}
+#clFreiList{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:6px}
+#clFreiList .clalt{color:var(--bad);font-size:12px}
+.clfo{display:flex;flex-direction:column;gap:0;margin:6px 0 2px}.clfo .chk{padding:2px 0}
+#clFTol{font:inherit;width:64px;padding:2px 6px;border:1px solid var(--line);border-radius:5px}
+.clg .lk{margin-left:6px;font-weight:400}
+details.claus>summary{font-size:13px}
+/* BCF-Themen: Spalten «BCF» und «Rückmeldung …», Abschnitt im Detailfenster, Hinweis unter «Meine Aufgaben», Diagnose */
+#tPlan .bcfc{text-align:left;padding:0}
+#tPlan .bcfl{white-space:nowrap}
+.bcfueb{color:var(--bad)}
+#dBcf .bcft{width:100%;border-collapse:collapse}#dBcf .bcft td,#dBcf .bcft th{vertical-align:top;padding:4px 6px;text-align:left}
+#dBcf tr.berl{display:none}#dBcf.erl tr.berl{display:table-row;opacity:.75}#dBcf.erl tr.bkeine{display:none}
+#dBcf .bcferl{display:inline-flex;gap:4px;align-items:center;margin:0 0 6px}
+.minerm{margin:0 0 10px}.minerm .mw{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-top:5px}
+dialog.bcfdiag{width:min(980px,94vw)}
+#tEmpf td{white-space:normal;vertical-align:top}#tEmpf td:last-child{text-align:right}
+/* BCF-Themen im Detailfenster: Filter nach Herkunft (intern | Empfänger | andere), Gruppenköpfe */
+#dBcf .bcfklf{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0 0 6px}#dBcf .bcfklf button.on{background:#1c1c1e;color:#fff;border-color:#1c1c1e}#dBcf .bcfklf button.on .mut{color:#d1d1d6}
+#dBcf tr.bklh td{background:#F2F2F7;font-weight:600;font-size:12.5px;padding:3px 6px}#dBcf tr.bkl0{display:none}
+#dBcf[data-kl="intern"] [data-kl]:not([data-kl="intern"]),#dBcf[data-kl="emp"] [data-kl]:not([data-kl="emp"]),#dBcf[data-kl="andere"] [data-kl]:not([data-kl="andere"]){display:none}
+#dBcf[data-kl="intern"] tr.bkl0[data-kl="intern"],#dBcf[data-kl="emp"] tr.bkl0[data-kl="emp"],#dBcf[data-kl="andere"] tr.bkl0[data-kl="andere"]{display:table-row}
+#dBcf:not([data-kl=""]) tr.bklh,#dBcf:not([data-kl=""]) tr.bkeine{display:none}
+/* Einstellungen › Internes Team (Spalte «BCF <Gruppe>») */
+.bcfint{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 10px;background:#FAFAFC}.bcfint .bcfint-k{margin:0 0 4px}.bcfint .chips{display:inline-flex;flex-wrap:wrap;gap:6px;vertical-align:middle;margin-right:6px}
+/* «Alle Dokumente», feste Spalte «Dokument»: deckender Hintergrund, klare Kante (Linie, beim Rollen zusätzlich Schatten); seitliches Rollen rastet an den Spaltengrenzen ein,
+   damit keine Spalte halb unter der festen Spalte steht (Einrastpunkt rechts der festen Spalte: scroll-padding-left aus app.js) */
+.planwrap{scroll-snap-type:x mandatory}
+#tPlan thead th{scroll-snap-align:start}#tPlan thead th.dcol,#tPlan thead tr.cfr th{scroll-snap-align:none}#tPlan thead tr:first-child th:last-child{scroll-snap-align:end}
+#tPlan td.dcol,#tPlan thead th.dcol{box-shadow:inset -1px 0 0 #C7C7CC}#tPlan td.dcol{background:#fff}#tPlan thead th.dcol{background:var(--pan)}
+.planwrap.rolled #tPlan td.dcol,.planwrap.rolled #tPlan thead th.dcol{box-shadow:inset -1px 0 0 #AEAEB2,6px 0 8px -3px rgba(0,0,0,.2)}
+#tPlan tbody tr.clk:hover td.dcol{background:#F3F3F7}
+/* ---- Detailfenster mit Reitern: fester Kopf, nur der Inhalt des Reiters rollt ---- */
+dialog#dlg[open]{display:flex;flex-direction:column;overflow:hidden;height:min(780px,92vh)} /* feste Höhe: beim Wechsel der Reiter springt das Fenster nicht */
+#dlg>.okbar{flex:none}#dlgBody{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+#dlg .dkopf{flex:none}#dlg .dkopf .hint{margin:8px 0 0;padding:7px 10px}#dlg .dkopf .samec .small{color:var(--mut)}
+#dlg .dpane{flex:1 1 auto;min-height:0;overflow:auto;margin:0 -18px -16px;padding:12px 18px 16px;overscroll-behavior:contain}
+.dtabs{display:flex;flex-wrap:wrap;gap:0 2px;border-bottom:1px solid var(--line);margin:10px -18px 0;padding:0 14px}
+.dtabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:7px 10px 6px;color:var(--mut);font-weight:600;font-size:13.5px}
+.dtabs button.on{color:var(--ink);border-bottom-color:var(--red)}.dtabs button:hover:not(.on){color:var(--ink);background:var(--pan)}
+.dtabs .dtn{display:inline-block;background:var(--pan);color:var(--mut);border-radius:9px;padding:0 6px;font-size:11.5px;font-weight:600;margin-left:3px}.dtabs .dtn.off{background:#FBE0E6;color:var(--bad)}
+.dpn[hidden]{display:none}
+/* Übersicht: kompakte Zeilen */
+.dzl{margin:6px 0 4px}.dz{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 12px;padding:8px 0;border-bottom:1px solid var(--line);align-items:baseline}
+.dzk{font-weight:600;font-size:13px}.dzv{min-width:0;font-size:13px}.dzv .zsd>summary{margin-top:4px}
+.dz-jetzt .dzv{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.dbk{border:1px solid var(--line);border-radius:14px;background:#fff;padding:2px 10px;font-size:12.5px;margin:0 6px 4px 0}.dbk.off b{color:var(--bad)}.dbk:hover{border-color:#8E8E93}
+.dz .clhint{color:var(--mut)}
+details.zsd>summary{cursor:pointer;color:var(--mut)}details.zsd[open]>summary{margin-bottom:2px}details.zsd .dstl{margin:2px 0 4px}details.zsd h3{font-size:13px;margin:10px 0 2px}
+details.dweit{margin-top:14px;border-top:1px solid var(--line)}details.dweit .dwh{font-size:13px;margin:12px 0 2px}details.dweit .ovrp{margin:8px 0}
+/* Waagrechter Zeitstrahl der Abgaben (rollt seitlich, wenn er nicht Platz hat) */
+.zsq{margin:12px 0 4px}.zsqh{margin-bottom:4px;font-size:13px}
+.zsqs{list-style:none;display:flex;margin:0;padding:4px 0 6px;overflow-x:auto}
+.zsqp{flex:1 0 96px;position:relative;text-align:center}
+.zsqp::before{content:"";position:absolute;top:13px;left:0;right:0;border-top:2px solid #C7C7CC}.zsqp:first-child::before{left:50%}.zsqp:last-child::before{right:50%}.zsqp:only-child::before{display:none}
+.zsqp button{position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;width:100%;border:0;background:none;padding:4px 4px;font-size:12px;line-height:1.3;border-radius:6px}
+.zsqp button:hover{background:var(--pan)}.zsqp button>b{font-size:12.5px}
+.zsqd{width:14px;height:14px;border-radius:50%;background:#fff;border:2px dashed #AEAEB2;margin:1px 0 4px;box-sizing:border-box}
+.zq-ok .zsqd{background:var(--ok);border:2px solid var(--ok)}.zq-best .zsqd{background:#AEAEB2;border-color:#AEAEB2}.zq-wait .zsqd{border:2.5px solid #E6A23C;background:#fff}
+.zq-aus button{color:var(--mut)}.zq-plan button{color:var(--mut)}
+.zsqm{display:inline-block;margin-top:2px;background:#FAEFD6;color:var(--wait);border-radius:9px;padding:0 7px;font-size:11px;font-weight:600}
+/* Zeitstrahl (senkrecht, neuste zuoberst, Datum links) */
+.zsf{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0 0 8px}.zsf .sp{flex:1}
+.zsf button.on{background:#1c1c1e;color:#fff;border-color:#1c1c1e}.zsf button.on .mut{color:#d1d1d6}
+.zsl{list-style:none;margin:0;padding:0}
+.zse{display:grid;grid-template-columns:78px 18px minmax(0,1fr);gap:0 8px;position:relative;padding:0 0 12px;border-radius:6px;transition:background .4s}
+.zse::before{content:"";position:absolute;left:94px;top:4px;bottom:-4px;border-left:2px solid #D1D1D6}.zse:last-of-type::before{display:none}
+.zse[hidden]{display:none}
+.zsdat{font-size:12px;color:var(--mut);text-align:right;padding-top:1px;white-space:nowrap}
+.zsp{width:12px;height:12px;border-radius:50%;background:#8E8E93;margin:3px 0 0 3px;position:relative;z-index:1;box-sizing:border-box}
+.zs-ok .zsp{background:var(--ok)}.zs-bad .zsp{background:var(--bad)}.zs-blue .zsp{background:#2F6FD6}.zs-wait .zsp{background:#fff;border:2.5px solid #E6A23C}
+.zs-plan .zsp,.zs-aus .zsp{background:#fff;border:2px dashed #AEAEB2}.zs-alt .zsp{background:#C7C7CC}.zs-best .zsp{background:#AEAEB2}.zs-bcf .zsp{background:#7A5AF8}.zs-ver .zsp{background:#8E8E93}
+.zs-alt .zsb,.zs-aus .zsb{color:#48484A}
+.zsb{min-width:0;font-size:13px;line-height:1.55;overflow-wrap:break-word}.zsb .pill{margin:1px 0}
+.zsb .zssub{color:var(--ink);margin-top:1px}.zsb .zspf{margin-top:1px}.zsb .zsk{margin:5px 0 0;gap:6px}.zsb .zsh{margin:4px 0 0}.zsb .hint{margin:6px 0 0;padding:7px 10px;font-size:12.5px}
+.zse.zshl{background:#FFF4D6;box-shadow:0 0 0 6px #FFF4D6}
+#zsMehr,#logMehr{margin:2px 0 0 104px}#logMehr{margin-left:0}
+/* Verlauf als Reiter: ganze Höhe, die Tabelle rollt mit dem Reiter */
+#dLog .tblwrap.logw{max-height:none;overflow:visible}#dLog tr[hidden]{display:none}
+/* Schmales Fenster (eigenes Fenster, 3D-Viewer): Reiter brechen um, Zeitstrahl enger */
+@media (max-width:560px){
+  .dz{grid-template-columns:minmax(0,1fr);gap:2px}.dzk{font-size:12px;color:var(--mut)}
+  .dtabs{margin:8px -18px 0;padding:0 8px}.dtabs button{padding:6px 7px 5px;font-size:13px}
+  .zse{grid-template-columns:62px 16px minmax(0,1fr);gap:0 6px}.zse::before{left:76px}.zsdat{font-size:11px;white-space:normal}
+  #zsMehr{margin-left:84px}.zsqp{flex-basis:84px}
+  /* Verlauf: je Eintrag ein Block statt einer breiten Tabelle */
+  #dLog .tblwrap table.logt{min-width:0;table-layout:auto}#dLog table.logt colgroup,#dLog table.logt tr:first-child:has(th){display:none}
+  #dLog table.logt tr{display:block;padding:6px 0;border-bottom:1px solid var(--line)}#dLog table.logt td{display:block;border:0;padding:1px 0}
+  #dLog table.logt td:nth-child(1),#dLog table.logt td:nth-child(2){display:inline;font-size:12px;color:var(--mut)}#dLog table.logt td:nth-child(1) br{display:none}#dLog table.logt td:nth-child(2)::before{content:" · "}
+  #dLog table.logt td:nth-child(3){font-weight:600}#dLog table.logt td:empty{display:none}#dLog table.logt tr[hidden]{display:none}
+}
+/* Einstellungen › Ordner */
+.warn.rot{background:#FCEBEA;border-color:#C0392B}
+.chip.ochip.bad{background:#FCEBEA;color:#9b2c22}.chip.ochip.lock{background:#f4f4f6;color:#555}
+#ordHint .warn{margin:6px 0}#ordHint .warn .sm{margin-left:6px}
+.omark{color:var(--mut,#6b6b70)}
+.otree{padding:4px 0}.otr{display:flex;align-items:center;gap:6px;padding:3px 6px;border-bottom:1px solid #f0f0f2;font-size:13.5px}.otr label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.otr .otg{border:0;background:none;width:18px;padding:0;color:#555;cursor:pointer}.otr.lock{color:#8E8E93}.otr.lock label{cursor:default}.otr.inh{color:#8E8E93}

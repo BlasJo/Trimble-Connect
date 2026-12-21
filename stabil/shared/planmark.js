@@ -90,7 +90,7 @@ const PLANMARK = {
     const f = await TC.dataSub([this.FOLDER], true);
     try { await TC.uploadText(f.id, this.name(row), JSON.stringify(neu, null, 1)); }
     catch (e) {
-      if (/^HTTP 403/.test(String(e && e.message))) throw new Error("Trimble Connect hat das Speichern im Ordner «" + TC.DATA_PATH + "/" + this.FOLDER + "» abgelehnt. Meist fehlt dem Konto das Schreibrecht in diesem Ordner.");
+      if ((TC.istStatus && TC.istStatus(e, 403)) || /^HTTP 403/.test(String(e && e.message))) throw new Error("Trimble Connect hat das Speichern im Ordner «" + TC.DATA_PATH + "/" + this.FOLDER + "» abgelehnt. Meist fehlt dem Konto das Schreibrecht in diesem Ordner.");
       throw e;
     }
     return neu;

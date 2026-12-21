@@ -111,7 +111,7 @@ const EDIT = {
     this.$("edSide").innerHTML = '<input class="txt" id="edFind" placeholder="Suchen…" value="' + esc(this.find) + '" aria-label="Suchen">' + (sets.map((s, si) => {
       const vs = this.views(s).map((v, vi) => [v, vi]).filter(x => !q || this.getT(x[0], "TITLE").toLowerCase().includes(q));
       if (q && !vs.length) return "";
-      return '<div class="edg"><span>' + esc(this.getT(s, "TITLE") || "(ohne Titel)") + '</span></div>' + (vs.map(x => '<button class="edi' + (si === this.selSet && x[1] === this.sel ? " on" : "") + '" data-set="' + si + '" data-view="' + x[1] + '"><span>' + esc(this.getT(x[0], "TITLE") || "(ohne Titel)") + '</span><small>' + this.rules(x[0]).length + ' Regeln</small></button>').join("") || '<div class="mut small" style="padding:4px 8px">noch keine Ansicht</div>');
+      return '<div class="edg"><span>' + esc(this.getT(s, "TITLE") || "(ohne Titel)") + '</span></div>' + (vs.map(x => '<button class="edi' + (si === this.selSet && x[1] === this.sel ? " on" : "") + '" data-set="' + si + '" data-view="' + x[1] + '"><span>' + esc(this.getT(x[0], "TITLE") || "(ohne Titel)") + '</span><small>' + PLUR(this.rules(x[0]).length + ' Regeln') + '</small></button>').join("") || '<div class="mut small" style="padding:4px 8px">noch keine Ansicht</div>');
     }).join("") || '<p class="mut small">Noch kein Set. Mit «+ Set» beginnen.</p>');
     this.svMain();
   },
@@ -199,7 +199,7 @@ const EDIT = {
   idsRender() {
     const esc = this.esc, specs = this.specs(), q = this.find.toLowerCase(), info = [...this.doc.getElementsByTagName("*")].find(e => e.localName === "info");
     if (this.sel >= specs.length) this.sel = Math.max(0, specs.length - 1);
-    this.$("edInfo").textContent = specs.length + " Anforderungen" + (info && this.kids(info, "date")[0] ? " · Stand " + this.kids(info, "date")[0].textContent : "");
+    this.$("edInfo").textContent = PLUR(specs.length + " Anforderungen") + (info && this.kids(info, "date")[0] ? " · Stand " + this.kids(info, "date")[0].textContent : "");
     this.$("edTop").innerHTML = '<button class="sm" data-a="addSpec">+ Spezifikation</button>';
     const hit = specs.map((s, i) => [s, i]).filter(x => !q || x[0].textContent.toLowerCase().includes(q) || (x[0].getAttribute("name") || "").toLowerCase().includes(q)), MAX = 300;
     this.$("edSide").innerHTML = '<input class="txt" id="edFind" placeholder="Suchen (Name, Klasse, Merkmal)…" value="' + esc(this.find) + '" aria-label="Suchen">' +

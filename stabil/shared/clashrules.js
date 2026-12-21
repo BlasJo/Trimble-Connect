@@ -119,6 +119,26 @@ const CLASHRULES = {
     return { name: name || "Neue Regel", active: true, volumeTol: 0.001, volumeRaw: 1, volumeUnit: "Liter", depthTol: 0.002, depthRaw: 2,
       duplicates: false, within: false, groups: { 1: { include: [], exclude: [] }, 2: { include: [], exclude: [] } }, modelle: { 1: [], 2: [] } };
   },
+  /* ───────── Freie Prüfung (ohne eingerichtete Regeln) ─────────
+     alleRegel: Regel «alle Bauteile mit Geometrie gegen alle» für ein Modellpaar (m1, m2 = Kennung des Modells wie modell.id in CLASH.run;
+     m1 === m2 → innerhalb des Modells). o = { tolMm (Vorgabe 10), duplikate (Vorgabe true) }. Öffnungen werden mitgeprüft (oeffnungen: true). */
+  alleRegel(name, m1, m2, o) {
+    const x = o || {}, r = this.neu(name), alle = () => ({ logic: "UND", source: "attribut", pset: "", field: "IFCCLASS", op: "exists", value: "" });
+    const tol = Number.isFinite(+x.tolMm) && +x.tolMm >= 0 ? +x.tolMm : 10;
+    return Object.assign(r, { volumeTol: 0, volumeRaw: 0, depthRaw: tol, depthTol: tol / 1000, duplicates: x.duplikate !== false, within: false, oeffnungen: true,
+      groups: { 1: { include: [alle()], exclude: [] }, 2: { include: [alle()], exclude: [] } }, modelle: { 1: [String(m1)], 2: [String(m2)] }, frei: true });
+  },
+  /* Regel aus IFC-Klassen (Vorlage aus der freien Prüfung): Gruppe 1 = eine der klassen1, Gruppe 2 = eine der klassen2. fach1/fach2: Fachmodelle (Liste oder Text).
+     o = { tolMm, duplikate, aktiv (Vorgabe false: als Vorlage ausgeschaltet), kommentar } */
+  klassenRegel(name, klassen1, klassen2, fach1, fach2, o) {
+    const x = o || {}, r = this.neu(name), bed = l => [{ logic: "UND", source: "attribut", pset: "", field: "IfcClass", op: "eq", value: [...new Set(l)].join(";") }];
+    const tol = Number.isFinite(+x.tolMm) && +x.tolMm >= 0 ? +x.tolMm : 10;
+    return Object.assign(r, { active: !!x.aktiv, volumeTol: 0, volumeRaw: 0, depthRaw: tol, depthTol: tol / 1000, duplicates: x.duplikate !== false, within: false,
+      groups: { 1: { include: bed(klassen1), exclude: [] }, 2: { include: bed(klassen2), exclude: [] } }, modelle: { 1: this._liste(fach1), 2: this._liste(fach2) } }, x.kommentar ? { kommentar: x.kommentar } : {});
+  },
+  /* Freier Name neben bestehenden Regeln: «Name», sonst «Name (2)», «Name (3)» … */
+  freierName(name, vorhanden) { const n = new Set((vorhanden || []).map(r => this._norm(r && r.name !== undefined ? r.name : r))); let x = this._norm(name), i = 2; while (n.has(x)) x = this._norm(name) + " (" + i++ + ")"; return x; },
+
   /* Datenquelle aus dem Feld: bekanntes IFC-Attribut oder sonst Pset.Property */
   quelleVon(feld) { return this.ATTRIBUTE.includes(this._norm(feld).toUpperCase()) ? "attribut" : "merkmal"; },
   /* «Pset.Property» zerlegen: der erste Punkt trennt */

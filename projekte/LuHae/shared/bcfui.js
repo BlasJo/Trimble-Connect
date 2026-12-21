@@ -8,7 +8,7 @@ const BCFUI = {
   async open(d) {
     const esc = TC.esc, dlg = document.createElement("dialog"); dlg.className = "bcfdlg";
     let ext = {}; try { ext = await BCF.extensions() || {}; } catch (e) { ext = {}; }
-    const opts = (list, cur, none) => (none ? '<option value="">' + none + '</option>' : "") + (list || []).map(x => '<option' + (x === cur ? " selected" : "") + '>' + esc(x) + '</option>').join("");
+    const opts = (list, cur, none) => (none ? '<option value="">' + none + '</option>' : "") + (list || []).map(x => '<option value="' + esc(x) + '"' + (x === cur ? " selected" : "") + '>' + esc(BCF.label(x)) + '</option>').join(""); // Anzeige deutsch, gesendet wird der Wert aus dem Projekt
     const type = BCF.pick(ext.topic_type, /issue|fehler|fault|problem|mangel/i), stat = BCF.pick(ext.topic_status, /^(open|offen|new|neu)/i), prio = BCF.pick(ext.priority, /normal|mittel|medium/i);
     const due = new Date(Date.now() + (d.dueDays || 7) * 864e5).toISOString().slice(0, 10);
     const people = (d.people || []).filter(p => p.email);
@@ -17,11 +17,11 @@ const BCFUI = {
       '<label class="f">Beschreibung<textarea id="bcD" rows="9"></textarea></label><div class="small mut" id="bcLen" style="margin:-4px 0 6px;text-align:right"></div>' +
       '<div class="grid2"><label class="f">Zugewiesen an<select id="bcA"><option value="">– niemand –</option>' + people.map(p => '<option value="' + esc(p.email) + '"' + (p.email === d.assignedTo ? " selected" : "") + '>' + esc(p.name) + '</option>').join("") + '</select></label>' +
       '<label class="f">Fällig am<input class="txt" type="date" id="bcDue" value="' + due + '"></label>' +
-      '<label class="f">Typ<select id="bcTy">' + opts(ext.topic_type, type, "– Standard –") + '</select></label>' +
+      '<label class="f">Art<select id="bcTy">' + opts(ext.topic_type, type, "– Standard –") + '</select></label>' +
       '<label class="f">Priorität<select id="bcP">' + opts(ext.priority, prio, "– keine –") + '</select></label>' +
       '<label class="f">Status<select id="bcS">' + opts(ext.topic_status, stat, "– Standard –") + '</select></label></div>' +
       (d.view && d.view.bild ? '<div class="chk small"><input type="checkbox" id="bcV" checked><label for="bcV">' + esc(d.view.label || "Bildausschnitt anhängen") + '</label></div>' + (d.view.wahl || []).map((w, i) => '<div class="chk small"><input type="checkbox" id="bcW' + i + '"' + (w.checked ? " checked" : "") + '><label for="bcW' + i + '">' + esc(w.label) + '</label></div>').join("") : d.view ? '<div class="chk small"><input type="checkbox" id="bcV" checked><label for="bcV">Aktuelle Ansicht mit Bild anhängen</label></div>' +
-        '<div class="chk small"><input type="checkbox" id="bcC" checked><label for="bcC">' + (d.view.count ? d.view.count + " Bauteile anhängen" : "Im Viewer ausgewählte Bauteile anhängen") + '</label></div>' : '') +
+        '<div class="chk small"><input type="checkbox" id="bcC" checked><label for="bcC">' + (d.view.count ? PLUR(d.view.count + " Bauteile anhängen") : "Im Viewer ausgewählte Bauteile anhängen") + '</label></div>' : '') +
       '<div class="btns"><button type="button" class="pri" id="bcOk">BCF erstellen</button><button type="button" id="bcNo">Abbrechen</button><span class="mut small" id="bcMsg"></span></div></form>';
     document.body.appendChild(dlg);
     const q = id => dlg.querySelector("#" + id);
@@ -37,8 +37,8 @@ const BCFUI = {
       q("bcNo").onclick = () => done(null);
       dlg.addEventListener("cancel", e => { e.preventDefault(); done(null); });
       q("bcOk").onclick = async () => {
-        const title = q("bcT").value.trim(); if (!title) { q("bcMsg").textContent = "Bitte einen Titel eintragen."; return; }
-        if (!len()) { q("bcMsg").textContent = "Die Beschreibung ist zu lang (höchstens " + MAXD + " Zeichen). Bitte kürzen."; return; }
+        const title = q("bcT").value.trim(); PFLICHT(q("bcMsg")); if (!title) { PFLICHT(q("bcMsg"), "Bitte einen Titel eintragen.", q("bcT")); return; }
+        if (!len()) { PFLICHT(q("bcMsg"), "Die Beschreibung ist zu lang (höchstens " + MAXD + " Zeichen). Bitte kürzen.", q("bcD")); return; }
         q("bcOk").disabled = true; q("bcMsg").textContent = "Erstelle Thema…";
         try {
           const t = await BCF.createTopic({ title, description: q("bcD").value, assignedTo: q("bcA").value, dueDate: q("bcDue").value ? new Date(q("bcDue").value + "T12:00:00").toISOString() : null,
@@ -52,7 +52,7 @@ const BCFUI = {
             catch (e) { hinweis += (hinweis ? "; " : "") + "ohne Ansicht: " + String(e.message).slice(0, 80); }
           }
           done({ guid: t.guid, title: t.title || title, hinweis });
-        } catch (e) { q("bcOk").disabled = false; q("bcMsg").textContent = "Fehler: " + ((e && e.message) || e); }
+        } catch (e) { q("bcOk").disabled = false; q("bcMsg").textContent = e && e.stoerung ? e.message + " Deine Angaben bleiben stehen." : "Fehler: " + ((e && e.message) || e); }
       };
       dlg.showModal(); q("bcT").focus();
     });

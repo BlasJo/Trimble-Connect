@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Kollisionsprüfung – Testseite</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 20px; max-width: 1000px; }
+  textarea { width: 100%; height: 160px; font: 12px/1.3 monospace; }
+  table { border-collapse: collapse; margin-top: 10px; } td, th { border: 1px solid #ccc; padding: 2px 6px; font-size: 12px; text-align: left; }
+  .zeile { margin: 8px 0; } progress { width: 300px; }
+</style>
+</head>
+<body>
+<h1>Kollisionsprüfung – Testseite</h1>
+<p>Nur zum Ausprobieren des Rechenkerns. Das Panel der Extension kommt später.</p>
+<div class="zeile">IFC-Dateien (zwei oder mehr): <input type="file" id="ifc" multiple accept=".ifc"></div>
+<div class="zeile">Regeln aus Excel (IfcEditor): <input type="file" id="xls" accept=".xlsx"> <button id="vorlage">Vorlage laden</button></div>
+<div class="zeile"><textarea id="regeln" spellcheck="false"></textarea></div>
+<div class="zeile"><label><input type="checkbox" id="ohne"> ohne Worker rechnen</label>
+  <button id="start">Prüfen</button> <button id="stopp">Abbrechen</button> <button id="bericht">Excel-Bericht</button> <button id="regelxls">Regeln als Excel</button></div>
+<div class="zeile"><progress id="balken" value="0" max="1"></progress> <span id="text"></span></div>
+<pre id="stat"></pre>
+<table id="liste"></table>
+
+<script src="../../vendor/web-ifc-api-iife.js"></script>
+<script src="../../vendor/xlsx.full.min.js"></script>
+<script src="../clashrules.js"></script>
+<script src="../clash.worker.js"></script>
+<script src="../clash.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const T = { modelle: [], ergebnis: null, abbruch: null,
+  /* Modell von einer Adresse laden (für die automatischen Tests) */
+  async lade(url, o) { const buf = await (await fetch(url)).arrayBuffer(); return CLASH.ausIfc(buf, o); },
+  speichere(buf, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf])); a.download = name; a.click(); }
+};
+const beispiel = () => { const r = CLASHRULES.neu("Alle gegen alle"); r.depthRaw = 0; r.volumeRaw = 0; r.duplicates = true; r.within = false;
+  r.groups[1].include.push({ logic: "UND", source: "attribut", pset: "", field: "GlobalId", op: "exists", value: "" });
+  r.groups[2].include.push({ logic: "UND", source: "attribut", pset: "", field: "GlobalId", op: "exists", value: "" });
+  return CLASHRULES.normalisiere([r]); };
+$("regeln").value = JSON.stringify(beispiel(), null, 1);
+$("vorlage").onclick = () => { $("regeln").value = JSON.stringify(CLASHRULES.ausZeilen(CLASHRULES.vorlageZeilen()).regeln, null, 1); };
+$("xls").onchange = async e => { const f = e.target.files[0]; if (!f) return; const r = CLASHRULES.ausExcel(await f.arrayBuffer());
+  if (r.fehler.length) { alert("Die Datei enthält Fehler:\n• " + r.fehler.join("\n• ")); return; } $("regeln").value = JSON.stringify(r.regeln, null, 1); if (r.hinweise.length) $("stat").textContent = r.hinweise.join("\n"); };
+$("ifc").onchange = async e => {
+  T.modelle = [];
+  for (const f of e.target.files) { $("text").textContent = f.name + " wird gelesen…";
+    T.modelle.push(await CLASH.ausIfc(await f.arrayBuffer(), { id: f.name, name: f.name, ursprung: T.modelle[0] && T.modelle[0].ursprung, onProgress: (p, t) => { $("balken").value = p; $("text").textContent = f.name + ": " + t; } })); }
+  $("text").textContent = T.modelle.map(m => m.name + " (" + m.elemente.length + " Bauteile)").join(", ");
+};
+$("stopp").onclick = () => { if (T.abbruch) T.abbruch.abort(); };
+$("start").onclick = async () => {
+  try {
+    T.abbruch = new AbortController();
+    const r = T.ergebnis = await CLASH.run(T.modelle, JSON.parse($("regeln").value), { ohneWorker: $("ohne").checked, signal: T.abbruch.signal, onProgress: p => { $("balken").value = p.anteil; $("text").textContent = p.text; } });
+    $("stat").textContent = JSON.stringify(r.statistik, null, 1);
+    $("liste").innerHTML = "<tr><th>Regel</th><th>Typ</th><th>A</th><th>B</th><th>Tiefe höchstens [mm]</th><th>Volumen höchstens [m³]</th><th>Punkt</th></tr>" +
+      r.kollisionen.slice(0, 500).map(k => "<tr><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>").join("");
+    [...$("liste").rows].slice(1).forEach((tr, i) => { const k = r.kollisionen[i];
+      [k.regel, k.typ, k.a.modellName + " · " + k.a.name, k.b.modellName + " · " + k.b.name, k.tiefeMax.toFixed(1), k.volumenMax.toFixed(4), k.punkt.map(v => v.toFixed(2)).join(" / ")].forEach((v, c) => { tr.cells[c].textContent = v; }); });
+  } catch (e) { $("stat").textContent = e.message; }
+};
+$("bericht").onclick = () => { if (T.ergebnis) T.speichere(CLASH.bericht(T.ergebnis), "Kollisionspruefung.xlsx"); };
+$("regelxls").onclick = () => T.speichere(CLASHRULES.nachExcel(JSON.parse($("regeln").value)), "Kollisionsregeln.xlsx");
+</script>
+</body>
+</html>

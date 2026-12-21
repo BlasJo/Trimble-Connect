@@ -1,0 +1,11 @@
+{
+  "title": "Prüfung (Version 1.0.0)",
+  "description": "Modellprüfung mit IDS und SmartViews (Etappe 1: Verbindungstest)",
+  "icon": "https://blasjo.github.io/Trimble-Connect/archiv/v1.0.0/icon-pruefung.png",
+  "url": "https://blasjo.github.io/Trimble-Connect/archiv/v1.0.0/viewer/index.html",
+  "infoUrl": "https://blasjo.github.io/Trimble-Connect/index.html",
+  "extensionType": [
+    "3dviewer"
+  ],
+  "enabled": true
+}

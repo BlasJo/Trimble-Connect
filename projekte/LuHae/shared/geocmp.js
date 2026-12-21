@@ -215,7 +215,9 @@ const GEO = {
   },
 
   /* Ganzer Ablauf: geöffnetes Modell (MODEL) gegen die Bytes einer älteren Version.
-     opt: { geometry, tol (Meter), status(text) }. Rückgabe wie compare(), dazu oldEls, ms (Rechenzeit gesamt), msGeo (Anteil Geometrie), mit/ohne Geometrie. */
+     opt: { geometry, tol (Meter), status(text), delBoxes }. Rückgabe wie compare(), dazu oldEls, ms (Rechenzeit gesamt), msGeo (Anteil Geometrie), mit/ohne Geometrie.
+     delBoxes: auch ohne Geometrievergleich den Kennwert (mit Hüllquader min/max) der gelöschten Bauteile aus der älteren Datei rechnen –
+     damit lassen sie sich im Viewer als Rahmen zeigen, ohne die ältere Version zu laden. Mit Geometrievergleich ist er ohnehin bekannt. */
   async run(oldBytes, opt) {
     opt = opt || {};
     const self = this, say = opt.status || (() => { }), useGeo = !!opt.geometry, tol = opt.tol > 0 ? opt.tol : this.TOL, t0 = performance.now();
@@ -234,7 +236,14 @@ const GEO = {
       res = await self.compare(olds, MODEL.elements, { geometry: true, tol, props, geo: e => geoNew.get(e.id) || null, onProgress: say,
         refine: async (o, e) => self.cloudSame(self.verts(api, om, o.id), self.verts(api, nm, e.id), tol) });
     };
-    const oldMap = await MODEL.snapshot(oldBytes, t => say("Ältere Version: " + t), withOld), oldEls = [...oldMap.values()];
+    /* ohne Geometrievergleich: nur die gelöschten Bauteile (GUID fehlt im geöffneten Modell) ausmessen */
+    const nurGeloeschte = useGeo || !opt.delBoxes ? null : async (oldMap, api, om) => {
+      const da = new Set(); for (const e of MODEL.elements) da.add(e.guid);
+      const weg = [...oldMap.values()].filter(o => o.rep && !da.has(o.guid)); if (!weg.length) return;
+      const go = await self.scan(api, om, weg.map(o => o.id), tol, (i, n) => say("Lage der gelöschten Bauteile wird gelesen… " + i + " / " + n));
+      for (const o of weg) o.geo = go.get(o.id) || null;
+    };
+    const oldMap = await MODEL.snapshot(oldBytes, t => say("Ältere Version: " + t), withOld || nurGeloeschte), oldEls = [...oldMap.values()];
     if (!res) { say("Attribute werden verglichen…"); await this.tick(); res = await this.compare(oldEls, MODEL.elements, { geometry: false, props, onProgress: say }); }
     res.oldEls = oldEls; res.ms = performance.now() - t0; res.msGeo = msGeo;
     res.withGeo = useGeo ? MODEL.elements.reduce((n, e) => n + (geoNew.has(e.id) ? 1 : 0), 0) : 0;

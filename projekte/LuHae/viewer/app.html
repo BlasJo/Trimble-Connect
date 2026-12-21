@@ -65,7 +65,7 @@
 <section id="tab-rev" hidden>
   <p class="small mut" style="margin:2px 0 6px">Vergleicht das geöffnete Modell mit einer älteren Version derselben Datei. Die Bauteile werden über ihre GlobalId (GUID) zugeordnet; bei Bauteilen, die es in beiden Versionen gibt, werden zusätzlich die Attribute verglichen. Mit dem Haken «Geometrie vergleichen» wird auch die Geometrie verglichen: Geänderte Geometrie fällt auf, und Bauteile, die nur eine neue GUID bekommen haben, werden wiedererkannt.</p>
   <label class="f">Vergleichen mit<select id="revOld"><option value="">Lade Versionen…</option></select></label>
-  <div class="chk small"><input type="checkbox" id="revShowOld" checked><label for="revShowOld">Gelöschte Bauteile im Viewer rot zeigen (blendet dafür die ältere Version zusätzlich ein)</label></div>
+  <div class="chk small"><input type="checkbox" id="revShowOld" checked><label for="revShowOld">Gelöschte Bauteile als rote Rahmen zeigen <span class="mut">(Umriss an der früheren Stelle; die ältere Version wird dafür nicht geladen)</span></label></div>
   <div class="chk small revgeo"><input type="checkbox" id="revGeo" checked><label for="revGeo">Geometrie vergleichen</label><label for="revTol" class="tol">Toleranz (mm)</label><input type="number" id="revTol" value="1" min="0.01" max="1000" step="0.1" title="Abweichungen bis zu diesem Mass gelten als gleich"></div>
   <div class="btns"><button id="revRun" class="pri" disabled>Vergleichen</button><button id="revReset" class="sm">Farben zurücksetzen</button></div>
   <div id="revMsg" class="small mut"></div>
@@ -79,13 +79,19 @@
   <div id="dcOut"></div>
 </section>
 <section id="tab-clash" hidden>
+  <div class="seg clmodus" id="clModus" role="group" aria-label="Art der Kollisionsprüfung"><button data-modus="regeln" class="on">Nach Regeln</button><button data-modus="frei">Frei: Modelle wählen</button></div>
   <div id="clRole" class="small mut">Lade Freigabestand…</div>
+  <details class="fold" id="clFrei" open hidden><summary>Modelle wählen <span class="mut small" id="clFreiSum"></span></summary>
+    <input type="search" id="clFSu" class="clfsu" placeholder="Modell suchen …" aria-label="Modell suchen" hidden>
+    <div id="clFreiList"></div>
+    <div id="clFreiOpt"></div>
+  </details>
   <details class="fold" id="clSetup" open><summary>Geprüft wird gegen <span class="mut small" id="clSetupSum"></span></summary>
     <div id="clPartner"></div>
     <div class="chk small"><input type="checkbox" id="clShow" checked><label for="clShow">Partnermodell im Viewer einblenden, wenn eine Kollision gezeigt wird</label></div>
   </details>
   <div class="btns"><button id="clRun" class="pri" disabled>Kollisionsprüfung starten</button><button id="clStop" class="sm" hidden>Abbrechen</button><button id="clDone" class="sm" hidden title="Speichert den Lauf und deine Beurteilungen zum Modell (Protokoll, Ergebnisdatei, Excel-Bericht).">Kollisionsprüfung abschliessen</button><details class="menu" id="clMenu" hidden><summary class="btnlike">Ergebnis ▾</summary><div>
-      <button id="clReset">Farben zurücksetzen</button><button id="clBcfAll">BCF-Themen je Bauteil …</button><button id="clXls">Excel herunterladen</button><button id="clXlsUp">Excel im Projekt ablegen</button></div></details></div>
+      <button id="clReset">Farben zurücksetzen</button><button id="clBcfAll">BCF-Themen je Bauteil …</button><button id="clXls">Excel herunterladen</button><button id="clXlsUp">Excel im Projekt ablegen</button><button id="clRegel" hidden>Als Regel übernehmen …</button></div></details></div>
   <button class="lk small" id="clLast" hidden></button>
   <div id="clAlt" class="warn small" hidden></div>
   <div id="clDraft" class="hint small" hidden></div>
@@ -93,11 +99,11 @@
   <div id="clOut" hidden></div>
   <div class="legend small"><span><i style="background:#2F6FD6"></i>Bauteil A (Gruppe 1)</span><span><i style="background:#D63C32"></i>Bauteil B (Gruppe 2)</span><span><i style="background:#C8C8C8;opacity:.55"></i>übrige Bauteile</span></div>
 </section>
-<p class="small mut" style="margin-top:18px">Die Merkmale eines Bauteils zeigt Trimble Connect selbst an (Bauteil anklicken → Eigenschaften). <a href="test.html" id="lnkTest">Verbindungstest</a> · <span id="ver">Version 0.125.0 · 15.12.2026 15:28</span></p>
+<p class="small mut" style="margin-top:18px">Die Merkmale eines Bauteils zeigt Trimble Connect selbst an (Bauteil anklicken → Eigenschaften). <a href="test.html" id="lnkTest">Verbindungstest</a> · <span id="ver">Version 1.0.0 · 21.12.2026 08:05</span></p>
 </main>
 <div class="ctx" id="ctx" hidden><button data-c="iso">Isolieren</button><button data-c="undo">Isolierung aufheben</button><button data-c="sel">Auswählen</button></div>
 <script src="../vendor/trimbleconnect.workspace.api.js"></script>
 <script src="../vendor/web-ifc-api-iife.js"></script>
 <script src="../vendor/xlsx.full.min.js"></script>
-<script>document.write(["shared/tc.js", "shared/bcf.js", "shared/bcfui.js", "shared/model.js", "shared/geocmp.js", "shared/smartviews.js", "shared/ids.js", "project/process.js", "shared/plan.js", "shared/clash.worker.js", "shared/clashrules.js", "shared/clash.js", "shared/clashstate.js", "shared/revlog.js", "viewer/clashui.js", "viewer/docsui.js", "viewer/app.js"].map(function (f) { return '<script src="../' + f + '?v=' + V + '"><\/script>'; }).join(""));</script>
+<script>document.write(["shared/tc.js", "shared/bcf.js", "shared/bcfui.js", "shared/model.js", "shared/geocmp.js", "shared/smartviews.js", "shared/ids.js", "project/process.js", "shared/plan.js", "shared/clash.worker.js", "shared/clashrules.js", "shared/clash.js", "shared/clashstate.js", "shared/revlog.js", "shared/vormelden.js", "viewer/clashui.js", "viewer/docsui.js", "viewer/app.js"].map(function (f) { return '<script src="../' + f + '?v=' + V + '"><\/script>'; }).join(""));</script>
 </body></html>

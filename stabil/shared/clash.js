@@ -302,8 +302,8 @@ const CLASH = {
       for (const ref of M.refs) {
         const el = ref.el;
         if (!this._chain(M.model, el, G.include) || (G.exclude.length && this._chain(M.model, el, G.exclude))) continue;
-        /* Öffnungen sind Abzugskörper und keine Bauteile, die kollidieren können */
-        if (el.oeffnung) { subtractive++; continue; }
+        /* Öffnungen sind Abzugskörper und keine Bauteile, die kollidieren können – ausser die Regel verlangt sie ausdrücklich (rule.oeffnungen, freie Prüfung) */
+        if (el.oeffnung && !rule.oeffnungen) { subtractive++; continue; }
         const bb = await this._bb(ref, ctx);
         if (!bb) { noGeo++; continue; }
         out.push(ref);
@@ -497,7 +497,9 @@ const CLASH = {
     return { min: [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.min(p[2], q[2])], max: [Math.max(p[0], q[0]), Math.max(p[1], q[1]), Math.max(p[2], q[2])] };
   },
   _eintrag(hit, rule, nr, ctx) {
-    const seite = r => ({ modell: r.model.id, modellName: r.model.name || String(r.model.id), guid: r.el.guid || "", klasse: r.el.klasse || "", name: r.el.name || "", expressId: r.el.expressId !== undefined ? r.el.expressId : null });
+    /* box: Hüllquader des Bauteils in Weltkoordinaten (Meter, auf mm gerundet) – damit lässt sich ein Bauteil als Rahmen zeigen, wenn sein Modell im Viewer nicht geladen ist */
+    const rund = b => ({ min: b.min.map(x => Math.round(x * 1000) / 1000), max: b.max.map(x => Math.round(x * 1000) / 1000) });
+    const seite = r => ({ modell: r.model.id, modellName: r.model.name || String(r.model.id), guid: r.el.guid || "", klasse: r.el.klasse || "", name: r.el.name || "", expressId: r.el.expressId !== undefined ? r.el.expressId : null, box: r.bb && r.bb.min && r.bb.max ? rund(this._weltBox(r.bb, ctx)) : null });
     const a = seite(hit.a), b = seite(hit.b), v = hit.volume || null;
     /* Ort: Quader um die Schnittstellen, auf den gemeinsamen Hüllquader begrenzt. Ohne Flächenkontakt (Duplikat, oder ein
        Bauteil liegt ganz im anderen) gilt der gemeinsame Hüllquader. */
@@ -522,6 +524,40 @@ const CLASH = {
   },
 
   /* ═════════ Lauf ═════════ */
+  /* Rechenraum für einen Lauf: Bauteile je Modell mit fortlaufender Nummer (gid), Verschiebung bei anderem Ursprung */
+  _ctx(modelle, o) {
+    const basis = modelle.find(m => Array.isArray(m.ursprung));
+    const ctx = { signal: o.signal || null, ohneWorker: !!o.ohneWorker, threads: o.threads || 0, modelle: [], verschiebung: new Map(),
+      ursprung: basis ? basis.ursprung.slice() : [0, 0, 0], yOben: !!modelle[0].yOben,
+      pruefeAbbruch: () => { if (o.signal && o.signal.aborted) throw this._abbruchFehler(); } };
+    let gid = 0;
+    modelle.forEach((model, mi) => {
+      const u = Array.isArray(model.ursprung) ? model.ursprung : ctx.ursprung, d = [u[0] - ctx.ursprung[0], u[1] - ctx.ursprung[1], u[2] - ctx.ursprung[2]];
+      if (d[0] || d[1] || d[2]) ctx.verschiebung.set(model, d);
+      ctx.modelle.push({ model, refs: (model.elemente || []).map((el, ei) => ({ gid: ++gid, key: mi + ":" + ei, model, el, bb: undefined, geo: undefined, daten: null })) });
+    });
+    return ctx;
+  },
+  /* Grösse eines Laufs schätzen, ohne zu prüfen (freie Prüfung: Warnung vor sehr grossen Läufen).
+     CLASH.schaetzen(modelle, regeln, { maxPaare, signal }) → { bauteile, paare, ueber, regeln: [{ regel, gruppe1, gruppe2, paare, ueber }] }
+     bauteile: Bauteile mit Geometrie, die in mindestens einer Regel vorkommen · paare: räumliche Kandidatenpaare aller Regeln
+     (nach der Vorauswahl über Hüllquader und Toleranz) · ueber: mehr als maxPaare (dann wird nicht weiter gezählt). */
+  async schaetzen(modelle, regeln, o = {}) {
+    const alle = CLASHRULES.normalisiere(regeln).filter(r => r.active), ctx = this._ctx(modelle, o), max = o.maxPaare || 2000000;
+    const out = { bauteile: 0, paare: 0, ueber: false, regeln: [] }, dabei = new Set();
+    for (const rule of alle) {
+      ctx.pruefeAbbruch();
+      const A = await this._collect(rule, 1, ctx), B = await this._collect(rule, 2, ctx), rs = { regel: rule.name, gruppe1: A.refs.length, gruppe2: B.refs.length, paare: 0, ueber: false };
+      for (const r of A.refs.concat(B.refs)) dabei.add(r.gid);
+      out.regeln.push(rs);
+      if (out.ueber) continue;
+      try { rs.paare = this._candidatePairs(rule, A.refs, B.refs, max - out.paare).pairs.length; }
+      catch (e) { if (e.name !== "ObergrenzeFehler") throw e; rs.ueber = true; out.ueber = true; rs.paare = max - out.paare; }
+      out.paare += rs.paare; await this._luft();
+    }
+    out.bauteile = dabei.size;
+    return out;
+  },
   /* CLASH.run(modelle, regeln, { onProgress, signal, ohneWorker, threads, maxKandidaten, ohneEinheitPruefung })
      onProgress({ anteil 0..1, text, regel, regelNr, regelAnzahl, fertig, gesamt, treffer })
      → Promise<{ kollisionen: [...], statistik: {...} }>; bei Abbruch über signal: Fehler mit name "AbortError". */
@@ -538,16 +574,7 @@ const CLASH = {
       if (schlecht.length) throw new Error("Die Kollisionsprüfung ist gesperrt: Die Längeneinheit ist nicht lesbar in " + schlecht.map(m => m.name || m.id).join(", ") + ". Toleranzen in mm und Litern wären nicht belastbar.");
     }
     const K = CLASHKERN, t0 = performance.now(), max = o.maxKandidaten || this.MAX_CANDIDATES;
-    const basis = modelle.find(m => Array.isArray(m.ursprung));
-    const ctx = { signal: o.signal || null, ohneWorker: !!o.ohneWorker, threads: o.threads || 0, modelle: [], verschiebung: new Map(),
-      ursprung: basis ? basis.ursprung.slice() : [0, 0, 0], yOben: !!modelle[0].yOben,
-      pruefeAbbruch: () => { if (o.signal && o.signal.aborted) throw this._abbruchFehler(); } };
-    let gid = 0;
-    modelle.forEach((model, mi) => {
-      const u = Array.isArray(model.ursprung) ? model.ursprung : ctx.ursprung, d = [u[0] - ctx.ursprung[0], u[1] - ctx.ursprung[1], u[2] - ctx.ursprung[2]];
-      if (d[0] || d[1] || d[2]) ctx.verschiebung.set(model, d);
-      ctx.modelle.push({ model, refs: (model.elemente || []).map((el, ei) => ({ gid: ++gid, key: mi + ":" + ei, model, el, bb: undefined, geo: undefined, daten: null })) });
-    });
+    const ctx = this._ctx(modelle, o);
     const stat = { kandidaten: 0, geprueft: 0, verworfenToleranz: 0, ohneGeometrie: 0, oeffnungen: 0, dauerMs: 0, abgebrochenWegenObergrenze: false,
       parallel: false, threads: 0, regeln: [], hinweise: pr.hinweise.slice() };
     const kollisionen = []; let takt = performance.now();

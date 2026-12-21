@@ -1,5 +1,8 @@
-/* Abgabeliste.pdf – erzeugt ohne fremde Bibliotheken ein PDF 1.4 (A4 quer).
- * Global: ABGLISTE.build(daten) -> Uint8Array. Läuft im Browser und in Node. */
+/* Abgabeliste.pdf – erzeugt ohne fremde Bibliotheken ein PDF 1.4 (A4 quer) im Layout des HTML-Tools «Modelllieferliste».
+ * Global: ABGLISTE.build(daten) -> Uint8Array. Läuft im Browser und in Node.
+ * daten: { projekt, titel, untertitel, kopf1, kopf2, boxMitte, boxRechts, fussFett, fussText, fussDatei, stand, logo: { jpeg },
+ *   spalten: [{ termin: "Vorabzug an UN bis", geliefert: "Vorabzug ausgeliefert am" }],
+ *   objekte: [{ titel, gruppen: [{ titel, zeilen: [{ datei, beschrieb, buero, gelb, termine: [..], geliefert: [..] }] }] }] } */
 (function (root) {
   "use strict";
 
@@ -173,44 +176,47 @@
   }
 
   // ---------- Layout ----------
-  var SB = 841.89, SH = 595.28;          // A4 quer
-  var RL = 40, RR = 40;                  // Ränder links/rechts
-  var NB = SB - RL - RR;                 // nutzbare Breite
-  var MM = 72 / 25.4;
-  var LOGO_B = 40 * MM, LOGO_H = 14 * MM;
-  var Y_KOPF_LINIE = SH - 78;
-  var Y_INHALT = Y_KOPF_LINIE - 22;      // Grundlinie des Abschnittstitels
-  var Y_UNTEN = 46;                      // unterste Kante für Tabellen
-  var Y_FUSS = 26;
-  var GR = 8.5, ZH = 10.6, PX = 4, PY = 2.6;   // Tabellenschrift, Zeilenhöhe, Zellabstand
+  // Geometrie nach dem HTML-Tool «Modelllieferliste» (Vorlage Z407): pt, A4 quer, y von oben gemessen (umgerechnet beim Zeichnen).
+  // Drei abgesetzte Blöcke: links Dateiname | Beschrieb | Verantwortlich (Büro), Mitte «Externe Termine» (je Abgabe ein Termin, blau),
+  // rechts «Daten Lieferungen» (je Abgabe das Datum der Lieferung). Zeilen der aktuellen Lieferung links gelb, übrige grau.
+  var SB = 841.89, SH = 595.28;
+  var X0 = 47.84, X1 = 793.14, RECHTS = 799.2;            // Tabelle von X0 bis X1; Kopf- und Fusszeile rechtsbündig an RECHTS
+  var LINKS_SOLL = 351.05, LINKS_MIN = 250, BUERO = 42.62;  // linker Block (Tool: 351), Spalte «Büro»
+  var DAT_SOLL = 55.92, DAT_MAX = 72;                      // Datumsspalten (Tool: 55.92), alle gleich breit
+  var LUECKE_LM = 39.12, LUECKE_MR = 19.59;                // Abstände zwischen den Blöcken (Tool)
+  var FS = 4.7, FS_MIN = 3.6, FS_NOT = 2.5;                // Tabellenschrift (Tool: 4.7); verkleinert bei vielen Abgaben
+  var KOPF_OBEN = 109, KOPF_H = 24.24, Y_OBJ = 103.2, MAX_Y = 548, LW = 0.6;
+  var LOGO_X = 42.48, LOGO_Y = 22.68, LOGO_B = 248.04, LOGO_H = 22.92;
+  var GRAU = [217, 217, 217], GELB = [255, 255, 0], BLAU = [0, 0, 255], GRUEN = [0, 176, 80], ROT = [255, 0, 0], SCHWARZ = [0, 0, 0], WEISS = [255, 255, 255];
+  var MUSTER_DATUM = "vor 00.00.0000";                     // breitester Inhalt einer Datumsspalte
 
-  var SPALTEN_AKTUELL = [
-    { t: "Datei", b: 0.245, w: function (r) { return r.datei; } },
-    { t: "Art", b: 0.07, w: function (r) { return r.art; } },
-    { t: "Abgabe", b: 0.10, w: function (r) { return r.abgabe; } },
-    { t: "Version hier", b: 0.08, w: function (r) { return r.version; } },
-    { t: "Abgegeben am", b: 0.10, w: function (r) { return datum(r.am); } },
-    { t: "Stand Planer", b: 0.09, w: function (r) { return r.standPlaner; } },
-    { t: "Ordner", b: 0.145, w: function (r) { return r.ordner; } },
-    { t: "Bemerkung", b: 0.17, w: function (r) { return r.bemerkung; } }
-  ];
-  var SPALTEN_VERLAUF = [
-    { t: "Abgegeben am", b: 0.115, w: function (r) { return datumZeit(r.am); } },
-    { t: "Datei", b: 0.33, w: function (r) { return r.datei; } },
-    { t: "Abgabe", b: 0.12, w: function (r) { return r.abgabe; } },
-    { t: "Version hier", b: 0.085, w: function (r) { return r.version; } },
-    { t: "Stand Planer", b: 0.10, w: function (r) { return r.standPlaner; } },
-    { t: "Bemerkung", b: 0.25, w: function (r) { return r.bemerkung; } }
-  ];
-  // Bestand: vor der Einführung der Extension abgegeben – ohne Version beim Empfänger und ohne Datum der Abgabe
-  var SPALTEN_BESTAND = [
-    { t: "Datei", b: 0.36, w: function (r) { return r.datei; } },
-    { t: "Art", b: 0.08, w: function (r) { return r.art; } },
-    { t: "Abgabe", b: 0.13, w: function (r) { return r.abgabe; } },
-    { t: "Stand Planer", b: 0.10, w: function (r) { return r.standPlaner; } },
-    { t: "Abgegeben", b: 0.12, w: function (r) { return r.stichtag ? "vor " + r.stichtag : "vor Einführung"; } },
-    { t: "Bemerkung", b: 0.21, w: function (r) { return r.bemerkung; } }
-  ];
+  // Spaltenkanten für n Abgaben: { L: [4 Kanten], M: [n+1], R: [n+1], fs, s (Massstab zur Tool-Schrift), D (Breite Datumsspalte) }
+  function geometrie(n) {
+    n = Math.max(1, n || 0);
+    var k = 2 * n, total = X1 - X0, gLM = LUECKE_LM, gMR = LUECKE_MR, fs = FS;
+    var em = breite(win(MUSTER_DATUM), false, 1), dmin = function (g) { return em * g + 4; };
+    var avail = total - gLM - gMR, D = (avail - LINKS_SOLL) / k;
+    if (D >= DAT_SOLL) D = Math.min(D, DAT_MAX);           // wenige Abgaben: Datumsspalten etwas breiter, Rest in den linken Block
+    else {
+      D = Math.min(DAT_SOLL, (avail - LINKS_MIN) / k);       // linker Block schrumpft bis LINKS_MIN
+      if (D < dmin(FS)) {
+        fs = Math.max(FS_MIN, (D - 4) / em);                 // Schrift verkleinern, bis das Datum passt
+        if (D < dmin(fs)) {                                  // noch zu eng: Abstände verkleinern, linker Block bis 150
+          gLM = 12; gMR = 8; avail = total - gLM - gMR;
+          D = Math.min(DAT_SOLL, Math.max(dmin(fs), (avail - LINKS_MIN) / k));
+          if (avail - k * D < 150) { D = Math.max(16, (avail - 150) / k); fs = Math.max(FS_NOT, Math.min(fs, (D - 4) / em)); }
+        }
+      }
+    }
+    var L = avail - k * D, s = fs / FS, buero = Math.min(BUERO * s, L * 0.2), rest = L - buero, i, x;
+    var g = { L: [X0, X0 + rest * 0.605, X0 + rest, X0 + L], M: [], R: [], fs: fs, s: s, D: D };
+    x = X0 + L + gLM; for (i = 0; i <= n; i++) g.M.push(x + i * D);
+    x = g.M[n] + gMR; for (i = 0; i <= n; i++) g.R.push(x + i * D);
+    return g;
+  }
+
+  function zelle(v) { return v == null ? "" : String(v); }
+  function zelleDatum(v) { return typeof v === "number" || v instanceof Date ? datum(v) : zelle(v); }   // Termine: Zeit oder fertiger Text
 
   function build(daten) {
     daten = daten || {};
@@ -221,115 +227,159 @@
       var ji = jpegInfo(jb);
       if (ji && ji.w > 0 && ji.h > 0) logo = { jpeg: jb, w: ji.w, h: ji.h, kanaele: ji.kanaele };
     }
+    var spalten = (daten.spalten || []).filter(Boolean);
+    var G = geometrie(spalten.length), fs = G.fs, sk = G.s;
+    var GAP_K = 6.15 * sk, GAP_Z = 5.6 * sk, ZH_MIN = 9.24 * sk, PAD_Z = 3.6 * sk;
 
-    var seiten = [];   // je Seite ein Inhaltsstrom (Byte-String)
+    var seiten = [];   // je Seite ein Inhaltsstrom (Liste von Befehlen)
     var s = null;      // aktuelle Seite
-    var y = 0;
+    var y = 0;         // aktuelle Höhe (von oben)
 
-    function text(x, yy, ws, fett, gr, grau) {
+    function farbe(c) { return f(c[0] / 255) + " " + f(c[1] / 255) + " " + f(c[2] / 255); }
+    function text(x, t, ws, fett, gr, c) {
       if (!ws) return;
-      s.push((grau ? f(grau) + " g " : "0 g ") + "BT /" + (fett ? "F2" : "F1") + " " + f(gr) + " Tf " +
-        f(x) + " " + f(yy) + " Td " + pdfStr(ws) + " Tj ET");
+      s.push(farbe(c || SCHWARZ) + " rg BT /" + (fett ? "F2" : "F1") + " " + f(gr) + " Tf " + f(x) + " " + f(SH - t) + " Td " + pdfStr(ws) + " Tj ET");
     }
-    function linie(x1, yy, x2, dicke, grau) {
-      s.push(f(dicke) + " w " + f(grau) + " G " + f(x1) + " " + f(yy) + " m " + f(x2) + " " + f(yy) + " l S");
+    function textMitte(cx, t, ws, fett, gr, c) { text(cx - breite(ws, fett, gr) / 2, t, ws, fett, gr, c); }
+    function textRechts(xr, t, ws, fett, gr, c) { text(xr - breite(ws, fett, gr), t, ws, fett, gr, c); }
+    function flaeche(x, t, b, h, c) { s.push(farbe(c) + " rg " + f(x) + " " + f(SH - t - h) + " " + f(b) + " " + f(h) + " re f"); }
+    function rahmen(x, t, b, h, dicke, c) { s.push(f(dicke) + " w " + farbe(c || SCHWARZ) + " RG " + f(x) + " " + f(SH - t - h) + " " + f(b) + " " + f(h) + " re S"); }
+    function linie(x1, t1, x2, t2, dicke) { s.push(f(dicke) + " w 0 0 0 RG " + f(x1) + " " + f(SH - t1) + " m " + f(x2) + " " + f(SH - t2) + " l S"); }
+    // mehrere Zeilen senkrecht um cy zentriert (wie multiCentered im Tool)
+    function zeilenMitte(zeilen, x, cy, fett, gr, gap, mitte, c) {
+      var n = zeilen.length;
+      for (var i = 0; i < n; i++) {
+        var t = cy + 0.45 * gr + (i - (n - 1) / 2) * gap;
+        if (mitte) textMitte(x, t, zeilen[i], fett, gr, c); else text(x, t, zeilen[i], fett, gr, c);
+      }
     }
 
-    function neueSeite() {
+    // Tabellenkopf: Beschriftungen je Block
+    var KOPF = {
+      L: ["Dateiname", "Beschrieb", "Verantwortlich\n(Büro)"],
+      M: spalten.map(function (sp) { return sp.termin || ""; }),
+      R: spalten.map(function (sp) { return sp.geliefert || ""; })
+    };
+    var kopfZeilen = { L: [], M: [], R: [] }, kopfN = 1;
+    ["L", "M", "R"].forEach(function (k) {
+      var xs = G[k];
+      for (var i = 0; i < xs.length - 1; i++) {
+        var z = umbrechen(KOPF[k][i] || "", true, fs, xs[i + 1] - xs[i] - 2.2);
+        kopfZeilen[k].push(z); if (z.length > kopfN) kopfN = z.length;
+      }
+    });
+    var kopfH = Math.max(KOPF_H, kopfN * GAP_K + 5.8 * sk);
+    var kopfUnten = KOPF_OBEN + kopfH;
+    var maxZeilen = Math.max(1, Math.floor((MAX_Y - kopfUnten - 2 * ZH_MIN - PAD_Z) / GAP_Z));
+
+    function seitenKopf(objTitel) {
       s = [];
       seiten.push(s);
-      // Kopf: Titel, Empfänger, Logo, Linie
-      var platz = NB - LOGO_B - 20;
-      text(RL, SH - 48, kuerzen(win("Abgabeliste · " + (daten.projekt || "")), true, 13, platz), true, 13);
-      text(RL, SH - 64, kuerzen(win("Empfänger: " + (daten.empfaenger || "")), false, 9.5, platz), false, 9.5, 0.25);
       if (logo) {
-        var k = Math.min(LOGO_B / logo.w, LOGO_H / logo.h);
-        var lb = logo.w * k, lh = logo.h * k;
-        s.push("q " + f(lb) + " 0 0 " + f(lh) + " " + f(SB - RR - lb) + " " + f(SH - 30 - lh) + " cm /Im1 Do Q");
+        var k = Math.min(LOGO_B / logo.w, LOGO_H / logo.h), lb = logo.w * k, lh = logo.h * k;
+        s.push("q " + f(lb) + " 0 0 " + f(lh) + " " + f(LOGO_X) + " " + f(SH - LOGO_Y - lh) + " cm /Im1 Do Q");
       }
-      linie(RL, Y_KOPF_LINIE, SB - RR, 0.5, 0.45);
-      y = Y_INHALT;
+      var kopfB = RECHTS - (LOGO_X + LOGO_B) - 20;
+      textRechts(RECHTS, 29.5, kuerzen(win(daten.kopf1), false, 6.4, kopfB), false, 6.4);
+      textRechts(RECHTS, 37.4, kuerzen(win(daten.kopf2), false, 6.4, kopfB), false, 6.4);
+      text(49.5, 75.2, kuerzen(win(daten.titel), true, 8.2, G.M[0] - 49.5 - 8), true, 8.2);
+      text(49.5, 87.1, kuerzen(win(daten.untertitel), false, 8.2, X1 - 49.5), false, 8.2);
+      // Kästen über dem mittleren und dem rechten Block
+      var mx0 = G.M[0], mx1 = G.M[G.M.length - 1], rx0 = G.R[0], rx1 = G.R[G.R.length - 1];
+      rahmen(mx0, 65.82, mx1 - mx0, 11.64, 1.08, GRUEN);
+      textMitte((mx0 + mx1) / 2, 74.54, kuerzen(win(daten.boxMitte || "Externe Termine"), true, 6.4, mx1 - mx0 - 4), true, 6.4, GRUEN);
+      rahmen(rx0, 65.82, rx1 - rx0, 11.64, 1.08, ROT);
+      textMitte((rx0 + rx1) / 2, 74.54, kuerzen(win(daten.boxRechts || "Daten Lieferungen"), true, 6.4, rx1 - rx0 - 4), true, 6.4, ROT);
+      // Zwischentitel des Objekts
+      if (objTitel) text(49.5, Y_OBJ, kuerzen(win(objTitel), true, 7, X1 - 49.5), true, 7);
+      // Tabellenkopf
+      var cy = KOPF_OBEN + kopfH / 2;
+      ["L", "M", "R"].forEach(function (k) {
+        var xs = G[k];
+        for (var i = 0; i < xs.length - 1; i++) {
+          if (k === "L" && i < 2) zeilenMitte(kopfZeilen[k][i], xs[i] + 1.1, cy, true, fs, GAP_K, false);
+          else zeilenMitte(kopfZeilen[k][i], (xs[i] + xs[i + 1]) / 2, cy, true, fs, GAP_K, true);
+        }
+        rahmen(xs[0], KOPF_OBEN, xs[xs.length - 1] - xs[0], kopfH, LW);
+        for (i = 1; i < xs.length - 1; i++) linie(xs[i], KOPF_OBEN, xs[i], kopfUnten, LW);
+      });
+      y = kopfUnten;
     }
 
-    function abschnittTitel(titel, unter, forts) {
-      var t = win(titel);
-      text(RL, y, t, true, 13);
-      var u = win(forts ? "Fortsetzung" : unter);
-      text(RL + breite(t, true, 13) + 10, y, u, false, GR, 0.4);
-      y -= 9;
+    function rasterLinien(h) {
+      [G.L, G.M, G.R].forEach(function (xs) {
+        linie(xs[0], y + h, xs[xs.length - 1], y + h, LW);
+        for (var i = 0; i < xs.length; i++) linie(xs[i], y, xs[i], y + h, LW);
+      });
     }
 
-    function tabelle(titel, unter, spalten, zeilen) {
-      abschnittTitel(titel, unter, false);
-      if (!zeilen || !zeilen.length) {
-        text(RL, y - 14, win("Noch keine Abgaben."), false, 9.5, 0.25);
-        y -= 24;
-        return;
-      }
-      // Spaltenbreiten in Punkt
-      var xs = [], bs = [], x = RL, i;
-      for (i = 0; i < spalten.length; i++) { xs.push(x); bs.push(spalten[i].b * NB); x += bs[i]; }
-
-      function kopfzeile() {
-        var h = ZH + 2 * PY;
-        s.push("0.9 g " + f(RL) + " " + f(y - h) + " " + f(NB) + " " + f(h) + " re f");
-        for (var c = 0; c < spalten.length; c++) {
-          text(xs[c] + PX, y - PY - 7.7, kuerzen(win(spalten[c].t), true, GR, bs[c] - 2 * PX), true, GR);
-        }
-        y -= h;
-        linie(RL, y, RL + NB, 0.5, 0.45);
-      }
-      kopfzeile();
-
-      var maxZeilen = Math.floor((Y_INHALT - 9 - (ZH + 2 * PY) - Y_UNTEN - 2 * PY) / ZH);
-      for (var r = 0; r < zeilen.length; r++) {
-        var zellen = [], n = 1, c;
-        for (c = 0; c < spalten.length; c++) {
-          var z = umbrechen(spalten[c].w(zeilen[r] || {}), false, GR, bs[c] - 2 * PX);
-          if (z.length > maxZeilen) { // Zeile höher als eine Seite: kürzen
-            z = z.slice(0, maxZeilen);
-            z[maxZeilen - 1] = kuerzen(z[maxZeilen - 1] + "\x85\x85\x85\x85", false, GR, bs[c] - 2 * PX);
-          }
-          zellen.push(z);
-          if (z.length > n) n = z.length;
-        }
-        var h = n * ZH + 2 * PY;
-        if (y - h < Y_UNTEN) { // Seitenumbruch zwischen Zeilen
-          neueSeite();
-          abschnittTitel(titel, unter, true);
-          kopfzeile();
-        }
-        for (c = 0; c < spalten.length; c++) {
-          for (var l = 0; l < zellen[c].length; l++) {
-            text(xs[c] + PX, y - PY - 7.7 - l * ZH, zellen[c][l], false, GR);
-          }
-        }
-        y -= h;
-        linie(RL, y, RL + NB, 0.3, 0.78);
-      }
+    // Gruppenzeile («Modelle», «Pläne», …): fett im linken Block, ohne Füllung
+    function gruppenZeile(titel) {
+      var h = ZH_MIN;
+      flaeche(G.L[0], y, G.L[3] - G.L[0], h, WEISS);
+      text(G.L[0] + 1.1, y + h / 2 + 0.45 * fs, kuerzen(win(titel), true, fs, G.L[3] - G.L[0] - 2.2), true, fs);
+      rasterLinien(h);
+      y += h;
     }
 
-    neueSeite();
-    tabelle("Aktueller Stand", "eine Zeile je Datei: was jetzt gilt", SPALTEN_AKTUELL, daten.aktuell);
-    neueSeite();
-    tabelle("Verlauf", "eine Zeile je Abgabe, neuste zuoberst", SPALTEN_VERLAUF, daten.verlauf);
-    if (daten.bestand && daten.bestand.length) {
-      neueSeite();
-      tabelle("Vor Einführung abgegeben", "ohne Nachweis der Extension", SPALTEN_BESTAND, daten.bestand);
+    function zeileVorbereiten(z) {
+      var wName = G.L[1] - G.L[0] - 2.2, wBes = G.L[2] - G.L[1] - 2.2;
+      var nl = umbrechen(zelle(z.datei), false, fs, wName), bl = umbrechen(zelle(z.beschrieb), false, fs, wBes);
+      if (nl.length > maxZeilen) { nl = nl.slice(0, maxZeilen); nl[maxZeilen - 1] = kuerzen(nl[maxZeilen - 1] + "\x85\x85\x85", false, fs, wName); }
+      if (bl.length > maxZeilen) { bl = bl.slice(0, maxZeilen); bl[maxZeilen - 1] = kuerzen(bl[maxZeilen - 1] + "\x85\x85\x85", false, fs, wBes); }
+      var n = Math.max(nl.length, bl.length, 1);
+      return { nl: nl, bl: bl, h: Math.max(ZH_MIN, n * GAP_Z + PAD_Z) };
     }
+
+    function datenZeile(z, v) {
+      var h = v.h, cy = y + h / 2, i;
+      flaeche(G.L[0], y, G.L[3] - G.L[0], h, z.gelb ? GELB : GRAU);
+      zeilenMitte(v.nl, G.L[0] + 1.1, cy, false, fs, GAP_Z, false);
+      zeilenMitte(v.bl, G.L[1] + 1.1, cy, false, fs, GAP_Z, false);
+      textMitte((G.L[2] + G.L[3]) / 2, cy + 0.45 * fs, kuerzen(win(zelle(z.buero)), false, fs, G.L[3] - G.L[2] - 2.2), false, fs);
+      for (i = 0; i < spalten.length; i++) {
+        var tm = win(zelleDatum((z.termine || [])[i])), gl = win(zelleDatum((z.geliefert || [])[i]));
+        textMitte((G.M[i] + G.M[i + 1]) / 2, cy + 0.45 * fs, kuerzen(tm, false, fs, G.D - 2), false, fs, BLAU);
+        textMitte((G.R[i] + G.R[i + 1]) / 2, cy + 0.45 * fs, kuerzen(gl, false, fs, G.D - 2), false, fs);
+      }
+      rasterLinien(h);
+      y += h;
+    }
+
+    var objekte = (daten.objekte || []).filter(function (o) { return o && (o.gruppen || []).some(function (g) { return g && (g.zeilen || []).length; }); });
+    if (!objekte.length) {
+      seitenKopf("");
+      text(49.5, kopfUnten + 16, win(daten.leer || "Keine Dokumente mit Abgaben an diesen Empfänger."), false, 7, [64, 64, 64]);
+    }
+    objekte.forEach(function (o) {
+      var titel = zelle(o.titel);
+      seitenKopf(titel);
+      (o.gruppen || []).forEach(function (g) {
+        var zeilen = (g && g.zeilen || []).filter(Boolean);
+        if (!zeilen.length) return;
+        var v0 = zeileVorbereiten(zeilen[0]);
+        if (y + ZH_MIN + v0.h > MAX_Y) seitenKopf(titel + " (Fortsetzung)");
+        gruppenZeile(zelle(g.titel));
+        for (var r = 0; r < zeilen.length; r++) {
+          var v = r ? zeileVorbereiten(zeilen[r]) : v0;
+          if (y + v.h > MAX_Y) { seitenKopf(titel + " (Fortsetzung)"); gruppenZeile(zelle(g.titel) + " (Fortsetzung)"); }
+          datenZeile(zeilen[r], v);
+        }
+      });
+    });
 
     // Fusszeilen (erst jetzt ist die Seitenzahl bekannt)
-    var fussL = win("Stand " + datumZeit(stand) + " · wird bei jeder Abgabe automatisch neu erstellt");
+    var fett = win(daten.fussFett), rest = daten.fussText ? win((daten.fussFett ? ", " : "") + daten.fussText) : "";
+    var fussB = RECHTS - 160 - 42.5;
+    if (breite(fett, true, 5.8) > fussB) { fett = kuerzen(fett, true, 5.8, fussB); rest = ""; }
+    rest = rest ? kuerzen(rest, false, 5.8, fussB - breite(fett, true, 5.8)) : "";
+    var fussDatei = kuerzen(win(daten.fussDatei), false, 5.8, 150);
     for (var p = 0; p < seiten.length; p++) {
       s = seiten[p];
-      linie(RL, Y_FUSS + 11, SB - RR, 0.3, 0.78);
-      text(RL, Y_FUSS, fussL, false, 7.5, 0.35);
-      var sz = win("Seite " + (p + 1) + " von " + seiten.length);
-      text(SB - RR - breite(sz, false, 7.5), Y_FUSS, sz, false, 7.5, 0.35);
-      if (p === 0 && !logo) {
-        var kl = win("Kein Logo hinterlegt (Einstellungen › Logo)");
-        text((SB - breite(kl, false, 7.5)) / 2, Y_FUSS, kl, false, 7.5, 0.35);
-      }
+      text(42.5, 570.85, fett, true, 5.8);
+      text(42.5 + breite(fett, true, 5.8), 570.85, rest, false, 5.8);
+      textRechts(RECHTS, 564.35, win("Seite " + (p + 1) + " / " + seiten.length), false, 5.8);
+      textRechts(RECHTS, 571.55, fussDatei, false, 5.8);
     }
 
     // ---------- Objekte zusammenstellen ----------
@@ -385,7 +435,7 @@
   var ABGLISTE = {
     build: build,
     // für Tests
-    _win: win, _breite: breite, _umbrechen: umbrechen, _datum: datum, _datumZeit: datumZeit, _jpegInfo: jpegInfo,
+    _win: win, _breite: breite, _umbrechen: umbrechen, _datum: datum, _datumZeit: datumZeit, _jpegInfo: jpegInfo, _geometrie: geometrie,
     _W_NORMAL: W_NORMAL, _W_FETT: W_FETT
   };
   root.ABGLISTE = ABGLISTE;
