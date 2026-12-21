@@ -131,18 +131,21 @@ const colKey = () => "fgCols." + ((TC.project || {}).id || "") + "." + (PROC.rea
 function loadCols() { ignLoad(); try { S.hide = new Set(JSON.parse(localStorage.getItem(colKey()) || "[]")); } catch (e) { S.hide = new Set(); } try { S.colW = JSON.parse(localStorage.getItem(colKey() + ".w") || "{}") || {}; } catch (e) { S.colW = {}; } try { localStorage.removeItem(colKey() + ".ord"); } catch (e) { /* egal */ } }
 /* Spaltenbreiten: die Tabelle ist immer so breit wie das Fenster; jede Spalte hat ein Gewicht (Standard oder von Hand gezogen, je Person im Browser gespeichert) */
 S.colW = {};
+/* Abgaben: «in einer Spalte» (Sammelspalte, Standard) oder «je Spalte» (eine Spalte je Abgabe); Wahl je Person im Browser und im Projekt gemerkt. ABGS_PT: Breite eines Punkts in px */
+S.abgSp = (() => { try { return localStorage.getItem("pf.abgSp") === "je" ? "je" : "eins"; } catch (e) { return "eins"; } })();
+const abgEins = () => abgOn() && S.abgSp !== "je", ABGS_PT = 70;
 const COLW = { datei: 20, fach: 6, modell: 11, bauteil: 6, z: 6, ing: 5, lief: 12, frei: 11, rel: 13 }, ACTW = 84;
-const colWt = c => S.colW[c.id] || COLW[c.id] || (c.id.startsWith("due:") ? 8 : c.id.startsWith("abg:") ? 10 : 9);
+const colWt = c => S.colW[c.id] || COLW[c.id] || (c.id.startsWith("due:") ? 8 : c.id.startsWith("abg:") ? 10 : c.id === "abgs" ? Math.min(30, 6 + 6 * PROC.abgaben(S.cfg).length) : 9);
 /* Spaltenwahl, Spaltenbreiten und Versionsfilter zusätzlich im Projekt ablegen (je Person), damit sie auf jedem Gerät gelten */
 let viewT = null;
-function viewSave() { clearTimeout(viewT); viewT = setTimeout(async () => { try { const f = await TC.dataSub(["Ansichten"], true); await TC.uploadText(f.id, "spalten_" + (PROC.realId || myId()) + ".json", JSON.stringify({ hide: [...S.hide], w: S.colW, verF: S.verF, ign: [...(S.ign || [])], zeit: new Date().toISOString() })); } catch (e) { console.warn("Ansicht nicht im Projekt gespeichert", e); } }, 2500); }
+function viewSave() { clearTimeout(viewT); viewT = setTimeout(async () => { try { const f = await TC.dataSub(["Ansichten"], true); await TC.uploadText(f.id, "spalten_" + (PROC.realId || myId()) + ".json", JSON.stringify({ hide: [...S.hide], w: S.colW, verF: S.verF, abgSp: S.abgSp, ign: [...(S.ign || [])], zeit: new Date().toISOString() })); } catch (e) { console.warn("Ansicht nicht im Projekt gespeichert", e); } }, 2500); }
 async function viewLoad() {
   if (S.viewLoaded) return; S.viewLoaded = true;
   try { const f = await TC.dataSub(["Ansichten"], false); if (!f) return; const it = (await TC.items(f.id) || []).find(i => i.name === "spalten_" + (PROC.realId || myId()) + ".json"); if (!it) return;
     const r = await fetch(await TC.downloadUrl(it.id)); if (!r.ok) return; const d = await r.json();
-    S.hide = new Set(d.hide || []); S.colW = d.w || {}; if (d.verF) { S.verF = d.verF; $("fVer").value = d.verF; }
+    S.hide = new Set(d.hide || []); S.colW = d.w || {}; if (d.verF) { S.verF = d.verF; $("fVer").value = d.verF; } if (d.abgSp === "je" || d.abgSp === "eins") { S.abgSp = d.abgSp; $("fAbgSp").value = d.abgSp; }
     if (Array.isArray(d.ign)) S.ign = new Set(d.ign);
-    try { localStorage.setItem(colKey(), JSON.stringify([...S.hide])); localStorage.setItem(colKey() + ".w", JSON.stringify(S.colW)); localStorage.setItem("pf.verF", S.verF); S.ign.size ? localStorage.setItem(ignKey(), JSON.stringify([...S.ign])) : localStorage.removeItem(ignKey()); } catch (e) { /* gilt dann nur für diese Sitzung */ }
+    try { localStorage.setItem(colKey(), JSON.stringify([...S.hide])); localStorage.setItem(colKey() + ".w", JSON.stringify(S.colW)); localStorage.setItem("pf.verF", S.verF); localStorage.setItem("pf.abgSp", S.abgSp); S.ign.size ? localStorage.setItem(ignKey(), JSON.stringify([...S.ign])) : localStorage.removeItem(ignKey()); } catch (e) { /* gilt dann nur für diese Sitzung */ }
     $("bFit").hidden = !Object.keys(S.colW).length; renderPlan(); renderLists(); applyTabs();
   } catch (e) { console.warn("Ansicht aus dem Projekt nicht lesbar", e); }
 }
@@ -163,6 +166,8 @@ function colMin(c) {
   let inh = c.id === "datei" ? 178 : art === "due" ? txtW("28.12.2026", false, 13) + 14 : feld ? wortW(S.rows.map(r => r[feld]), false, 13) + 14 : 0;
   if (COLWORT[art]) inh = wortW(COLWORT[art].concat(art === "frei" ? PROC.stages(S.cfg).map(s => s.name) : [], art === "frei" || art === "abg" ? PROC.abgaben(S.cfg).map(a => "«" + a.name + "»") : []), true, 12) + 32;
   if (art === "ziel") inh = wortW(COLWORT.abg, true, 12) + 32;
+  /* Sammelspalte «Abgaben»: Platz für so viele Punkte, wie ein Dokument höchstens hat (bis vier); mehr rollen in der Zelle seitlich */
+  if (c.id === "abgs") inh = Math.min(4, Math.max(1, ...S.rows.map(r => r.mit ? 0 : (abgOn() && PROC.abgInfo(S.cfg, r) || { list: [] }).list.length))) * ABGS_PT + 16;
   return Math.ceil(Math.max(44, kopf, inh || 96));
 }
 /* Breiten in Pixel: der Platz wird nach Gewicht verteilt; wer dabei unter seine Mindestbreite fiele, bekommt diese, der Rest teilt sich den übrigen Platz */
@@ -195,7 +200,7 @@ function planCols() {
   ].concat(dc.map(c => ({ id: "due:" + c, title: (c || "Termin") + (c === S.cfg.dueCol && multi ? " ●" : ""), tip: c === S.cfg.dueCol && multi ? "massgebend für «überfällig» und «bald fällig»" : "", nw: true, date: r => c === S.cfg.dueCol ? r.due : (r.dates || {})[c], html: r => c === S.cfg.dueCol ? fmtDate(r.due) : '<span class="mut">' + fmtDate((r.dates || {})[c]) + '</span>' })), [
     { id: "lief", title: "Lieferung", nw: true, html: r => { const s = STATUS[r.status]; return '<span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.file ? '' : aehnHtml(r)) + (r.file ? ' <span class="pill p-n" title="' + (typeof r.file.revision === "number" ? "Version " + VNR(r.rev) + " in Trimble Connect" : "Trimble Connect liefert für diese Datei keine Versionsnummer. Die Extension zählt selbst (Versionen, die in die Prüfung gingen); die Zahl kann vom Explorer abweichen.") + ' Hochgeladen am ' + fmtDate(r.file.modifiedOn) + '.">' + esc(verLbl(r, r.fassungen, r.rev)) + (typeof r.file.revision === "number" ? "" : " ⓘ") + ' · ' + fmtDate(r.file.modifiedOn).slice(0, 6) + '</span>' : '') + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Version vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : ''); } },
     { id: "frei", title: abgOn() ? "Laufende Prüfung" : "Stand der Prüfung", nw: true, html: r => r.mit ? (r.file ? abPre(r) + procPill(r.proc, r) + ' ' : '') + '<span class="mut small" title="Gleicher Plan in anderem Format. Geprüft wird «' + esc(r.mit.datei) + '»; diese Datei übernimmt den Stand und wird mitkopiert.">Begleitdatei zu ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : abPre(r) + procPill(r.proc, r) + (r.begleit && r.begleit.length ? ' <span class="mut small" title="' + esc("Begleitdateien: " + r.begleit.map(f => f.name).join(", ")) + '">+ ' + esc([...new Set(r.begleit.map(f => PLAN.ext(f.name).toUpperCase()))].join(", ")) + '</span>' : '') },
-  ], abgOn() ? PROC.abgaben(S.cfg).map(a => ({ id: "abg:" + a.key, title: a.name || "Abgabe", tip: "Abgabe «" + (a.name || "") + "»: welche Version ist vorgemerkt oder abgegeben?", html: r => { const x = ((PROC.abgInfo(S.cfg, r.mit || r) || {}).list || []).find(y => y.key === a.key), f = !x && abFree(r.mit || r).find(e => e.stage === a.key); return x ? abLine(r.mit || r, x) : f ? abZiel(r.mit || r, f) + " · abgegeben " + fmtDate(f.ts) + ovrPill(r.mit || r, f.versionId, f.ts) : ""; } })) : [{ id: "rel", title: G, tip: "Welche Version ist freigegeben und seit wann?", nw: true, html: r => r.mit ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : relCell(r) }
+  ], abgEins() ? [{ id: "abgs", title: "Abgaben", tip: "Alle Abgaben des Dokuments als kleiner Zeitstrahl, in der eingestellten Reihenfolge. Zeigen auf einen Punkt nennt den Stand; Klick zeigt den Eintrag im Zeitstrahl des Detailfensters.", text: r => abgsText(r), html: r => abgsCell(r, { cur: true, whole: !(r.mit || r).file }) }] : abgOn() ? PROC.abgaben(S.cfg).map(abgColDef) : [{ id: "rel", title: G, tip: "Welche Version ist freigegeben und seit wann?", nw: true, html: r => r.mit ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : relCell(r) }
   ], ziele.map(z => ({ id: "ziel:" + z.key, title: "Bereitgestellt: " + (z.name || "Empfänger"), tip: "Bereitstellung für «" + (z.name || "") + "»: liegt die freigegebene Version im Zielordner?", nw: true, html: r => zielCell(r, z) })));
   /* Kollisionen: Stand der letzten abgeschlossenen Kollisionsprüfung der aktuellen Version (shared/clashstate.js) */
   { const cc = CLASHSTATE.spalteDef(S.cfg, () => S.rows), h0 = cc.html, t0 = cc.text;
@@ -208,6 +213,8 @@ function planCols() {
   if (typeof BCFSTAND !== "undefined") { cols.push(bcfSpalte("intern")); for (const e of BCFSTAND.empfAktiv(S.cfg)) cols.push(rmSpalte(e)); if (BCFSTAND.internAktiv(S.cfg)) cols.push(bcfSpalte("andere")); }
   return cols;
 }
+/* Spalte einer einzelnen Abgabe (Darstellung «Abgaben: je Spalte»); auch Vorlage für den Text beim Zeigen auf einen Punkt der Sammelspalte */
+const abgColDef = a => ({ id: "abg:" + a.key, title: a.name || "Abgabe", tip: "Abgabe «" + (a.name || "") + "»: welche Version ist vorgemerkt oder abgegeben?", html: r => { const x = ((PROC.abgInfo(S.cfg, r.mit || r) || {}).list || []).find(y => y.key === a.key), f = !x && abFree(r.mit || r).find(e => e.stage === a.key); return x ? abLine(r.mit || r, x) : f ? abZiel(r.mit || r, f) + " · abgegeben " + fmtDate(f.ts) + ovrPill(r.mit || r, f.versionId, f.ts) : ""; } });
 /* Spalten mit «aus» sind ausgeblendet, bis sie über «Spalten wählen …» zugeschaltet werden (Merker «+id») */
 const colHidden = c => S.hide.has(c.id) || ((!!c.aus || (S.eng && ENG_AUS.includes(c.id))) && !S.hide.has("+" + c.id));
 /* ---- Je Dokument eine Hauptzeile (aktuelle Version, alle Abgaben) und darunter eine dünne Zeile «Früher:» mit den früheren Versionen ---- */
@@ -294,6 +301,65 @@ function abgCell(c, r, l) {
   const vp = alt ? '<span class="abv" title="Für «' + esc(a.name) + '» ' + (a.done ? 'abgegeben' : 'vorgemerkt') + ' ist eine frühere Version, nicht die aktuelle (' + esc(revTxt(q.rev)) + ')">' + esc(revTxt(q.revOf ? q.revOf(f) : null)) + '</span> · ' : '';
   return vp + abLine(q, a, true) + abBtn(q, a) + (a.done || a.pin || abRunning(q, a) ? abLate(a) : '') + abTf(a);
 }
+/* ---- Sammelspalte «Abgaben»: je Abgabe ein Punkt auf einer waagrechten Linie (wie der Zeitstrahl im Detailfenster). Unter dem Punkt der Name der Abgabe und eine kurze Angabe;
+   Marken (Links fehlen, übersteuert, Ersatz …) als ⚠. Der volle Text der heutigen Zelle steht beim Zeigen auf den Punkt (und beim Antippen von ⚠). Unter dem Strahl nur der wichtigste Knopf. ---- */
+const ABGS_TPL = document.createElement("template");
+/* Heutige Zelle der Abgabe (Darstellung «je Spalte») als Text und ihre Marken; Knöpfe gehören nicht dazu */
+function abgsZelle(r, a, l) {
+  ABGS_TPL.innerHTML = abgCell(abgColDef(a), r, l); ABGS_TPL.content.querySelectorAll("button").forEach(b => b.remove());
+  const el = [...ABGS_TPL.content.querySelectorAll(".pill, .mut.small")], mk = el.map(x => x.textContent.trim()).filter(t => t && t !== "Termin überschritten" && !/^siehe /.test(t));
+  el.forEach(x => { if (x.textContent.trim() === "Termin überschritten") x.remove(); else x.textContent = " · " + x.textContent.trim().replace(/^·\s*/, ""); }); /* «überschritten» nennt der Punkt selbst (mit Datum) */
+  return { txt: ABGS_TPL.content.textContent.replace(/\s+/g, " ").replace(/(\s*·\s*)+/g, " · ").replace(/^ · | · $/g, "").trim(), mk: [...new Set(mk)] };
+}
+const abgsLate = a => !a.done && !a.skip && !a.frei && !!a.termin && dayDate(PROC.dayStamp(a.termin)) < abToday();
+/* Punkte eines Dokuments: { key, name, cls, lab, bad, mk, tip, done } */
+function abgsPunkte(r, l) {
+  const q = r.mit || r, ab = PROC.abgInfo(S.cfg, q); l = l || { cur: true, whole: !q.file };
+  if (!ab) { const fr = abFree(q), ord = PROC.abgaben(S.cfg).map(a => a.key); return fr.sort((x, y) => ord.indexOf(x.stage) - ord.indexOf(y.stage)).map(e => { const a = PROC.abgaben(S.cfg).find(x => x.key === e.stage) || { key: e.stage, name: abName(e.stage) }, z = abgsZelle(q, a, l);
+    return { key: e.stage, name: a.name || "Abgabe", cls: "ok", lab: fmtDate(e.ts).slice(0, 6), mk: z.mk, tip: z.txt, done: true }; }); }
+  return ab.list.map(a => { const z = abgsZelle(q, a, l), late = abgsLate(a) && !ab.nicht; let cls, lab, bad = false, tip = z.txt;
+    if (abIsBusy(q, a.key)) { cls = "wait"; lab = "wird abgegeben"; }
+    else if (a.done && a.done.bestand) { cls = "best"; lab = "Bestand"; tip += " · Bestand: vor der Einführung der Extension abgegeben, die Abgabe selbst ist nicht in der Extension belegt."; }
+    else if (a.done) { const ub = abUeb(q, a.done); cls = ub ? "ueb" : "ok"; lab = ub ? "überholt" : fmtDate(a.done.ts).slice(0, 6); if (ub) tip += " · überholt durch «" + ub.name + "»"; }
+    else if (a.skip) { cls = "aus"; lab = a.vorBest ? "erledigt" : "ausgelassen"; }
+    else if (a.pin) { cls = "wait"; lab = late ? "überfällig" : "vorgemerkt"; bad = late; }
+    else if (abRunning(q, a)) { cls = "wait"; lab = late ? "überfällig" : "in Prüfung"; bad = late; }
+    else { cls = "plan" + (late ? " late" : ""); lab = late ? "überfällig" : a.terminFehlt ? "Termin fehlt" : a.termin ? fmtDate(a.termin).slice(0, 6) : "kein Termin"; bad = late; }
+    if (late) tip += " · Termin " + fmtDate(a.termin) + " überschritten";
+    return { key: a.key, name: a.name || "Abgabe", cls, lab, bad, mk: z.mk, tip, done: !!a.done }; });
+}
+const abgsText = r => r.mit ? "" : abgsPunkte(r).map(p => p.name + " " + p.lab + " " + p.tip).join(" ") || "keine Abgabe";
+/* Der wichtigste Knopf unter dem Strahl (gleiche Reihenfolge wie «Jetzt zu tun» im Detailfenster): Abgeben › Abgabe nachtragen › Als Ersatz abgeben › Links nachliefern; ohne Termin: «Abgeben für …» */
+function abgsKnopf(q) {
+  if (abIsBusy(q, null)) return abBusyTxt;
+  const ab = PROC.abgInfo(S.cfg, q); if (!ab) return abFreeBtn(q, (PROC.abgaben(S.cfg)[0] || {}).key, true);
+  if (!S.can.kopieren || q.mit) return "";
+  const go = ab.list.find(a => a.pin && !a.done && !a.skip && !a.terminFehlt); if (go) return '<button class="sm abgo" data-abone="' + q.n + '" data-abp="' + esc(go.key + "|" + abDay(go)) + '"' + (abDis() || ' title="' + esc(abVer(q, go.pin.f) + " ist für «" + go.name + "» vorgemerkt. Jetzt abgeben.") + '"') + '>' + esc(go.name) + ' abgeben</button>';
+  const nf = ab.list.find(a => PROC.abgNachtragFund(S.cfg, q, a)); if (nf) return '<button class="sm" data-abdlg="abnach" data-abk="' + esc(nf.key) + '" data-n="' + q.n + '" title="Die Kopie liegt schon beim Empfänger. Öffnet das Detailfenster und trägt die Abgabe nach (mit Rückfrage).">Abgabe «' + esc(nf.name) + '» nachtragen …</button>';
+  const er = ab.list.find(a => a.ersatz && a.ersatz.eigen && a.done); if (er) return '<button class="sm abgo" data-abers="' + q.n + '" data-abk="' + esc(er.key) + '"' + (abDis() || ' title="' + esc(abVer(q, er.ersatz.f) + " ist freigegeben. Beim Empfänger liegt für «" + er.name + "» noch " + abVer(q, er.done.versionId) + ". Als Ersatz abgeben (mit Rückfrage).") + '"') + '>Als Ersatz abgeben («' + esc(er.name) + '») …</button>';
+  const lk = ab.list.find(a => a.done && !a.done.bestand && !abUeb(q, a.done) && S.linkNach.get(q.n + "|" + a.key)); if (lk) return '<button class="sm" data-abdlg="ablink" data-abk="' + esc(lk.key) + '" data-n="' + q.n + '" title="Öffnet das Detailfenster und liefert die fehlenden Links nach (mit Rückfrage)">Links nachliefern («' + esc(lk.name) + '») …</button>';
+  return "";
+}
+function abgsCell(r, l) {
+  if (r.mit) return l.cur ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : '';
+  const pts = abgsPunkte(r, l), kn = abgsKnopf(r), last = pts.reduce((m, p, i) => p.done ? i : m, -1);
+  if (!pts.length) return '<span class="mut small">keine Abgabe</span>' + (kn ? '<div class="asgo">' + kn + '</div>' : '');
+  return '<div class="as"><ol class="asl">' + pts.map((p, i) => '<li class="asp as-' + p.cls.replace(" ", " as-") + (i && i <= last ? " gl" : "") + (i < last ? " gr" : "") + '" data-abk="' + esc(p.key) + '">' +
+    '<button type="button" class="asb" data-zsv="zsA-' + esc(p.key) + '" data-n="' + r.n + '" title="' + esc(p.name + ": " + p.tip + " – Klick zeigt den Eintrag im Zeitstrahl") + '"><span class="asd" aria-hidden="true"></span><span class="asn">' + esc(p.name) + '</span><span class="asx' + (p.bad ? " bad" : "") + '">' + esc(p.lab) + '</span></button>' +
+    (p.mk.length ? '<button type="button" class="asw" data-abpop="' + esc(p.name + ": " + p.tip) + '" title="' + esc(p.mk.join(" · ")) + '" aria-label="Hinweis zu «' + esc(p.name) + '»: ' + esc(p.mk.join(", ")) + '">⚠</button>' : '') + '</li>').join("") + '</ol>' + (kn ? '<div class="asgo">' + kn + '</div>' : '') + '</div>';
+}
+/* ⚠ antippen: voller Text in einem kleinen Fenster (schliesst beim nächsten Klick, beim Rollen und mit Esc) */
+function abgsPopZu() { const p = $("abPop"); if (p) p.remove(); }
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("#tPlan [data-abpop]"); if (!b) { if (!(e.target.closest && e.target.closest("#abPop"))) abgsPopZu(); return; }
+  e.stopPropagation(); const war = $("abPop") && $("abPop").dataset.von === b.dataset.abpop; abgsPopZu(); if (war) return;
+  const p = document.createElement("div"); p.id = "abPop"; p.setAttribute("role", "tooltip"); p.dataset.von = b.dataset.abpop; p.textContent = b.dataset.abpop; document.body.appendChild(p);
+  const rc = b.getBoundingClientRect(), w = Math.min(320, window.innerWidth - 16); p.style.maxWidth = w + "px"; p.style.left = Math.max(8, Math.min(rc.left - 20, window.innerWidth - p.offsetWidth - 8)) + "px"; p.style.top = (rc.bottom + 4 + p.offsetHeight > window.innerHeight ? Math.max(8, rc.top - p.offsetHeight - 4) : rc.bottom + 4) + "px"; }, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape") abgsPopZu(); });
+document.addEventListener("scroll", abgsPopZu, true);
+/* «Abgabe nachtragen» und «Links nachliefern» laufen im Detailfenster: öffnen und dort denselben Knopf auslösen */
+$("tPlan").addEventListener("click", async e => { const t = e.target.closest("button[data-abdlg]"); if (!t) return; const row = S.rows.find(x => String(x.n) === t.dataset.n); if (!row) return;
+  try { await openDetail(row); const b = $("dlgBody").querySelector('[data-' + t.dataset.abdlg + '="' + CSS.escape(t.dataset.abk) + '"]'); if (!b) return toast("Im Detailfenster ist dieser Schritt im Moment nicht möglich.");
+    const pn = b.closest(".dpn"); if (pn && pn.hidden) dTabZeig(pn.dataset.pane); for (let d = b.closest("details"); d; d = d.parentElement.closest("details")) d.open = true; b.click(); } catch (err) { fail(err); } });
 /* Kurze Marke zu einer früheren Version in der Zeile «Früher:» – nur, was wichtig ist (zurückgewiesen, übersteuert, Bestand, aus der Prüfung genommen, ersetzt).
    Eine nicht abgeschlossene Prüfung einer früheren Version gilt als «überholt» (wie bisher) und bekommt keine Marke. */
 function altMarke(r, o) {
@@ -320,6 +386,7 @@ function frStrip(r, olds) {
 }
 function verCell(c, r, l) {
   if (c.id.startsWith("abg:")) return abgCell(c, r, l);
+  if (c.id === "abgs") return abgsCell(r, l);
   return c.html(r) + (c.id === "lief" && l.same && l.same.length ? ' <span class="pill p-n" title="Der Inhalt der Datei ist Bit für Bit gleich wie bei Version ' + l.same.map(VNR).join(", ") + '. Darum gilt deren Prüfung weiter; die Prüfung beginnt nicht neu.">gleicher Inhalt wie Version ' + l.same.map(VNR).join(", ") + '</span>' : "");
 }
 const visCols = () => planCols().filter(c => c.fix || !colHidden(c));
@@ -348,7 +415,7 @@ function renderBody() {
   const rows = (S.planRows || []).filter(r => act.every(c => cfMatch(c, r, S.cf[c.id])));
   $("count").textContent = rows.length + " von " + S.rows.length + " angezeigt";
   S.shown = new Set(rows.map(r => (r.mit || r).n)); if (abgOn()) renderAbBar();
-  let html = "", last = null; const vIdx = cols.map((c, i) => VCOLS.includes(c.id) || c.id.startsWith("abg:") ? i : -1).filter(i => i >= 0);
+  let html = "", last = null; const vIdx = cols.map((c, i) => VCOLS.includes(c.id) || c.id.startsWith("abg:") || c.id === "abgs" ? i : -1).filter(i => i >= 0);
   let blk = null;
   for (const r of rows) {
     if (r._blk !== null && r._blk !== undefined && r._blk !== blk) { blk = r._blk; last = null; const n = rows.filter(x => x._blk === blk).length; html += '<tr class="grp blk"><td colspan="' + (cols.length + 1) + '"><span class="gl">' + (blk === 2 ? "Abgegeben" : blk ? "Noch nicht bereit" : "Bereit zum Abgeben") + ' (' + n + ')</span></td></tr>'; }
@@ -384,7 +451,7 @@ function renderPlan() {
   /* Paket gewählt: bereite Dokumente zuoberst; mit dem Schalter in der Leiste nur diese */
   const pk = abgOn() ? abPack() : null; let rows2 = rows;
   if (pk) { const rdy = new Set(pk.ready.map(x => x.r)), isR = r => rdy.has(r.mit || r); const dn = new Set(pk.done.map(x => x.r)); for (const r of rows) r._blk = isR(r) ? 0 : dn.has(r.mit || r) ? 2 : 1; rows2 = rows.filter(r => !r._blk).concat(S.abOnly ? [] : rows.filter(r => r._blk === 1), S.abOnly ? [] : rows.filter(r => r._blk === 2)); } else for (const r of rows) r._blk = null;
-  S.planRows = rows2; renderHead(); renderBody();
+  S.planRows = rows2; $("fAbgSp").hidden = !abgOn(); renderHead(); renderBody();
   $("bPick").hidden = !S.pick; if (S.pick) $("bPick").textContent = "Auswahl: " + S.pick.label + "  ✕";
   renderModes();
 }
@@ -1678,6 +1745,7 @@ $("abBar").addEventListener("click", async e => { const t = e.target.closest("bu
 $("abDue").onclick = () => { S.abgF = $("abDue").dataset.id || ""; renderAbg(); renderPlan(); };
 $("fAbg").onchange = () => { S.abgF = $("fAbg").value; renderAbg(); renderPlan(); };
 $("fVer").value = S.verF; $("fVer").onchange = () => { S.verF = $("fVer").value; try { localStorage.setItem("pf.verF", S.verF); } catch (e) { /* gilt dann nur für diese Sitzung */ } viewSave(); renderBody(); };
+$("fAbgSp").value = S.abgSp; $("fAbgSp").onchange = () => { S.abgSp = $("fAbgSp").value === "je" ? "je" : "eins"; try { localStorage.setItem("pf.abgSp", S.abgSp); } catch (e) { /* gilt dann nur für diese Sitzung */ } viewSave(); renderPlan(); };
 /* Einstellungen › Abgaben */
 function renderLinkSet() {
   const L = PROC.linkCfg(S.cfg), dis = !S.can.einstellungen, set = (k, v) => { S.cfg.links = Object.assign({}, PROC.linkCfg(S.cfg), { [k]: v }); updDirty(); renderLinkSet(); };
