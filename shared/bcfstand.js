@@ -20,7 +20,7 @@ const BCFSTAND = {
   HERKUNFT: { pruefung: "Prüfung", kollision: "Kollision", planfenster: "Planfenster", team: "Team" },
   HAND_DATEI: "bcf-zuordnung.json",
   KL: ["intern", "emp", "andere"],
-  topics: new Map(), det: new Map(), zu: new Map(), stand: "leer", fehler: "", schritt: "", ts: 0, hand: {}, kommentare: [], kommentarApi: null, empIdx: new Map(), internIdx: new Set(), internAn: false,
+  topics: new Map(), det: new Map(), zu: new Map(), stand: "leer", fehler: "", schritt: "", ts: 0, hand: {}, ignoriert: {}, kommentare: [], kommentarApi: null, empIdx: new Map(), internIdx: new Set(), internAn: false,
   _gl: null, _gIdx: null, _lauf: null,
 
   /* ---- Empfänger (Einstellungen › Abgaben › Empfänger) ---- */
@@ -99,7 +99,7 @@ const BCFSTAND = {
         const neu = new Map(); for (const raw of list) { const t = this.norm(raw); neu.set(t.guid, t); }
         this.topics = neu;
         for (const [g, d] of this.det) { const t = neu.get(g); if (!t || t.modAt !== d.mod) this.det.delete(g); } /* nur Geändertes neu lesen */
-        try { const h = await TC.readJson(this.HAND_DATEI); this.hand = (h && h.themen) || {}; } catch (e) { console.warn("Zuordnung von Hand nicht lesbar", e); }
+        try { const h = await TC.readJson(this.HAND_DATEI); this.hand = (h && h.themen) || {}; this.ignoriert = (h && h.ignoriert) || {}; } catch (e) { console.warn("Zuordnung von Hand nicht lesbar", e); }
         try { await this.empfMitglieder(ctx.cfg); } catch (e) { console.warn("Empfänger", e); }
         await this.zuordnen(ctx, step);
         try { await this.kommentareLaden(ctx, step); } catch (e) { console.warn("Kommentare", e); }

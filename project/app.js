@@ -138,15 +138,15 @@ const COLW = { datei: 20, fach: 6, modell: 11, bauteil: 6, z: 6, ing: 5, lief: 1
 const colWt = c => S.colW[c.id] || COLW[c.id] || (c.id.startsWith("due:") ? 8 : c.id.startsWith("abg:") ? 10 : c.id === "abgs" ? Math.min(30, 6 + 6 * PROC.abgaben(S.cfg).length) : 9);
 /* Spaltenwahl, Spaltenbreiten und Versionsfilter zusätzlich im Projekt ablegen (je Person), damit sie auf jedem Gerät gelten */
 let viewT = null;
-function viewSave() { clearTimeout(viewT); viewT = setTimeout(async () => { try { const f = await TC.dataSub(["Ansichten"], true); await TC.uploadText(f.id, "spalten_" + (PROC.realId || myId()) + ".json", JSON.stringify({ hide: [...S.hide], w: S.colW, verF: S.verF, abgSp: S.abgSp, ign: [...(S.ign || [])], zeit: new Date().toISOString() })); } catch (e) { console.warn("Ansicht nicht im Projekt gespeichert", e); } }, 2500); }
+function viewSave() { clearTimeout(viewT); viewT = setTimeout(async () => { try { const f = await TC.dataSub(["Ansichten"], true); await TC.uploadText(f.id, "spalten_" + (PROC.realId || myId()) + ".json", JSON.stringify({ hide: [...S.hide], w: S.colW, verF: S.verF, abgSp: S.abgSp, zeit: new Date().toISOString() })); } catch (e) { console.warn("Ansicht nicht im Projekt gespeichert", e); } }, 2500); }
 async function viewLoad() {
   if (S.viewLoaded) return; S.viewLoaded = true;
   try { const f = await TC.dataSub(["Ansichten"], false); if (!f) return; const it = (await TC.items(f.id) || []).find(i => i.name === "spalten_" + (PROC.realId || myId()) + ".json"); if (!it) return;
     const r = await fetch(await TC.downloadUrl(it.id)); if (!r.ok) return; const d = await r.json();
     S.hide = new Set(d.hide || []); S.colW = d.w || {}; if (d.verF) { S.verF = d.verF; $("fVer").value = d.verF; } if (d.abgSp === "je" || d.abgSp === "eins") { S.abgSp = d.abgSp; $("fAbgSp").value = d.abgSp; }
-    if (Array.isArray(d.ign)) S.ign = new Set(d.ign);
-    try { localStorage.setItem(colKey(), JSON.stringify([...S.hide])); localStorage.setItem(colKey() + ".w", JSON.stringify(S.colW)); localStorage.setItem("pf.verF", S.verF); localStorage.setItem("pf.abgSp", S.abgSp); S.ign.size ? localStorage.setItem(ignKey(), JSON.stringify([...S.ign])) : localStorage.removeItem(ignKey()); } catch (e) { /* gilt dann nur für diese Sitzung */ }
-    $("bFit").hidden = !Object.keys(S.colW).length; renderPlan(); renderLists(); applyTabs();
+    if (Array.isArray(d.ign)) for (const id of d.ign) S.ignAlt.add(id); /* frühere persönliche Liste: wird ins Projekt übernommen */
+    try { localStorage.setItem(colKey(), JSON.stringify([...S.hide])); localStorage.setItem(colKey() + ".w", JSON.stringify(S.colW)); localStorage.setItem("pf.verF", S.verF); localStorage.setItem("pf.abgSp", S.abgSp); } catch (e) { /* gilt dann nur für diese Sitzung */ }
+    $("bFit").hidden = !Object.keys(S.colW).length; renderPlan(); renderLists(); applyTabs(); ignUebernehmen();
   } catch (e) { console.warn("Ansicht aus dem Projekt nicht lesbar", e); }
 }
 function saveW() { viewSave(); try { Object.keys(S.colW).length ? localStorage.setItem(colKey() + ".w", JSON.stringify(S.colW)) : localStorage.removeItem(colKey() + ".w"); } catch (e) { /* gilt dann nur für diese Sitzung */ } $("bFit").hidden = !Object.keys(S.colW).length; }
@@ -506,11 +506,30 @@ async function sammelIO() {
   subStd(); for (const r of S.rows) if (!r.mit) { r.proc = PROC.state(S.cfg, r); revInfo(r); } PLAN.linkProc(S.rows); renderAbg(); renderPlan(); renderMine();
   if (errs.length) fail(new Error(ok + " gemeldet, " + errs.length + " nicht: " + errs.join(" · "))); else meldung(ok + (ok === 1 ? " Prüfung" : " Prüfungen") + " mit «i.O.» gemeldet. Aufgaben und Kennungen werden im Hintergrund nachgeführt.");
 }
-/* Ablage-Hinweise «Nicht im Modellplan»: je Person ignorierte Dateien (gemerkt wie die Spaltenansicht: im Browser und im Projekt). Ignorierte zählen nicht in der roten Zahl und lassen sich wieder zeigen. */
-S.ign = new Set(); S.ignZeigen = false;
+/* Ablage-Hinweise «Nicht im Modellplan»: ignorierte Dateien gelten für alle im Projekt (Einstellungen/ablage-ignoriert.json: Datei-ID → name, pfad, von, am).
+   Ignorieren darf, wer «Nicht im Modellplan» sieht. Ignorierte zählen nicht in der roten Zahl und lassen sich wieder zeigen.
+   Früher galt es je Person (Browser + Ansichten/spalten_<id>.json): solche Listen werden beim Öffnen einmal ins Projekt übernommen (S.ignAlt). */
+const IGN_DATEI = "ablage-ignoriert.json";
+S.ign = new Set(); S.ignInfo = {}; S.ignAlt = new Set(); S.ignZeigen = false;
 const ignKey = () => colKey() + ".ign";
-function ignLoad() { try { S.ign = new Set(JSON.parse(localStorage.getItem(ignKey()) || "[]")); } catch (e) { S.ign = new Set(); } }
-function ignSave() { try { S.ign.size ? localStorage.setItem(ignKey(), JSON.stringify([...S.ign])) : localStorage.removeItem(ignKey()); } catch (e) { /* gilt dann nur für diese Sitzung */ } viewSave(); }
+function ignLoad() { try { for (const id of JSON.parse(localStorage.getItem(ignKey()) || "[]")) S.ignAlt.add(id); } catch (e) { /* nichts zu übernehmen */ } }
+function ignSave() { /* nur noch für die Übernahme: die alte persönliche Liste leeren */ try { localStorage.removeItem(ignKey()); } catch (e) { /* egal */ } viewSave(); }
+async function ignProjektLaden() { try { const h = await TC.readJson(IGN_DATEI); S.ignInfo = (h && h.dateien) || {}; } catch (e) { console.warn("Ignorierte Ablage-Hinweise nicht lesbar", e); } S.ign = new Set(Object.keys(S.ignInfo)); }
+async function ignSchreiben(fn) { const h = (await TC.readJson(IGN_DATEI)) || {}; h.dateien = h.dateien || {}; fn(h.dateien); await TC.writeJson(IGN_DATEI, h); S.ignInfo = h.dateien; S.ign = new Set(Object.keys(S.ignInfo)); }
+const ignEintrag = f => ({ name: f ? f.name : "", pfad: f ? f.path || "/" : "", von: (TC.user || {}).email || "", am: new Date().toISOString() });
+async function ignSetzen(id) {
+  if (!S.can.extra) return; const weg = S.ign.has(id), f = S.extra.find(x => x.id === id);
+  try { await ignSchreiben(d => { if (weg) delete d[id]; else d[id] = ignEintrag(f); }); renderLists(); applyTabs(); toast(weg ? "Die Datei wird wieder als Hinweis gezeigt." : "Der Hinweis ist für alle ausgeblendet. Unten unter «ignorierte Dateien» lässt er sich wieder zeigen."); }
+  catch (e) { fail(new Error("Nicht gespeichert: " + ((e && e.message) || e))); }
+}
+/* einmalige Übernahme früher persönlich ignorierter Dateien (nur solche, die noch als Hinweis erscheinen) */
+async function ignUebernehmen() {
+  if (ignUebernehmen.busy || !S.ignAlt.size || !S.can.extra || !S.extra.length) return; ignUebernehmen.busy = true;
+  try { const alt = [...S.ignAlt], neu = alt.filter(id => !S.ign.has(id) && S.extra.some(f => f.id === id));
+    if (neu.length) await ignSchreiben(d => { for (const id of neu) if (!d[id]) d[id] = Object.assign(ignEintrag(S.extra.find(f => f.id === id)), { uebernommen: true }); });
+    for (const id of alt) S.ignAlt.delete(id); ignSave(); if (neu.length) { renderLists(); applyTabs(); }
+  } catch (e) { console.warn("Persönlich ignorierte Dateien nicht übernommen", e); } finally { ignUebernehmen.busy = false; }
+}
 const extraOffen = () => S.extra.filter(f => !S.ign.has(f.id));
 /* Ähnlich benannte Datei aus «Nicht im Modellplan» zu einem nicht gelieferten Dokument (z. B. nach dem Umbenennen): nur eine Vermutung, es wird nichts geändert */
 const nameKern = s => String(s || "").toLowerCase().replace(/\.[a-z0-9]{1,5}$/, "").replace(/[^a-z0-9äöü]+/g, "");
@@ -532,9 +551,9 @@ function renderLists() {
   const nD = S.dups.length + S.sameContent.length, offen = extraOffen(), nIgn = S.extra.length - offen.length; $("cExtra").textContent = "(" + offen.length + (nIgn ? ", " + nIgn + " ignoriert" : "") + ")"; $("cDup").textContent = "(" + nD + ")";
   badge("nExtra", (S.can.extra ? offen.length : 0) + (S.can.dup ? nD : 0) + (bcfZuDarf() ? bcfOhneOffen().length : 0));
   /* zu jeder Datei: Gibt es im Modellplan ein nicht geliefertes Dokument mit ähnlichem Namen? */
-  bcfOhneRender();
+  bcfOhneRender(); ignUebernehmen();
   const zu = new Map(); for (const r of S.rows) { const f = aehnlich(r); if (f && !zu.has(f.id)) zu.set(f.id, r); }
-  const zeile = f => { const ig = S.ign.has(f.id), r = zu.get(f.id); return '<tr' + (ig ? ' class="mut"' : '') + '><td>' + esc(f.name) + (r ? '<div class="small aehn">Ähnlich wie «' + esc(r.datei) + '» im Modellplan (nicht geliefert). Umbenannt?</div>' : '') + '</td><td>' + esc(f.path || "/") + '</td><td class="nw">' + fmtDate(f.modifiedOn) + '</td><td class="nw" style="text-align:right"><button class="sm" data-ign="' + esc(f.id) + '" title="' + (ig ? "Die Datei wieder als Hinweis zählen" : "Diesen Hinweis ausblenden. Gilt nur für dich; die Datei bleibt unverändert und lässt sich wieder zeigen.") + '">' + (ig ? "wieder zeigen" : "ignorieren") + '</button></td></tr>'; };
+  const zeile = f => { const ig = S.ign.has(f.id), r = zu.get(f.id); return '<tr' + (ig ? ' class="mut"' : '') + '><td>' + esc(f.name) + (r ? '<div class="small aehn">Ähnlich wie «' + esc(r.datei) + '» im Modellplan (nicht geliefert). Umbenannt?</div>' : '') + '</td><td>' + esc(f.path || "/") + '</td><td class="nw">' + fmtDate(f.modifiedOn) + '</td><td class="nw" style="text-align:right"><button class="sm" data-ign="' + esc(f.id) + '" title="' + (ig ? "Die Datei wieder als Hinweis zeigen (für alle)" : "Diesen Hinweis für alle ausblenden. Die Datei bleibt unverändert; der Hinweis lässt sich wieder zeigen.") + '">' + (ig ? "wieder zeigen" : "ignorieren") + '</button>' + (ig && S.ignInfo[f.id] ? '<div class="small mut">ignoriert' + (S.ignInfo[f.id].von ? ' von ' + esc(bcfWer(S.ignInfo[f.id].von)) : '') + (S.ignInfo[f.id].am ? ', ' + fmtDate(S.ignInfo[f.id].am) : '') + '</div>' : '') + '</td></tr>'; };
   $("tExtra").innerHTML = '<tr><th>Datei</th><th>Ordner</th><th>Geändert</th><th></th></tr>' + (offen.map(zeile).join("") || '<tr><td colspan="4" class="mut">' + (nIgn ? "Keine weiteren Hinweise." : "Alle Dateien im Projekt stehen im Modellplan.") + '</td></tr>') +
     (nIgn ? '<tr class="ignk"><td colspan="4"><button class="lk small" id="ignTog" aria-expanded="' + S.ignZeigen + '">' + (S.ignZeigen ? "▾ " : "▸ ") + nIgn + (nIgn === 1 ? " ignorierte Datei" : " ignorierte Dateien") + (S.ignZeigen ? " ausblenden" : " zeigen") + '</button></td></tr>' + (S.ignZeigen ? S.extra.filter(f => S.ign.has(f.id)).map(zeile).join("") : '') : '');
   const kind = (g, f, i) => i === 0 ? '<span class="pill p-ok">massgebend (neueste)</span>' : (f.hash && f.hash === g[0].hash ? '<span class="pill p-n">identische Kopie</span>' : (f.hash && g[0].hash ? '<span class="pill p-wait">andere Version</span>' : '<span class="pill p-n">nicht vergleichbar</span>'));
@@ -547,7 +566,7 @@ function renderLists() {
 function applyTabs() {
   /* «Ablage-Hinweise» fasst «Nicht im Modellplan» und «Doppelablagen» zusammen; der Reiter erscheint nur, wenn es Hinweise gibt */
   const nH = (S.can.extra ? S.extra.length : 0) + (S.can.dup ? S.dups.length + S.sameContent.length : 0); /* der Reiter bleibt, solange es Hinweise gibt – auch wenn alle ignoriert sind (dort lassen sie sich wieder zeigen) */
-  const nB = bcfOhneOffen().length; $("secBcf").hidden = !nB;
+  const nB = bcfOhneAlle().length; $("secBcf").hidden = !nB; /* bleibt, solange es Themen gibt – auch wenn alle ignoriert sind (dort lassen sie sich wieder zeigen) */
   const ok = { extra: ((S.can.extra || S.can.dup) && nH > 0) || nB > 0, set: S.can.einstellungen || S.can.kollision };
   $("secExtra").hidden = !S.can.extra; $("secDup").hidden = !S.can.dup;
   for (const b of document.querySelectorAll(".tabs button")) if (b.dataset.tab in ok) { b.hidden = !ok[b.dataset.tab]; if (b.hidden && b.classList.contains("on")) showTab("plan"); }
@@ -2124,7 +2143,7 @@ async function refresh() {
     $("sub").textContent = "Lese Einstellungen…";
     TC.onDatenSuche = n => { $("sub").textContent = "Suche den Datenordner der Extension… " + n + " Ordner"; };
     /* Zuerst die Einstellungen: Sie sagen, welche Ordner gelesen werden (Einstellungen › Ordner) */
-    const cfg = await TC.readJson("config.json"); if (cfg) S.cfg = cfg; if (S.cfg.tags === undefined) S.cfg.tags = true; /* Vorgabe: Prüfstand als Kennung setzen */ TC.applyLogo(S.cfg);
+    const cfg = await TC.readJson("config.json"); await ignProjektLaden(); if (cfg) S.cfg = cfg; if (S.cfg.tags === undefined) S.cfg.tags = true; /* Vorgabe: Prüfstand als Kennung setzen */ TC.applyLogo(S.cfg);
     $("sub").textContent = "Lese Dateien im Projekt…";
     S.files = await TC.listAllFiles((folders, files) => { $("sub").textContent = "Lese Dateien im Projekt… " + folders + " Ordner, " + files + " Dateien"; }, S.cfg);
     ordPfadeNachfuehren();
@@ -3332,7 +3351,7 @@ $("bPop").onclick = () => { if (!TC.openPopout("project", "app.html")) fail(new 
 $("lTest").href = "test.html?v=" + Date.now();
 setInterval(() => { if (!S.noAccess && $("tab-set") && !$("tab-set").hidden && S.cfgSaved !== undefined) updDirty(); }, 1000);
 /* Ablage-Hinweise: «ignorieren» / «wieder zeigen» je Datei; Vermutung «Meinst du …?» führt zu den Ablage-Hinweisen */
-$("tExtra").addEventListener("click", e => { const t = e.target.closest("button"); if (!t) return; if (t.id === "ignTog") { S.ignZeigen = !S.ignZeigen; return renderLists(); } if (!t.dataset.ign) return; S.ign.has(t.dataset.ign) ? S.ign.delete(t.dataset.ign) : S.ign.add(t.dataset.ign); ignSave(); renderLists(); applyTabs(); });
+$("tExtra").addEventListener("click", e => { const t = e.target.closest("button"); if (!t) return; if (t.id === "ignTog") { S.ignZeigen = !S.ignZeigen; return renderLists(); } if (!t.dataset.ign) return; ignSetzen(t.dataset.ign); });
 $("tPlan").addEventListener("click", e => { const t = e.target.closest("button[data-aehn]"); if (!t) return; e.stopPropagation(); showTab("extra"); });
 /* ==== BCF-Themen in der Übersicht (Spalte «BCF»), Rückmeldungen der Empfänger (Spalten «Rückmeldung …»), Abschnitt im Detailfenster – Daten aus shared/bcfstand.js ==== */
 const bcfCtx = () => ({ rows: S.rows, revList: S.revList, cfg: S.cfg, onStep: bcfStep });
@@ -3496,14 +3515,33 @@ async function bcfOkSetzen(row, okId, btn) {
   catch (e) { btn.disabled = false; await renderDetail("Nicht gespeichert: " + ((e && e.message) || e), row); }
 }
 /* ---- Ablage-Hinweise › BCF ohne Zuordnung ---- */
-const bcfOhneOffen = () => bcfBereit() ? BCFSTAND.ohne().filter(x => !x.t.erledigt) : [];
+/* «ignorieren» gilt für alle im Projekt: Einstellungen/bcf-zuordnung.json, Feld «ignoriert» (GUID → titel, von, am); ändern darf, wer auch zuweisen darf */
+S.bcfIgnZeigen = false;
+const bcfIgn = g => !!(BCFSTAND.ignoriert || {})[g];
+const bcfOhneAlle = () => bcfBereit() ? BCFSTAND.ohne().filter(x => !x.t.erledigt) : [];
+const bcfOhneOffen = () => bcfOhneAlle().filter(x => !bcfIgn(x.t.guid));
+async function bcfIgnSetzen(guid) {
+  if (!bcfZuDarf()) return toast("Ignorieren darf, wer Prüfende verwalten oder die Einstellungen bearbeiten darf.");
+  const t = BCFSTAND.topics.get(guid) || {}, weg = bcfIgn(guid);
+  try {
+    const h = (await TC.readJson(BCFSTAND.HAND_DATEI)) || {}; h.ignoriert = h.ignoriert || {};
+    if (weg) delete h.ignoriert[guid]; else h.ignoriert[guid] = { titel: t.title || "", von: (TC.user || {}).email || "", am: new Date().toISOString() };
+    await TC.writeJson(BCFSTAND.HAND_DATEI, h); BCFSTAND.ignoriert = h.ignoriert; if (h.themen) BCFSTAND.hand = h.themen;
+    renderLists(); applyTabs();
+    toast(weg ? "Das BCF-Thema wird wieder gezeigt." : "Das BCF-Thema ist für alle ausgeblendet. Unten unter «ignorierte Themen» lässt es sich wieder zeigen.");
+  } catch (e) { fail(new Error("Nicht gespeichert: " + ((e && e.message) || e))); }
+}
 function bcfOhneRender() {
-  const l = bcfOhneOffen(), n0 = bcfBereit() ? BCFSTAND.ohne().length - l.length : 0, el = $("tBcf"); if (!el) return;
-  $("cBcf").textContent = "(" + l.length + (n0 ? ", " + n0 + " erledigte nicht gezeigt" : "") + ")";
-  el.innerHTML = '<tr><th>Thema</th><th>Status</th><th>Erstellt</th><th>Hinweis</th><th></th></tr>' + (l.map(x => '<tr><td><b>' + esc(x.t.title) + '</b>' + (x.t.labels.length ? '<div class="small mut">' + esc(x.t.labels.join(", ")) + '</div>' : '') + '</td><td><span class="pill p-wait">' + esc(x.t.status ? BCF.label(x.t.status) : "offen") + '</span></td><td>' + esc(bcfWer(x.t.author) || "–") + '<div class="small mut">' + fmtDate(x.t.created) + '</div></td><td class="small">' + esc(x.z.hinweis || "Kein Hinweis auf ein Dokument gefunden.") + '</td><td class="nw" style="text-align:right">' +
-    (bcfZuDarf() ? '<button class="sm" data-bcfzu="' + esc(x.t.guid) + '">Dokument zuweisen …</button> ' : '') + '<button class="sm" data-bcf0="' + esc(x.t.guid) + '" title="Das Thema im 3D-Viewer von Trimble Connect öffnen">Im 3D-Viewer öffnen</button></td></tr>').join("") || '<tr><td colspan="5" class="mut">Alle offenen BCF-Themen sind einem Dokument zugeordnet.</td></tr>');
+  const alle = bcfOhneAlle(), l = alle.filter(x => !bcfIgn(x.t.guid)), ig = alle.filter(x => bcfIgn(x.t.guid)), n0 = bcfBereit() ? BCFSTAND.ohne().length - alle.length : 0, el = $("tBcf"); if (!el) return;
+  $("cBcf").textContent = "(" + l.length + (ig.length ? ", " + ig.length + " ignoriert" : "") + (n0 ? ", " + n0 + " erledigte nicht gezeigt" : "") + ")";
+  const zeile = x => { const ig = bcfIgn(x.t.guid), an = (BCFSTAND.ignoriert || {})[x.t.guid]; return '<tr' + (ig ? ' class="mut"' : '') + '><td><b>' + esc(x.t.title) + '</b>' + (x.t.labels.length ? '<div class="small mut">' + esc(x.t.labels.join(", ")) + '</div>' : '') + '</td><td><span class="pill p-wait">' + esc(x.t.status ? BCF.label(x.t.status) : "offen") + '</span></td><td>' + esc(bcfWer(x.t.author) || "–") + '<div class="small mut">' + fmtDate(x.t.created) + '</div></td><td class="small">' + esc(x.z.hinweis || "Kein Hinweis auf ein Dokument gefunden.") + '</td><td class="nw" style="text-align:right">' +
+    (bcfZuDarf() ? '<button class="sm" data-bcfzu="' + esc(x.t.guid) + '">Dokument zuweisen …</button> ' : '') + '<button class="sm" data-bcf0="' + esc(x.t.guid) + '" title="Das Thema im 3D-Viewer von Trimble Connect öffnen">Im 3D-Viewer öffnen</button>' + (bcfZuDarf() ? ' <button class="sm" data-bcfign="' + esc(x.t.guid) + '" title="' + (ig ? "Das Thema wieder als Hinweis zeigen (für alle)" : "Dieses Thema hier für alle ausblenden. Am Thema in Trimble Connect ändert sich nichts; es lässt sich wieder zeigen.") + '">' + (ig ? "wieder zeigen" : "ignorieren") + '</button>' : '') + (ig && an ? '<div class="small mut">ignoriert' + (an.von ? ' von ' + esc(bcfWer(an.von)) : '') + (an.am ? ', ' + fmtDate(an.am) : '') + '</div>' : '') + '</td></tr>'; };
+  el.innerHTML = '<tr><th>Thema</th><th>Status</th><th>Erstellt</th><th>Hinweis</th><th></th></tr>' + (l.map(zeile).join("") || '<tr><td colspan="5" class="mut">' + (ig.length ? "Keine weiteren Themen." : "Alle offenen BCF-Themen sind einem Dokument zugeordnet.") + '</td></tr>') +
+    (ig.length ? '<tr class="ignk"><td colspan="5"><button class="lk small" id="bcfIgnTog" aria-expanded="' + S.bcfIgnZeigen + '">' + (S.bcfIgnZeigen ? "▾ " : "▸ ") + ig.length + (ig.length === 1 ? " ignoriertes Thema" : " ignorierte Themen") + (S.bcfIgnZeigen ? " ausblenden" : " zeigen") + '</button></td></tr>' + (S.bcfIgnZeigen ? ig.map(zeile).join("") : '') : '');
 }
 $("tBcf").addEventListener("click", async e => { const t = e.target.closest("button"); if (!t) return;
+  if (t.id === "bcfIgnTog") { S.bcfIgnZeigen = !S.bcfIgnZeigen; return bcfOhneRender(); }
+  if (t.dataset.bcfign) return bcfIgnSetzen(t.dataset.bcfign);
   if (t.dataset.bcfzu) return bcfZuDlg(t.dataset.bcfzu);
   if (t.dataset.bcf0) { let ok = false; try { ok = await TC.api.extension.goTo("3dviewer", { projectId: TC.project.id, topicId: t.dataset.bcf0 }); } catch (x) { ok = false; } if (ok === false) toast("Trimble Connect hat das BCF nicht geöffnet. Du findest es im 3D-Viewer links unter «BCF-Themen»."); } });
 /* Klick auf die Zahl in der Spalte «BCF» oder «Rückmeldung …»: Detailfenster beim Abschnitt «BCF-Themen» */
