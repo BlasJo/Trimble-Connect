@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- Quelle des Werkzeugs «Projektübernahme». Nicht direkt öffnen: tools/migration/build.sh baut daraus die eigenständige Datei Projektuebernahme.html
-     (SheetJS aus vendor/, Modellplan-Logik aus shared/plan.js und die Prüfsummen aus hash.js werden eingebettet). -->
+     (SheetJS aus vendor/, Modellplan-Logik aus shared/plan.js, die Prüfsummen aus hash.js und der ZIP-Schreiber aus zip.js werden eingebettet). -->
 <html lang="de-CH">
 <head>
 <meta charset="utf-8">
@@ -49,6 +49,9 @@ tr.fo tr.akt td{background:#E3F1E9}tr.fo tr.vz td{background:#EEF2FA}
 code{font:12px ui-monospace,Consolas,monospace;color:var(--mut)}
 .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--red);width:0;transition:width .2s}
 .ex{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.zbox{border:1px solid var(--red);border-radius:8px;padding:10px 14px;margin:10px 0;background:#FFFBFC}.zbox h3{font-size:14px;margin:0 0 6px}
+.zbox label.z{display:block;margin:4px 0}.zsum{font-size:13px;margin:8px 0}.zsum b{font-size:15px}
+.zip{font-size:12px;color:var(--mut);overflow-wrap:anywhere}.zip code{color:var(--ink)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -100,6 +103,21 @@ code{font:12px ui-monospace,Consolas,monospace;color:var(--mut)}
     <button id="xCsv" title="Die angezeigte Tabelle als CSV-Datei (Trennzeichen Semikolon)">Tabelle als CSV</button>
     <button id="xUp" title="Je Dokument die aktuellste Datei mit Pfad – zum Hochladen in die neue Ordnerstruktur">Hochladeliste (CSV)</button>
     <button class="pri" id="xJson" title="Datei für den Assistenten «Bestand übernehmen» der Extension">Importdatei für die Extension</button>
+    <button id="xZip" title="ZIP mit jeder Datei in der aktuellsten Fassung, in der Ordnerstruktur der abgegebenen Daten" aria-expanded="false" aria-controls="zBox">Bearbeitungsordner als ZIP …</button>
+  </div>
+  <div class="zbox" id="zBox" hidden>
+    <h3>Bearbeitungsordner als ZIP</h3>
+    <div class="small">Ein ZIP mit jeder Datei in der <b>aktuellsten Fassung</b>, abgelegt in der <b>Ordnerstruktur der Abgabe</b>: Liegt die Datei im Vorabzug-Ordner, kommt sie in denselben Unterordner wie dort. Sonst gilt der Unterordner im Arbeitsstand, ohne die Stufen-Ordner (z. B. <i>02_3_geprueft</i>). Dazu kommt das Protokoll <i>_Projektuebernahme_Protokoll.csv</i>.</div>
+    <label class="z"><input type="checkbox" checked disabled> Alle Dokumente aus dem Modellplan, mit Begleitdateien (z. B. .dwg neben dem PDF) – auch solche, die nur im Vorabzug liegen</label>
+    <label class="z">Dateien ausserhalb des Modellplans: <select id="zAus">
+      <option value="">nicht aufnehmen</option>
+      <option value="typ">aufnehmen, nur mit Dateitypen aus dem Modellplan</option>
+      <option value="alle">aufnehmen, alle Dateitypen</option></select></label>
+    <label class="z"><input type="checkbox" id="zKomp"> <span id="zKompT">Komprimieren</span></label>
+    <div class="zsum" id="zSum"></div>
+    <div id="zMsg"></div>
+    <div class="btns"><button class="pri" id="zGo">ZIP erstellen …</button><button id="zStop" hidden>Abbrechen</button></div>
+    <div id="zProg" hidden><div class="bar"><i id="zProgB"></i></div><div id="zProgT" class="small"></div></div>
   </div>
   <div class="hint" style="margin-top:0">Die <b>Importdatei für die Extension</b> liest man in Trimble Connect ein: Extension «Prüfung &amp; Freigabe» › Einstellungen › Einführung im laufenden Projekt › <i>Bestand übernehmen …</i> › <i>Ergebnis der Projektübernahme einlesen …</i>. Vorher die aktuellsten Dateien gemäss Hochladeliste in die neue Ordnerstruktur hochladen.</div>
   <div class="filters"><select id="fZ" aria-label="Zustand"></select><select id="fO" aria-label="Objekt"></select><select id="fH" aria-label="Haupt- oder Begleitdatei"><option value="">Haupt- und Begleitdateien</option><option value="h">nur Hauptdateien</option></select><input type="search" id="fQ" placeholder="Suche (Dateiname, Ordner …)" aria-label="Suche"><span id="cnt" class="small mut"></span></div>
@@ -117,6 +135,9 @@ code{font:12px ui-monospace,Consolas,monospace;color:var(--mut)}
 </script>
 <script>
 /*@@HASH@@*/
+</script>
+<script>
+/*@@ZIP@@*/
 </script>
 <script>
 "use strict";
@@ -171,7 +192,7 @@ function planLesen() {
 function planDocs() {
   const m = new Map();
   for (const it of S.plan.items) for (const n of (it.namen && it.namen.length ? it.namen : [it.datei])) {
-    const k = n.toLowerCase();
+    const k = n.normalize("NFC").toLowerCase(); /* NFC: «ü» vom Mac (zwei Zeichen) = «ü» aus Excel */
     if (m.has(k)) { m.get(k).mehrfach++; continue; }
     m.set(k, { datei: n, low: k, haupt: k === it.datei.toLowerCase(), zu: it.datei, objekt: it.objekt || "", fach: it.fach || "", art: PLAN.artOf(n), blatt: it.blatt, mehrfach: 0 });
   }
@@ -185,7 +206,7 @@ function ordnerDazu(wo, inp) {
   const list = [...inp.files]; inp.value = ""; if (!list.length) return;
   /* Eine Auswahl = ein Ordner; der erste Teil des relativen Pfads ist der gewählte Ordner */
   const by = new Map();
-  for (const f of list) { const rel = f.webkitRelativePath || f.name, top = rel.split("/")[0]; if (IGNOR(f.name)) continue; if (!by.has(top)) by.set(top, []); by.get(top).push({ file: f, rel, name: f.name, low: f.name.toLowerCase(), size: f.size, mod: f.lastModified }); }
+  for (const f of list) { const rel = f.webkitRelativePath || f.name, top = rel.split("/")[0]; if (IGNOR(f.name)) continue; if (!by.has(top)) by.set(top, []); by.get(top).push({ file: f, rel, name: f.name, low: f.name.normalize("NFC").toLowerCase(), size: f.size, mod: f.lastModified }); }
   for (const [name, files] of by) S[wo].push({ id: "o" + (++S.nId), name, basis: "", files });
   zeigOrdner(); zustandSchritte();
 }
@@ -254,6 +275,42 @@ function fassungen(list) {
   const out = [...m.values()]; for (const g of out) g.orte.sort((a, b) => b.mod - a.mod || a.rel.localeCompare(b.rel));
   return out.sort((a, b) => b.datum - a.datum || (a.sha256 ? 0 : 1) - (b.sha256 ? 0 : 1));
 }
+/* Pfad im ZIP = Struktur der Abgabe.
+   Vorabzug: relativer Pfad ohne den gewählten Ordner. Arbeitsstand: ohne den gewählten Ordner und ohne die Stufen-Ebene.
+   Stufen-Ebene: der gewählte Ordner selbst (z. B. «02_4_koordiniert» direkt gewählt) oder die erste Ebene darunter (bis 2 Ebenen tief),
+   auf der mindestens zwei Stufen-Ordner wie «02_1_…», «02_3_…» liegen oder ein Ordner wie «…geprueft», «…koordiniert». */
+const STUFE_NR = /^\d{1,2}_\d{1,2}_/, STUFE_WORT = /(un|vor)?gepr(ue|ü)ft|koordiniert|freigegeben/i;
+const NFC = x => String(x).normalize("NFC");
+function stufenEbene(o) {
+  if (o.ebene) return o.ebene;
+  const ist = n => STUFE_NR.test(n) || STUFE_WORT.test(n);
+  let e = { tiefe: -1, namen: new Set() };
+  if (ist(NFC(o.name))) e = { tiefe: 0, namen: new Set([NFC(o.name)]) };
+  else for (let t = 1; t <= 2 && e.tiefe < 0; t++) {
+    const st = new Set();
+    for (const f of o.files) { const s = NFC(f.rel).split("/"); if (s.length > t + 1 && ist(s[t])) st.add(s[t]); }
+    if (st.size >= 2 || [...st].some(n => STUFE_WORT.test(n))) e = { tiefe: t, namen: st };
+  }
+  return (o.ebene = e);
+}
+function zielRel(f) {
+  const s = NFC(f.rel).split("/");
+  if (f.quelle === "arbeit") { const e = stufenEbene(f.ordner); if (e.tiefe > 0 && s.length > e.tiefe + 1 && e.namen.has(s[e.tiefe])) return s.slice(e.tiefe + 1).join("/"); }
+  return s.slice(1).join("/");
+}
+const ordnerVon = rel => rel.split("/").slice(0, -1).join("/");
+const oTxt = d => d ? "«" + d + "»" : "oberste Ebene";
+/* src = übernommene Datei, vz = massgebende Datei im Vorabzug, arb/vor = alle Kopien gleichen Namens */
+function zipZiel(src, vz, arb, vor) {
+  if (!src) return null;
+  const dir = ordnerVon(zielRel(vz || src)), gl = (a, b) => a.toLowerCase() === b.toLowerCase(), hinweise = [];
+  let abw = false;
+  if (vz && src !== vz) { const ad = ordnerVon(zielRel(src)); if (!gl(ad, dir)) { abw = true; hinweise.push("Unterordner weicht ab: Arbeitsstand " + oTxt(ad) + ", Abgabe " + oTxt(dir) + " – im ZIP gilt die Abgabe"); } }
+  const sonst = (l, ohne) => [...new Set(l.map(f => ordnerVon(zielRel(f))).filter(d => !ohne.some(x => gl(x, d))))];
+  const aw = sonst(arb, [dir, ordnerVon(zielRel(src))]); if (aw.length) hinweise.push("liegt im Arbeitsstand auch in " + aw.map(oTxt).join(", "));
+  const vw = sonst(vor, [dir]); if (vw.length) hinweise.push("liegt im Vorabzug auch in " + vw.map(oTxt).join(", "));
+  return { pfad: (dir ? dir + "/" : "") + NFC(src.name), abw, hinweise };
+}
 const GLEICH_ALT = 2000; /* Änderungsdaten innerhalb von 2 Sekunden gelten als gleich alt (Dateisysteme runden) */
 function auswerten(docs, alle) {
   const A = new Map(), V = new Map(), push = (m, f) => { if (!m.has(f.low)) m.set(f.low, []); m.get(f.low).push(f); };
@@ -279,14 +336,14 @@ function auswerten(docs, alle) {
     if (d.mehrfach) hinweise.push("steht " + (d.mehrfach + 1) + "× im Modellplan");
     if (!d.haupt) hinweise.push("Begleitdatei zu «" + d.zu + "»");
     const aktuell = akt ? akt.orte[0] : vz;
-    return Object.assign({}, d, { a, v, fa, fv, akt, aktuell, vz, zustand, bezug, mehr, hinweise, nFass: new Set(a.concat(v).map(f => f.sha256)).size, orte: a.concat(v).concat(kaputt) });
+    return Object.assign({}, d, { zip: zipZiel(aktuell, vz, a, v), a, v, fa, fv, akt, aktuell, vz, zustand, bezug, mehr, hinweise, nFass: new Set(a.concat(v).map(f => f.sha256)).size, orte: a.concat(v).concat(kaputt) });
   });
   /* Nicht im Modellplan: Dateien mit einem Dateityp, der im Modellplan vorkommt (IFC immer) */
   const exts = new Set(["ifc"].concat(docs.map(d => PLAN.ext(d.datei)))), planLow = new Set(docs.map(d => d.low)), basen = new Map(docs.map(d => [PLAN.base(d.datei), d.datei]));
   const nip = new Map(); let andere = 0;
   for (const f of alle) { if (planLow.has(f.low)) continue; if (!exts.has(PLAN.ext(f.name))) { andere++; continue; } push(nip, f); }
   const nipRows = [...nip.values()].map(l => { l.sort((a, b) => b.mod - a.mod); const b = basen.get(PLAN.base(l[0].name)); return { datei: l[0].name, orte: l, hinweis: b ? "gleicher Name wie «" + b + "» im Modellplan (Begleitdatei?)" : "" }; }).sort((x, y) => x.datei.localeCompare(y.datei, "de"));
-  return { rows, nip: nipRows, andere, exts: [...exts], erstellt: new Date() };
+  return { rows, nip: nipRows, andere, exts: [...exts], alle, planLow, erstellt: new Date() };
 }
 /* Pfade hängen vom Speicherort ab: sie werden beim Anzeigen und Speichern jeweils neu gebildet */
 const pfad = f => f ? vollPfad(f.ordner, f.rel) : "";
@@ -305,7 +362,7 @@ $("fH").onchange = () => { S.f.h = $("fH").value; zeigRes(); }; $("fQ").oninput 
 function sichtbar() {
   const q = S.f.q.trim().toLowerCase();
   return S.res.rows.filter(r => (!S.f.z || r.zustand === S.f.z) && (!S.f.o || r.objekt === S.f.o) && (!S.f.h || r.haupt) &&
-    (!q || [r.datei, r.objekt, r.fach].concat(r.orte.map(f => f.rel)).join(" ").toLowerCase().includes(q)));
+    (!q || [r.datei, r.objekt, r.fach, r.zip ? r.zip.pfad : ""].concat(r.orte.map(f => f.rel)).join(" ").toLowerCase().includes(q)));
 }
 const pill = r => '<span class="pill ' + ZUSTAND[r.zustand][1] + '" title="' + esc(ZUSTAND[r.zustand][2]) + '">' + esc(ZUSTAND[r.zustand][0]) + '</span>';
 function zeigRes() {
@@ -319,15 +376,17 @@ function zeigRes() {
     const i = R.indexOf(r), on = S.open.has(r.low), a = r.aktuell;
     const vz = r.vz ? fmtD(r.vz.mod) + (r.bezug === "gleich" ? ' <span class="pill p-ok">gleicher Inhalt</span>' : r.bezug === "aelter" ? ' <span class="pill p-wait">ältere Fassung</span>' : r.bezug === "neuer" ? ' <span class="pill p-bad">neuer</span>' : '') : '<span class="mut">–</span>';
     let h = '<tr class="d' + (on ? " on" : "") + '" data-i="' + i + '"><td class="dok"><b>' + esc(r.datei) + '</b><div class="small mut">' + esc([r.art, r.haupt ? "" : "Begleitdatei", r.fach].filter(Boolean).join(" · ")) + '</div>' + (r.hinweise.length ? '<div class="small" style="color:var(--wait)">' + esc(r.hinweise.join(" · ")) + '</div>' : '') + '</td>' +
-      '<td>' + esc(r.objekt) + '</td><td>' + pill(r) + '</td><td>' + (a ? esc(ortKurz(a)) + '<div class="small mut" style="overflow-wrap:anywhere">' + esc(pfad(a)) + '</div>' : '<span class="mut">–</span>') + '</td><td class="nw">' + (a ? fmtD(a.mod) + '<div class="small mut">' + fmtMB(a.size) + '</div>' : '') + '</td>' +
+      '<td>' + esc(r.objekt) + '</td><td>' + pill(r) + '</td><td>' + (a ? esc(ortKurz(a)) + '<div class="small mut" style="overflow-wrap:anywhere">' + esc(pfad(a)) + '</div>' + zipHtml(r) : '<span class="mut">–</span>') + '</td><td class="nw">' + (a ? fmtD(a.mod) + '<div class="small mut">' + fmtMB(a.size) + '</div>' : '') + '</td>' +
       '<td>' + (r.nFass || "–") + '</td><td class="nw">' + vz + '</td><td>' + r.orte.length + ' <span class="mut small">' + (on ? "▲" : "▼") + '</span></td></tr>';
     if (on) h += '<tr class="fo"><td colspan="8">' + fundHtml(r) + '</td></tr>';
     return h;
   }).join("") || '<tr><td colspan="8" class="mut">Keine Dokumente für diese Auswahl.</td></tr>';
   $("pNip").textContent = S.res.nip.length ? S.res.nip.length + " Dateinamen mit einem Dateityp aus dem Modellplan (" + S.res.exts.map(x => "." + x).join(", ") + "), die nicht im Modellplan stehen. Sie werden nicht übernommen." + (S.res.andere ? " Dazu " + PLUR(S.res.andere, "Datei", "Dateien") + " mit anderen Dateitypen (nicht aufgeführt)." : "") : "Keine." + (S.res.andere ? " (" + PLUR(S.res.andere, "Datei", "Dateien") + " mit anderen Dateitypen nicht aufgeführt.)" : "");
   $("tNip").tHead.innerHTML = S.res.nip.length ? '<tr><th>Datei</th><th>Fundorte</th><th>Neustes Datum</th><th>Hinweis</th></tr>' : "";
+  zipInfo();
   $("tNip").tBodies[0].innerHTML = S.res.nip.map(x => '<tr><td class="dok">' + esc(x.datei) + '</td><td class="small">' + x.orte.map(f => esc(quelleTxt(f) + ": " + pfad(f))).join("<br>") + '</td><td class="nw">' + fmtD(x.orte[0].mod) + '</td><td class="small">' + esc(x.hinweis) + '</td></tr>').join("");
 }
+const zipHtml = r => !r.zip ? "" : '<div class="zip">im ZIP: <code>' + esc(r.zip.pfad) + '</code>' + (r.zip.abw ? ' <span class="pill p-wait">Unterordner abweichend</span>' : '') + (r.zip.hinweise.length ? '<div style="color:var(--wait)">' + esc(r.zip.hinweise.join(" · ")) + '</div>' : '') + '</div>';
 function fundHtml(r) {
   if (!r.orte.length) return '<span class="mut">In keinem gewählten Ordner gefunden.</span>';
   const nr = new Map(r.fa.concat(r.fv).map(g => g.sha256).filter(Boolean).filter((x, i, l) => l.indexOf(x) === i).map((s, i) => [s, i + 1]));
@@ -347,8 +406,8 @@ const planStamm = () => S.planName.replace(/\.[a-z0-9]+$/i, "");
 const dt = t => t == null ? null : new Date(t);
 function blaetter() {
   const R = S.res.rows;
-  const dok = [["Dokument", "Objekt", "Fachbereich", "Art", "Haupt-/Begleitdatei", "Zustand", "Hinweise", "Aktuellste: Stufe", "Aktuellste: Pfad", "Aktuellste: geändert", "Aktuellste: Grösse (Bytes)", "Aktuellste: SHA-256", "Aktuellste: MD5", "Anzahl Fassungen", "Fundorte", "Vorabzug: Pfad", "Vorabzug: geändert", "Vorabzug: Grösse (Bytes)", "Vorabzug: SHA-256", "Vorabzug gleich wie aktuellste"]];
-  for (const r of R) { const a = r.aktuell, v = r.vz; dok.push([r.datei, r.objekt, r.fach, r.art, r.haupt ? "Hauptdatei" : "Begleitdatei zu " + r.zu, ZUSTAND[r.zustand][0], r.hinweise.join(" · "), a ? (a.stufe || quelleTxt(a)) : "", pfad(a), a ? dt(a.mod) : null, a ? a.size : null, a ? a.sha256 : "", a ? a.md5 : "", r.nFass || 0, r.orte.length, pfad(v), v ? dt(v.mod) : null, v ? v.size : null, v ? v.sha256 : "", v ? (r.bezug === "gleich" ? "ja" : "nein") : ""]); }
+  const dok = [["Dokument", "Objekt", "Fachbereich", "Art", "Haupt-/Begleitdatei", "Zustand", "Hinweise", "Aktuellste: Stufe", "Aktuellste: Pfad", "Aktuellste: geändert", "Aktuellste: Grösse (Bytes)", "Aktuellste: SHA-256", "Aktuellste: MD5", "Anzahl Fassungen", "Fundorte", "Vorabzug: Pfad", "Vorabzug: geändert", "Vorabzug: Grösse (Bytes)", "Vorabzug: SHA-256", "Vorabzug gleich wie aktuellste", "Pfad im ZIP (Struktur der Abgabe)", "Hinweis Unterordner"]];
+  for (const r of R) { const a = r.aktuell, v = r.vz; dok.push([r.datei, r.objekt, r.fach, r.art, r.haupt ? "Hauptdatei" : "Begleitdatei zu " + r.zu, ZUSTAND[r.zustand][0], r.hinweise.join(" · "), a ? (a.stufe || quelleTxt(a)) : "", pfad(a), a ? dt(a.mod) : null, a ? a.size : null, a ? a.sha256 : "", a ? a.md5 : "", r.nFass || 0, r.orte.length, pfad(v), v ? dt(v.mod) : null, v ? v.size : null, v ? v.sha256 : "", v ? (r.bezug === "gleich" ? "ja" : "nein") : "", r.zip ? r.zip.pfad : "", r.zip ? r.zip.hinweise.join(" · ") : ""]); }
   const fo = [["Dokument", "Objekt", "Quelle", "Stufe", "Pfad", "Geändert", "Grösse (Bytes)", "Aktuellste", "Vorabzug (massgebend)", "SHA-256", "MD5", "Hinweis"]];
   for (const r of R) for (const f of r.orte) fo.push([r.datei, r.objekt, quelleTxt(f), f.stufe, pfad(f), dt(f.mod), f.size, f === r.aktuell ? "ja" : "", f === r.vz ? "ja" : "", f.sha256 || "", f.md5 || "", f.fehler || ""]);
   const nip = [["Datei", "Quelle", "Stufe", "Pfad", "Geändert", "Grösse (Bytes)", "Hinweis"]];
@@ -365,7 +424,7 @@ function hochladeliste() {
 }
 $("xXls").onclick = () => {
   const b = blaetter(), wb = XLSX.utils.book_new(), add = (aoa, name, w) => { const ws = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true, dateNF: "dd\\.mm\\.yyyy hh:mm" }); ws["!cols"] = w.map(x => ({ wch: x })); ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(0, aoa.length - 1), c: aoa[0].length - 1 } }) }; XLSX.utils.book_append_sheet(wb, ws, name); };
-  add(b.dok, "Dokumente", [46, 14, 12, 10, 18, 26, 40, 18, 60, 16, 12, 20, 20, 10, 9, 60, 16, 12, 20, 12]);
+  add(b.dok, "Dokumente", [46, 14, 12, 10, 18, 26, 40, 18, 60, 16, 12, 20, 20, 10, 9, 60, 16, 12, 20, 12, 50, 50]);
   add(b.fo, "Fundorte", [46, 14, 12, 18, 70, 16, 12, 10, 10, 20, 20, 30]);
   add(b.nip, "Nicht im Modellplan", [46, 12, 18, 70, 16, 12, 40]);
   add(b.up, "Hochladeliste", [14, 46, 24, 80, 22, 16, 12, 40]);
@@ -388,6 +447,115 @@ $("xJson").onclick = () => {
     dokumente: S.res.rows.map(r => ({ datei: r.datei, objekt: r.objekt || undefined, haupt: r.haupt, zu: r.haupt ? undefined : r.zu, aktuell: fp(r.aktuell), vorabzug: fp(r.vz), zustand: r.zustand, zustandText: ZUSTAND[r.zustand][0], fassungen: r.nFass, hinweise: r.hinweise })),
     nichtImModellplan: S.res.nip.map(x => x.datei) };
   speichern(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }), "Projektuebernahme " + planStamm() + " " + dateiTag() + ".json");
+};
+
+/* ---------- Bearbeitungsordner als ZIP ---------- */
+/* Inhalt: je Dokument des Modellplans die aktuellste Datei (wie Hochladeliste), auf Wunsch auch Dateien ausserhalb des Modellplans
+   (je Name die neuste im Arbeitsstand, sonst die neuste im Vorabzug). Pfad: siehe zipZiel.
+   Weg: Kann der Browser direkt auf die Festplatte schreiben (showSaveFilePicker: Chrome, Edge), immer diesen Weg – das ZIP entsteht
+   stückweise in der gewählten Datei, auch bei vielen GB. Sonst wird es im Browser gebaut und heruntergeladen.
+   Komprimierung: Deflate nur bis KOMP_MAX und nicht für schon gepackte Dateitypen; grosse Mengen ohne Komprimierung («store»), weil das
+   viel schneller ist und das ZIP vor allem zum Kopieren in den Bearbeitungsordner dient. */
+const PROTOKOLL = "_Projektuebernahme_Protokoll.csv", KOMP_MAX = 500 * 1048576, LADEN_WARN = 1.5 * 1073741824;
+const GEPACKT = /^(zip|ifczip|7z|rar|gz|tgz|bz2|xz|jpe?g|png|gif|webp|heic|mp3|mp4|m4v|mov|avi|mkv|docx|xlsx|xlsm|pptx|dwfx|nwd|skp|rvt)$/i;
+const fmtGr = b => b >= 1073741824 ? (b / 1073741824).toLocaleString("de-CH", { maximumFractionDigits: 2 }) + " GB" : fmtMB(b);
+const fmtS = t => fmtD(t) + ":" + p2(new Date(t).getSeconds());
+function zipPlan(aus) {
+  const E = [], X = [];
+  for (const r of S.res.rows) {
+    const art = r.haupt ? "Modellplan" : "Modellplan, Begleitdatei zu «" + r.zu + "»";
+    if (!r.aktuell) { X.push({ datei: r.datei, art, zustand: ZUSTAND[r.zustand][0], hinweise: r.hinweise.slice(), grund: "nicht vorhanden – liegt in keinem gewählten Ordner" }); continue; }
+    const h = r.zip.hinweise.slice();
+    if (r.zustand === "nur_vorabzug") h.unshift("nur im Vorabzug – aus dem Vorabzug-Ordner übernommen");
+    if (r.zustand === "mehrdeutig") h.unshift("mehrere Fassungen gleich alt – übernommen ist eine davon, bitte prüfen");
+    if (r.zustand === "vorabzug_neuer") h.unshift("Vorabzug ist neuer (anderer Inhalt) – übernommen ist die Datei aus dem Arbeitsstand, bitte prüfen");
+    E.push({ f: r.aktuell, datei: r.datei, pfad: r.zip.pfad, art, zustand: ZUSTAND[r.zustand][0], hinweise: h, abw: r.zip.abw, nurV: r.zustand === "nur_vorabzug", plan: true });
+  }
+  if (aus) {
+    const exts = new Set(S.res.exts), g = new Map(), neu = (a, b) => b.mod - a.mod || a.rel.localeCompare(b.rel);
+    for (const f of S.res.alle) { if (S.res.planLow.has(f.low) || f.fehler || (aus === "typ" && !exts.has(PLAN.ext(f.name)))) continue; if (!g.has(f.low)) g.set(f.low, []); g.get(f.low).push(f); }
+    for (const l of g.values()) {
+      const arb = l.filter(f => f.quelle === "arbeit").sort(neu), vor = l.filter(f => f.quelle === "vorab").sort(neu), src = arb[0] || vor[0], z = zipZiel(src, vor[0] || null, arb, vor), h = z.hinweise.slice();
+      if (!arb.length) h.unshift("nur im Vorabzug – aus dem Vorabzug-Ordner übernommen");
+      if (arb.length > 1) h.unshift("im Arbeitsstand " + arb.length + "× vorhanden – übernommen ist die neuste");
+      E.push({ f: src, datei: src.name, pfad: z.pfad, art: "nicht im Modellplan", zustand: "nicht im Modellplan", hinweise: h, abw: z.abw, nurV: !arb.length, plan: false });
+    }
+  }
+  /* Namenskonflikte: gleicher Pfad (Gross-/Kleinschreibung egal), Name des Protokolls, oder Datei heisst wie ein Ordner im ZIP */
+  const key = e => e.pfad.toLowerCase(), ordner = new Set(), by = new Map(), drin = [];
+  for (const e of E) { const s = key(e).split("/"); for (let i = 1; i < s.length; i++) ordner.add(s.slice(0, i).join("/")); if (!by.has(key(e))) by.set(key(e), []); by.get(key(e)).push(e); }
+  for (const [k, l] of by) {
+    l.sort((a, b) => b.f.mod - a.f.mod);
+    if (k === PROTOKOLL.toLowerCase() || ordner.has(k)) { for (const e of l) X.push(Object.assign(e, { konflikt: true, grund: "Namenskonflikt: " + (ordner.has(k) ? "ein Ordner im ZIP heisst gleich" : "der Name ist für das Protokoll reserviert") + " – nicht aufgenommen" })); continue; }
+    drin.push(l[0]);
+    if (l.length > 1) { l[0].hinweise.push("Namenskonflikt: " + PLUR(l.length - 1, "weitere Datei", "weitere Dateien") + " mit demselben Pfad – übernommen ist die neuste"); for (const e of l.slice(1)) X.push(Object.assign(e, { konflikt: true, grund: "Namenskonflikt: gleicher Pfad wie die neuere Datei «" + pfad(l[0].f) + "» – nicht aufgenommen" })); }
+  }
+  drin.sort((a, b) => a.pfad.localeCompare(b.pfad, "de"));
+  return { E: drin, X, total: drin.reduce((s, e) => s + e.f.size, 0) };
+}
+function protokoll(P) {
+  const out = [["Pfad im ZIP", "Datei", "Im ZIP", "Herkunft", "Gewählter Ordner", "Stufe", "Quellpfad", "Geändert", "Grösse (Bytes)", "SHA-256", "Dokument", "Zustand", "Hinweise"]];
+  const z = (e, im, extra) => out.push([e.f ? e.pfad : "", e.datei, im, e.f ? quelleTxt(e.f) : "", e.f ? e.f.ordner.name : "", e.f ? e.f.stufe : "", e.f ? pfad(e.f) : "", e.f ? fmtS(e.f.mod) : "", e.f ? e.f.size : "", e.sha || (e.f && e.f.sha256) || "", e.art, e.zustand, extra.concat(e.hinweise).filter(Boolean).join(" · ")]);
+  for (const e of P.E) z(e, e.ok ? "ja" : "nein", e.ok ? [] : [e.fehler]);
+  for (const x of P.X) z(x, "nein", [x.grund]);
+  return out;
+}
+const zipWegPlatte = () => typeof window.showSaveFilePicker === "function";
+let kompWahl = null;
+$("xZip").onclick = () => { const zu = !$("zBox").hidden; $("zBox").hidden = zu; $("xZip").setAttribute("aria-expanded", String(!zu)); if (!zu) { zipInfo(); $("zBox").scrollIntoView({ behavior: "smooth", block: "nearest" }); } };
+$("zAus").onchange = () => zipInfo();
+$("zKomp").onchange = () => { kompWahl = $("zKomp").checked; zipInfo(); };
+function zipInfo() {
+  if (!S.res || $("zBox").hidden || S.busy) return;
+  const P = zipPlan($("zAus").value), n = f => P.E.filter(f).length, klein = P.total <= KOMP_MAX;
+  $("zKomp").disabled = !ZIP.kannDeflate || !klein; $("zKomp").checked = !$("zKomp").disabled && (kompWahl ?? true);
+  $("zKompT").textContent = !ZIP.kannDeflate ? "Komprimieren – kann dieser Browser nicht; das ZIP wird ohne Komprimierung erstellt" : klein ? "Komprimieren (kleineres ZIP, dauert etwas länger)" : "Komprimieren – nur bis " + fmtMB(KOMP_MAX) + "; diese Menge wird ohne Komprimierung erstellt (deutlich schneller)";
+  const st = S.arbeit.map(o => { const e = stufenEbene(o); return esc(o.name) + ": " + (e.tiefe === 0 ? "ist selbst ein Stufen-Ordner" : e.tiefe > 0 ? "Stufen-Ordner " + esc([...e.namen].sort().join(", ")) : "keine Stufen-Ordner erkannt – Unterordner bleiben wie im Arbeitsstand"); });
+  const pl = n(e => e.plan), au = P.E.length - pl, nk = P.X.filter(x => x.konflikt).length, nf = P.X.length - nk;
+  $("zSum").innerHTML = '<b>' + PLUR(P.E.length, "Datei", "Dateien") + ' · ' + fmtGr(P.total) + '</b> <span class="mut">(+ Protokoll)</span>' +
+    '<div class="small">' + [PLUR(pl, "Datei", "Dateien") + " aus dem Modellplan", au ? au + " ausserhalb des Modellplans" : "", n(e => e.nurV) ? n(e => e.nurV) + " nur im Vorabzug" : "", n(e => e.abw) ? '<b style="color:var(--wait)">' + PLUR(n(e => e.abw), "Datei", "Dateien") + ' mit abweichendem Unterordner</b> (die Abgabe gilt)' : "",
+      nf ? '<b style="color:var(--bad)">' + nf + ' nicht vorhanden</b> (nicht im ZIP)' : "", nk ? '<b style="color:var(--bad)">' + PLUR(nk, "Namenskonflikt", "Namenskonflikte") + '</b> (nicht im ZIP)' : ""].filter(Boolean).join(" · ") + '</div>' +
+    '<div class="small mut">Stufen-Ebene (fällt weg): ' + (st.join(" · ") || "–") + '</div>' +
+    '<div class="small mut">' + (zipWegPlatte() ? "Speichern: Sie wählen den Speicherort, das ZIP wird direkt dorthin geschrieben (geeignet auch für viele GB)." : "Speichern: Das ZIP wird im Browser gebaut und heruntergeladen.") + '</div>' +
+    (!zipWegPlatte() && P.total > LADEN_WARN ? '<div class="warn">Das ZIP wird gross (' + fmtGr(P.total) + '). Dieser Browser kann nicht direkt auf die Festplatte schreiben; der Download kann bei dieser Grösse scheitern. Besser in <b>Chrome</b> oder <b>Edge</b> öffnen.</div>' : "");
+}
+$("zStop").onclick = () => { S.stop = true; $("zProgT").textContent = "Wird abgebrochen …"; };
+$("zGo").onclick = async () => {
+  if (S.busy || !S.res) return;
+  const P = zipPlan($("zAus").value), komp = $("zKomp").checked && !$("zKomp").disabled, name = "Bearbeitungsordner " + planStamm() + " " + dateiTag() + ".zip";
+  let handle = null, senke;
+  if (zipWegPlatte()) {
+    try { handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: "ZIP-Archiv", accept: { "application/zip": [".zip"] } }] }); }
+    catch (e) { if (e && e.name === "AbortError") return; handle = null; /* nicht erlaubt: herunterladen */ }
+  }
+  $("zMsg").innerHTML = "";
+  try { senke = handle ? new ZIP.PlatteSenke(await handle.createWritable()) : new ZIP.BlobSenke(); }
+  catch (e) { $("zMsg").innerHTML = '<div class="err">Die Datei kann nicht geschrieben werden: ' + esc(e.message || e) + '</div>'; return; }
+  S.busy = true; S.stop = false; zustandSchritte(); for (const id of ["zGo", "xZip", "zAus", "zKomp"]) $(id).disabled = true; $("zStop").hidden = false; $("zProg").hidden = false;
+  const w = new ZIP.Schreiber(senke); let bytes = 0, done = 0, last = 0;
+  const zeig = (nm, jetzt) => { const t = Date.now(); if (!jetzt && t - last < 150) return; last = t; $("zProgB").style.width = (P.total ? Math.round(bytes / P.total * 100) : 100) + "%"; $("zProgT").innerHTML = "ZIP: <b>" + done + " von " + P.E.length + "</b> Dateien · " + fmtGr(bytes) + " von " + fmtGr(P.total) + (nm ? ' · <span class="mut">' + esc(nm) + '</span>' : ""); };
+  try {
+    for (const e of P.E) {
+      if (S.stop) throw new ZIP.Abbruch();
+      const h = e.f.sha256 ? null : new HASH.Doppel(); let gel = 0;
+      try {
+        await w.eintrag({ name: e.pfad, datum: e.f.mod, datei: e.f.file, deflate: komp && !GEPACKT.test(PLAN.ext(e.f.name)), abbruch: () => S.stop, beiStueck: d => { if (h) h.update(d); gel += d.length; bytes += d.length; zeig(e.pfad); } });
+        e.sha = e.f.sha256 || h.digest().sha256; e.ok = true;
+      } catch (err) { if ((err && err.abbruch) || S.stop) throw err; bytes += e.f.size - gel; e.ok = false; e.fehler = "nicht lesbar, nicht im ZIP: " + String((err && err.message) || err).slice(0, 120); }
+      done++; zeig(e.pfad);
+    }
+    await w.eintrag({ name: PROTOKOLL, datum: Date.now(), datei: new Blob([csv(protokoll(P))], { type: "text/csv" }), deflate: komp });
+    const gesamt = await w.fertig(), blob = await senke.schliess(); zeig("", true);
+    if (blob) speichern(blob, name);
+    const nOk = P.E.filter(e => e.ok).length, nBad = P.E.length - nOk;
+    $("zProgT").innerHTML = "Fertig: <b>" + PLUR(nOk, "Datei", "Dateien") + "</b> + Protokoll · ZIP " + fmtGr(gesamt) + (handle ? " · gespeichert als «" + esc(handle.name) + "»" : " · heruntergeladen als «" + esc(name) + "»");
+    $("zMsg").innerHTML = (nBad ? '<div class="warn"><b>' + PLUR(nBad, "Datei war", "Dateien waren") + ' nicht lesbar</b> und fehlen im ZIP (siehe Protokoll, Spalte «Im ZIP» = nein): ' + esc(P.E.filter(e => !e.ok).map(e => e.pfad).slice(0, 5).join(", ")) + (nBad > 5 ? " …" : "") + '</div>' : "") +
+      (P.X.length ? '<div class="hint">' + PLUR(P.X.length, "Datei steht", "Dateien stehen") + ' im Protokoll mit «Im ZIP» = nein (nicht vorhanden oder Namenskonflikt).</div>' : "");
+  } catch (err) {
+    await senke.abbrechen();
+    $("zMsg").innerHTML = (err && err.abbruch) || S.stop ? '<div class="warn">Abgebrochen – es wurde kein ZIP gespeichert.</div>' : '<div class="err">ZIP konnte nicht erstellt werden: ' + esc((err && err.message) || err) + '</div>';
+    $("zProgT").textContent = ""; $("zProg").hidden = true;
+  } finally { S.busy = false; S.stop = false; $("zStop").hidden = true; for (const id of ["zGo", "xZip", "zAus"]) $(id).disabled = false; zustandSchritte(); zipInfo(); }
 };
 zeigOrdner(); zustandSchritte();
 </script>
