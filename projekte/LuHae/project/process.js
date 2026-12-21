@@ -644,7 +644,7 @@ const PROC = {
       try { await TC.rest("comments", { method: "POST", body: { objectId: id, objectType: "TODO", description: "Diese Prüfung ist nicht mehr nötig: «" + row.datei + "» wurde bei der Einführung als Bestand übernommen (" + this.BEST[o.art] + ")." } }); } catch (e) { /* Kommentar ist nur eine Zusatzinformation */ }
       await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); })));
     return this.write({ fileId: row.key, versionId: alt ? o.fassung : row.fassung, stage: a ? a.key : "all", type: "best", value: o.art + (tag.length === 8 ? "d" + tag : "") + (o.kennung ? "k" : "") },
-      { datei: row.datei, anfangsstand: this.BEST[o.art], abgabe: a ? a.name : null, stichtag: o.stichtag || null, bemerkung: o.bemerkung || "", tcFileId: row.file.id, tcVersionId: alt ? o.tcVersionId || null : row.file.versionId, revision: alt ? o.revision || null : (typeof row.file.revision === "number" ? row.file.revision : null), fund: o.fund || null, sicherheit: o.sicherheit || null, lauf: o.lauf || null, aufgabenGeschlossen: n });
+      Object.assign({ datei: row.datei, anfangsstand: this.BEST[o.art], abgabe: a ? a.name : null, stichtag: o.stichtag || null, bemerkung: o.bemerkung || "", tcFileId: row.file.id, tcVersionId: alt ? o.tcVersionId || null : row.file.versionId, revision: alt ? o.revision || null : (typeof row.file.revision === "number" ? row.file.revision : null), fund: o.fund || null, sicherheit: o.sicherheit || null, lauf: o.lauf || null, aufgabenGeschlossen: n }, o.pu ? { projektuebernahme: o.pu } : {}));
   },
   /* Übernahme zurücknehmen: je geltendem Eintrag ein weiterer Eintrag «zur»; danach steht das Dokument wie vorher */
   async bestUndo(cfg, row, bemerkung) {
