@@ -539,7 +539,7 @@ table.clmx button.mx.dg{background:#F3F4F6;color:var(--mut);font-weight:400}
 #abNach table.abn th,#abNach table.abn td.nw{white-space:nowrap}
 #abNach table.abn td:last-child{overflow-wrap:anywhere}
 /* Bestand-Assistent: Vorschlag als Text, Sicherheit mit zwei Angaben */
-.etbl .evorx{margin-top:3px}.etbl td.esich .pill{display:inline-block;margin:0 2px 2px 0;white-space:normal}
+.etbl .evorx{margin-top:3px}.etbl .epu{color:#1c4f86;margin-top:3px}.etbl td.esich .pill{display:inline-block;margin:0 2px 2px 0;white-space:normal}
 /* Kollisionen: Umschalter «Nach Regeln» / «Frei: Modelle wählen» und freie Prüfung (viewer/clashui.js) */
 .seg.clmodus{display:flex;margin:4px 0 8px}.seg.clmodus button{flex:1;font-size:12.5px;padding:5px 8px}
 .clfsu{width:100%;box-sizing:border-box;font:inherit;font-size:12.5px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;margin:0 0 6px}

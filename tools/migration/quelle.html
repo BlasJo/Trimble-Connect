@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<!-- Quelle des Werkzeugs «Projektübernahme». Nicht direkt öffnen: tools/migration/build.sh baut daraus die eigenständige Datei Projektuebernahme.html
+     (SheetJS aus vendor/, Modellplan-Logik aus shared/plan.js und die Prüfsummen aus hash.js werden eingebettet). -->
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Kein Netz: Das Werkzeug darf nichts laden und nichts senden -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'">
+<title>Projektübernahme – Prüfung &amp; Freigabe</title>
+<style>
+:root{--ink:#1C1C1E;--mut:#636366;--line:#D1D1D6;--pan:#F2F2F7;--ok:#2D8653;--bad:#D70036;--wait:#8A5A00;--acc:#2C2C2E;--red:#D70036;--red-dark:#B0002D;--sel:#FBEBEF}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#fff}
+header{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:3px solid var(--red)}
+header h1{font-size:19px;margin:0}header .mut{font-size:13px}
+main{padding:10px 18px 40px;max-width:1500px}
+h2{font-size:15px;margin:0 0 6px;display:flex;gap:8px;align-items:center}
+h2 .n{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--red);color:#fff;font-size:13px}
+h2 .n.ok{background:var(--ok)}
+.mut{color:var(--mut)}.small{font-size:12.5px}
+.priv{background:#E3F1E9;border:1px solid #A8D5BA;border-radius:6px;padding:8px 12px;margin:10px 0;font-size:13px}
+.card{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:0 14px}
+button,select{font:inherit;padding:6px 12px;border:1px solid #8E8E93;border-radius:5px;background:#fff;color:var(--acc);cursor:pointer;max-width:100%}
+button.pri{background:var(--red);border-color:var(--red);color:#fff}button.pri:hover:not(:disabled){background:var(--red-dark)}
+button:not(.pri):hover:not(:disabled){background:var(--pan)}button:disabled{opacity:.45;cursor:default}
+button.sm{padding:2px 8px;font-size:12.5px}button.x{border:0;padding:2px 6px;color:var(--mut)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--red);outline-offset:1px}
+input[type=text],input[type=search]{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:5px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;align-items:center}
+.hint{background:var(--pan);border-radius:6px;padding:8px 12px;margin:8px 0;font-size:12.5px}
+.warn{background:#FBF3E0;border:1px solid #CC8400;border-radius:6px;padding:8px 12px;margin:8px 0;font-size:13px}
+.err{background:#FBE0E6;border:1px solid var(--bad);border-radius:6px;padding:8px 12px;margin:8px 0;font-size:13px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:left;padding:4px 7px;border-bottom:1px solid var(--line);vertical-align:top}
+.flist td{padding:3px 6px}.flist input{width:100%}
+.pill{display:inline-block;border-radius:99px;padding:1px 9px;font-size:12px;font-weight:600;white-space:nowrap}
+.p-ok{background:#E3F1E9;color:var(--ok)}.p-bad{background:#FBE0E6;color:var(--bad)}.p-wait{background:#FAEFD6;color:var(--wait)}.p-n{background:var(--pan);color:var(--mut)}
+.kpis{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.kpi{background:var(--pan);border:1px solid transparent;border-radius:6px;padding:6px 12px;text-align:left;cursor:pointer;color:var(--ink)}.kpi b{font-size:18px;display:block}
+.kpi.on{border-color:var(--red);background:var(--sel)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;align-items:center}.filters input[type=search]{min-width:220px}
+.tblwrap{overflow:auto;max-height:calc(100vh - 230px);min-height:240px;border:1px solid var(--line);border-radius:6px}
+.tblwrap th{position:sticky;top:0;background:var(--pan);z-index:1;white-space:nowrap}
+.tblwrap tbody tr.d{cursor:pointer}.tblwrap tbody tr.d:hover{background:#FAFAFC}.tblwrap tbody tr.d.on{background:var(--sel)}
+td.nw{white-space:nowrap}td.dok{min-width:260px;overflow-wrap:anywhere}
+tr.fo td{background:#FAFAFC;padding:6px 10px 10px 28px}tr.fo table{font-size:12.5px;background:#fff;border:1px solid var(--line)}
+tr.fo tr.akt td{background:#E3F1E9}tr.fo tr.vz td{background:#EEF2FA}
+code{font:12px ui-monospace,Consolas,monospace;color:var(--mut)}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--red);width:0;transition:width .2s}
+.ex{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div><h1>Projektübernahme</h1><div class="mut">Laufendes Projekt für die Extension «Prüfung &amp; Freigabe» vorbereiten: aktuellste Dateien finden, Vorabzug abgleichen</div></div></header>
+<main>
+<div class="priv"><b>Alles bleibt auf diesem Computer.</b> Das Werkzeug liest die gewählten Dateien nur hier im Browser und schickt nichts ins Internet. Es braucht keine Anmeldung und keinen Zugriff auf Trimble Connect. Fragt der Browser, ob Dateien «hochgeladen» werden dürfen, ist damit nur das Lesen hier im Browser gemeint.</div>
+
+<section class="card" id="c1">
+  <h2><span class="n" id="n1">1</span> Modellplan wählen</h2>
+  <p class="small mut" style="margin:0 0 6px">Die Excel-Datei des Modellplans. Erkannt werden dieselben Dokumente wie in der Extension (Spalte «Dateiname …», mehrere Dateien je Zeile).</p>
+  <div class="btns"><button id="bPlan">Modellplan wählen …</button><input type="file" id="iPlan" accept=".xlsx,.xlsm,.xls" hidden><span id="planInfo" class="small"></span></div>
+  <div id="planBl" hidden>
+    <div class="btns"><label>Blatt <select id="sBlatt"></select></label><span id="weitere" class="small"></span></div>
+    <div id="planSum" class="small"></div>
+  </div>
+</section>
+
+<div class="grid">
+<section class="card" id="c2">
+  <h2><span class="n" id="n2">2</span> Arbeitsstand: Ordner wählen</h2>
+  <p class="small mut" style="margin:0 0 6px">Die Ordner mit dem aktuellen Stand, z. B. <i>02_1_ungeprueft</i>, <i>02_2_vorgeprueft</i>, <i>02_3_geprueft</i>, <i>02_4_koordiniert</i> – oder deren gemeinsamer Oberordner. Unterordner werden mitgelesen. Mehrere Ordner lassen sich nacheinander hinzufügen.</p>
+  <div class="btns"><button id="bArb">Ordner hinzufügen …</button><input type="file" id="iArb" webkitdirectory directory multiple hidden></div>
+  <table class="flist" id="tArb"></table>
+</section>
+<section class="card" id="c3">
+  <h2><span class="n" id="n3">3</span> Vorabzug: Ordner wählen</h2>
+  <p class="small mut" style="margin:0 0 6px">Die lokale Kopie des Ordners, in dem der Vorabzug abgegeben wurde (aus Trimble Connect heruntergeladen oder mit Trimble Sync geholt). Freiwillig – ohne diesen Ordner gibt es keinen Abgleich mit dem Vorabzug.</p>
+  <div class="btns"><button id="bVor">Ordner hinzufügen …</button><input type="file" id="iVor" webkitdirectory directory multiple hidden>
+    <label class="small">Name der Abgabe in der Extension <input type="text" id="tAbg" value="Vorabzug" style="width:150px"></label></div>
+  <table class="flist" id="tVor"></table>
+</section>
+</div>
+<p class="small mut" style="margin:-4px 0 0"><b>Speicherort</b> (freiwillig): Der Browser verrät nur den Namen des gewählten Ordners, nicht wo er liegt. Wer einträgt, in welchem Ordner der gewählte Ordner liegt (z. B. <code>C:\Users\…\OneDrive - Firma\Projekt</code>), erhält in der Hochladeliste den vollen Pfad. <b>OneDrive/SharePoint:</b> Dateien, die nur online liegen, werden beim Lesen heruntergeladen – das kann dauern.</p>
+
+<section class="card" id="c4">
+  <h2><span class="n" id="n4">4</span> Auswerten</h2>
+  <p class="small mut" style="margin:0 0 6px">Gleiche Datei = gleicher Dateiname (Gross-/Kleinschreibung egal). Für jede Datei aus dem Modellplan und jede Datei im Vorabzug wird der Inhalt als Prüfsumme (SHA-256 und MD5) berechnet: Gleicher Inhalt gilt als gleiche Fassung, egal welches Datum. Nur bei anderem Inhalt entscheidet das Änderungsdatum, welche Fassung die aktuellste ist.</p>
+  <div class="btns"><button class="pri" id="bGo" disabled>Auswerten</button><button id="bStop" hidden>Abbrechen</button><span id="goInfo" class="small mut"></span></div>
+  <div id="prog" hidden><div class="bar"><i id="progB"></i></div><div id="progT" class="small"></div></div>
+  <div id="goMsg"></div>
+</section>
+
+<section class="card" id="c5" hidden>
+  <h2><span class="n ok">✓</span> Ergebnis</h2>
+  <div class="kpis" id="kpis"></div>
+  <div class="ex"><b>Speichern:</b>
+    <button id="xXls" title="Excel-Datei mit den Blättern Dokumente, Fundorte, Nicht im Modellplan und Hochladeliste">Übersicht als Excel</button>
+    <button id="xCsv" title="Die angezeigte Tabelle als CSV-Datei (Trennzeichen Semikolon)">Tabelle als CSV</button>
+    <button id="xUp" title="Je Dokument die aktuellste Datei mit Pfad – zum Hochladen in die neue Ordnerstruktur">Hochladeliste (CSV)</button>
+    <button class="pri" id="xJson" title="Datei für den Assistenten «Bestand übernehmen» der Extension">Importdatei für die Extension</button>
+  </div>
+  <div class="hint" style="margin-top:0">Die <b>Importdatei für die Extension</b> liest man in Trimble Connect ein: Extension «Prüfung &amp; Freigabe» › Einstellungen › Einführung im laufenden Projekt › <i>Bestand übernehmen …</i> › <i>Ergebnis der Projektübernahme einlesen …</i>. Vorher die aktuellsten Dateien gemäss Hochladeliste in die neue Ordnerstruktur hochladen.</div>
+  <div class="filters"><select id="fZ" aria-label="Zustand"></select><select id="fO" aria-label="Objekt"></select><select id="fH" aria-label="Haupt- oder Begleitdatei"><option value="">Haupt- und Begleitdateien</option><option value="h">nur Hauptdateien</option></select><input type="search" id="fQ" placeholder="Suche (Dateiname, Ordner …)" aria-label="Suche"><span id="cnt" class="small mut"></span></div>
+  <div class="tblwrap"><table id="tRes"><thead></thead><tbody></tbody></table></div>
+  <h2 style="margin-top:18px" id="hNip">Nicht im Modellplan</h2>
+  <p class="small mut" style="margin:0 0 6px" id="pNip"></p>
+  <div class="tblwrap" style="max-height:40vh;min-height:0"><table id="tNip"><thead></thead><tbody></tbody></table></div>
+</section>
+</main>
+<script>
+/*@@XLSX@@*/
+</script>
+<script>
+/*@@PLAN@@*/
+</script>
+<script>
+/*@@HASH@@*/
+</script>
+<script>
+"use strict";
+/* ---------- Grundlagen ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const p2 = n => String(n).padStart(2, "0");
+const fmtD = t => { if (t == null || !isFinite(t)) return ""; const d = new Date(t); return p2(d.getDate()) + "." + p2(d.getMonth() + 1) + "." + d.getFullYear() + " " + p2(d.getHours()) + ":" + p2(d.getMinutes()); };
+const isoTag = t => { const d = new Date(t); return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()); };
+const fmtMB = b => b >= 1048576 ? (b / 1048576).toLocaleString("de-CH", { maximumFractionDigits: 1 }) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b + " B";
+const PLUR = (n, e, m) => n + " " + (n === 1 ? e : m);
+/* Ordnerpfade: «Stufe» ist der Ordner wie 02_3_geprueft (nur zur Anzeige) */
+const stufeOf = rel => (rel.split("/").slice(0, -1).find(s => /^\d{1,2}_\d{1,2}_/.test(s)) || "");
+const IGNOR = n => /^~\$|^\.|^(thumbs\.db|desktop\.ini)$/i.test(n);
+const ZUSTAND = {
+  vorabzug_aktuell: ["Vorabzug = aktuell", "p-ok", "Die aktuellste Datei hat denselben Inhalt wie die als Vorabzug abgegebene."],
+  nach_vorabzug_geaendert: ["nach Vorabzug geändert", "p-wait", "Im Arbeitsstand liegt eine neuere Fassung (anderer Inhalt) als die als Vorabzug abgegebene."],
+  vorabzug_neuer: ["Vorabzug neuer als Arbeitsstand", "p-bad", "Der Vorabzug ist neuer als alles im Arbeitsstand und hat einen anderen Inhalt – bitte prüfen."],
+  nur_vorabzug: ["nur im Vorabzug", "p-n", "Die Datei liegt nur im Vorabzug-Ordner, nicht im Arbeitsstand."],
+  ohne_vorabzug: ["kein Vorabzug", "p-n", "Die Datei liegt im Arbeitsstand; als Vorabzug wurde sie nicht abgegeben."],
+  mehrdeutig: ["mehrere Fassungen gleich alt", "p-bad", "Mehrere Dateien mit verschiedenem Inhalt haben dasselbe Änderungsdatum – welche die aktuellste ist, bitte von Hand klären."],
+  fehlt: ["nicht vorhanden", "p-bad", "Die Datei steht im Modellplan, liegt aber in keinem der gewählten Ordner."]
+};
+const S = { wb: null, planName: "", plan: null, blatt: "", weitere: [], arbeit: [], vorab: [], cache: new Map(), res: null, busy: false, stop: false, open: new Set(), f: { z: "", o: "", h: "", q: "" }, nId: 0 };
+
+/* ---------- 1 Modellplan ---------- */
+$("bPlan").onclick = () => $("iPlan").click();
+$("iPlan").onchange = async () => {
+  const f = $("iPlan").files[0]; $("iPlan").value = ""; if (!f) return;
+  $("planInfo").textContent = "Lese " + f.name + " …";
+  try {
+    const wb = XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: "array", cellDates: true });
+    const bl = PLAN.sheets(wb); if (!bl.length) throw new Error("In keinem Blatt wurde eine Spalte «Dateiname …» gefunden.");
+    S.wb = wb; S.planName = f.name; S.blatt = bl.find(n => /modellplan/i.test(n)) || bl[0]; S.weitere = [];
+    $("planInfo").innerHTML = "<b>" + esc(f.name) + "</b>";
+    $("sBlatt").innerHTML = bl.map(n => '<option' + (n === S.blatt ? " selected" : "") + '>' + esc(n) + '</option>').join("");
+    $("weitere").innerHTML = bl.length > 1 ? 'weitere Blätter (z. B. Planliste): ' + bl.map(n => '<label style="margin-right:8px"><input type="checkbox" data-wbl="' + esc(n) + '"> ' + esc(n) + '</label>').join("") : "";
+    $("planBl").hidden = false; planLesen();
+  } catch (e) { S.wb = null; S.plan = null; $("planBl").hidden = true; $("planInfo").innerHTML = '<span class="err" style="display:inline-block;margin:0">Modellplan nicht lesbar: ' + esc(e.message || e) + '</span>'; }
+  zustandSchritte();
+};
+$("sBlatt").onchange = () => { S.blatt = $("sBlatt").value; planLesen(); zustandSchritte(); };
+$("weitere").onchange = () => { S.weitere = [...document.querySelectorAll("[data-wbl]:checked")].map(x => x.dataset.wbl); planLesen(); zustandSchritte(); };
+function planLesen() {
+  $("weitere").querySelectorAll("[data-wbl]").forEach(x => { x.disabled = x.dataset.wbl === S.blatt; if (x.disabled) x.checked = false; });
+  try { S.plan = PLAN.load(S.wb, { sheet: S.blatt, sheets: S.weitere.filter(n => n !== S.blatt) }); } catch (e) { S.plan = null; $("planSum").innerHTML = '<span class="err">' + esc(e.message || e) + '</span>'; return; }
+  const docs = planDocs(), nH = docs.filter(d => d.haupt).length;
+  $("planSum").innerHTML = '<b>' + PLUR(S.plan.items.length, "Zeile", "Zeilen") + '</b> mit Dateinamen · <b>' + PLUR(docs.length, "Datei", "Dateien") + '</b>' + (docs.length - nH ? ' (davon ' + PLUR(docs.length - nH, "Begleitdatei", "Begleitdateien") + ' wie «.dwg» neben dem PDF)' : '') +
+    ' · Objekte: ' + esc([...new Set(S.plan.items.map(i => i.objekt).filter(Boolean))].slice(0, 12).join(", ") || "–");
+}
+/* Je Dateiname des Modellplans ein Dokument (auch Begleitdateien einer Zeile, z. B. «Plan.pdf / .dwg») */
+function planDocs() {
+  const m = new Map();
+  for (const it of S.plan.items) for (const n of (it.namen && it.namen.length ? it.namen : [it.datei])) {
+    const k = n.toLowerCase();
+    if (m.has(k)) { m.get(k).mehrfach++; continue; }
+    m.set(k, { datei: n, low: k, haupt: k === it.datei.toLowerCase(), zu: it.datei, objekt: it.objekt || "", fach: it.fach || "", art: PLAN.artOf(n), blatt: it.blatt, mehrfach: 0 });
+  }
+  return [...m.values()];
+}
+
+/* ---------- 2/3 Ordner ---------- */
+$("bArb").onclick = () => $("iArb").click(); $("bVor").onclick = () => $("iVor").click();
+$("iArb").onchange = () => ordnerDazu("arbeit", $("iArb")); $("iVor").onchange = () => ordnerDazu("vorab", $("iVor"));
+function ordnerDazu(wo, inp) {
+  const list = [...inp.files]; inp.value = ""; if (!list.length) return;
+  /* Eine Auswahl = ein Ordner; der erste Teil des relativen Pfads ist der gewählte Ordner */
+  const by = new Map();
+  for (const f of list) { const rel = f.webkitRelativePath || f.name, top = rel.split("/")[0]; if (IGNOR(f.name)) continue; if (!by.has(top)) by.set(top, []); by.get(top).push({ file: f, rel, name: f.name, low: f.name.toLowerCase(), size: f.size, mod: f.lastModified }); }
+  for (const [name, files] of by) S[wo].push({ id: "o" + (++S.nId), name, basis: "", files });
+  zeigOrdner(); zustandSchritte();
+}
+function zeigOrdner() {
+  for (const [wo, t] of [["arbeit", "tArb"], ["vorab", "tVor"]]) {
+    $(t).innerHTML = S[wo].length ? '<tr><th>Ordner</th><th>Dateien</th><th>Speicherort (freiwillig)</th><th></th></tr>' + S[wo].map(o => '<tr><td><b>' + esc(o.name) + '</b></td><td class="nw">' + o.files.length + ' · ' + fmtMB(o.files.reduce((s, f) => s + f.size, 0)) + '</td><td><input type="text" data-basis="' + o.id + '" value="' + esc(o.basis) + '" placeholder="z. B. C:\\Users\\…\\Projekt" aria-label="Speicherort von ' + esc(o.name) + '"></td><td><button class="x" data-weg="' + o.id + '" title="Ordner entfernen" aria-label="Ordner ' + esc(o.name) + ' entfernen">✕</button></td></tr>').join("") : '<tr><td class="mut small">Noch kein Ordner gewählt.</td></tr>';
+  }
+}
+document.addEventListener("input", e => { const id = e.target.dataset && e.target.dataset.basis; if (!id) return; const o = S.arbeit.concat(S.vorab).find(x => x.id === id); if (o) { o.basis = e.target.value.trim(); if (S.res) zeigRes(); } });
+document.addEventListener("click", e => { const b = e.target.closest("[data-weg]"); if (!b || S.busy) return; for (const wo of ["arbeit", "vorab"]) S[wo] = S[wo].filter(o => o.id !== b.dataset.weg); zeigOrdner(); zustandSchritte(); });
+/* Voller Pfad: Speicherort (falls eingetragen) + relativer Pfad, mit dem Trennzeichen des Speicherorts */
+const vollPfad = (o, rel) => { if (!o.basis) return rel; const win = /\\/.test(o.basis) || /^[a-z]:/i.test(o.basis); return o.basis.replace(/[\\/]+$/, "") + (win ? "\\" : "/") + (win ? rel.replace(/\//g, "\\") : rel); };
+function zustandSchritte() {
+  $("n1").className = "n" + (S.plan ? " ok" : ""); $("n1").textContent = S.plan ? "✓" : "1";
+  $("n2").className = "n" + (S.arbeit.length ? " ok" : ""); $("n2").textContent = S.arbeit.length ? "✓" : "2";
+  $("n3").className = "n" + (S.vorab.length ? " ok" : ""); $("n3").textContent = S.vorab.length ? "✓" : "3";
+  $("bGo").disabled = S.busy || !S.plan || !(S.arbeit.length || S.vorab.length);
+  $("goInfo").textContent = !S.plan ? "Zuerst den Modellplan wählen." : !(S.arbeit.length || S.vorab.length) ? "Zuerst mindestens einen Ordner wählen." : S.res ? "Nach Änderungen an Ordnern oder Modellplan erneut auswerten." : "";
+}
+
+/* ---------- 4 Prüfsummen ---------- */
+const STUECK = 8 << 20; /* 8 MB je Lesevorgang: auch sehr grosse IFC-Dateien brauchen wenig Speicher */
+async function pruefsumme(f, fort) {
+  const h = new HASH.Doppel();
+  for (let pos = 0; pos < f.size; pos += STUECK) {
+    if (S.stop) throw new Error("abgebrochen");
+    const blob = f.file.slice(pos, Math.min(f.size, pos + STUECK));
+    const buf = blob.arrayBuffer ? await blob.arrayBuffer() : await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsArrayBuffer(blob); });
+    h.update(new Uint8Array(buf)); fort(buf.byteLength);
+  }
+  return h.digest();
+}
+$("bStop").onclick = () => { S.stop = true; $("progT").textContent = "Wird abgebrochen …"; };
+$("bGo").onclick = async () => {
+  if (S.busy) return; S.busy = true; S.stop = false; $("bStop").hidden = false; $("goMsg").innerHTML = ""; zustandSchritte();
+  const docs = planDocs(), byLow = new Map(docs.map(d => [d.low, d]));
+  const alle = [];
+  for (const [wo, q] of [["arbeit", "arbeit"], ["vorab", "vorab"]]) for (const o of S[wo]) for (const f of o.files) alle.push(Object.assign({}, f, { quelle: q, ordner: o, stufe: stufeOf(f.rel) }));
+  const zuRechnen = alle.filter(f => byLow.has(f.low) || f.quelle === "vorab"), total = zuRechnen.reduce((s, f) => s + f.size, 0);
+  let done = 0, bytes = 0, last = 0, fehler = 0;
+  $("prog").hidden = false;
+  const zeig = (name) => { const now = Date.now(); if (now - last < 120 && name) return; last = now; $("progB").style.width = (total ? Math.round(bytes / total * 100) : 100) + "%"; $("progT").innerHTML = "Prüfsummen: <b>" + done + " von " + zuRechnen.length + "</b> Dateien · " + fmtMB(bytes) + " von " + fmtMB(total) + (name ? ' · <span class="mut">' + esc(name) + '</span>' : ""); };
+  try {
+    for (const f of zuRechnen) {
+      if (S.stop) break;
+      const key = f.ordner.id + "|" + f.rel + "|" + f.size + "|" + f.mod;
+      if (S.cache.has(key)) Object.assign(f, S.cache.get(key));
+      else { try { const r = await pruefsumme(f, n => { bytes += n; zeig(f.name); }); Object.assign(f, r); S.cache.set(key, r); }
+        catch (e) { if (S.stop) break; f.fehler = "nicht lesbar: " + String((e && e.message) || e).slice(0, 120); fehler++; bytes += f.size; } }
+      done++; zeig(f.name); await new Promise(r => setTimeout(r, 0));
+    }
+    if (S.stop) { $("goMsg").innerHTML = '<div class="warn">Abgebrochen nach ' + done + ' von ' + zuRechnen.length + ' Dateien. Schon berechnete Prüfsummen bleiben gemerkt: «Auswerten» setzt dort fort.</div>'; return; }
+    zeig("");
+    S.res = auswerten(docs, alle); S.res.fehler = fehler;
+    $("progT").innerHTML = "Fertig: " + zuRechnen.length + " Dateien geprüft (" + fmtMB(total) + ")" + (fehler ? ' · <b style="color:var(--bad)">' + fehler + ' nicht lesbar</b>' : "") + ".";
+    if (fehler) $("goMsg").innerHTML = '<div class="warn"><b>' + PLUR(fehler, "Datei war", "Dateien waren") + ' nicht lesbar</b> (z. B. OneDrive-Datei nur online und gerade nicht erreichbar, oder gesperrt). Sie stehen in der Übersicht mit Hinweis «nicht lesbar» und zählen beim Vergleich nicht. Danach erneut «Auswerten».</div>';
+    $("c5").hidden = false; filterOptionen(); zeigRes(); $("c5").scrollIntoView({ behavior: "smooth", block: "start" });
+  } finally { S.busy = false; $("bStop").hidden = true; zustandSchritte(); }
+};
+
+/* ---------- Auswertung ---------- */
+/* Fassungen = gleicher Inhalt (SHA-256). Das Datum einer Fassung ist das neuste Änderungsdatum ihrer Kopien. */
+function fassungen(list) {
+  const m = new Map();
+  for (const f of list) { const k = f.sha256 || ("?" + f.ordner.id + f.rel); if (!m.has(k)) m.set(k, { sha256: f.sha256 || "", md5: f.md5 || "", size: f.size, datum: f.mod, orte: [] }); const g = m.get(k); g.orte.push(f); if (f.mod > g.datum) g.datum = f.mod; }
+  const out = [...m.values()]; for (const g of out) g.orte.sort((a, b) => b.mod - a.mod || a.rel.localeCompare(b.rel));
+  return out.sort((a, b) => b.datum - a.datum || (a.sha256 ? 0 : 1) - (b.sha256 ? 0 : 1));
+}
+const GLEICH_ALT = 2000; /* Änderungsdaten innerhalb von 2 Sekunden gelten als gleich alt (Dateisysteme runden) */
+function auswerten(docs, alle) {
+  const A = new Map(), V = new Map(), push = (m, f) => { if (!m.has(f.low)) m.set(f.low, []); m.get(f.low).push(f); };
+  for (const f of alle) push(f.quelle === "arbeit" ? A : V, f);
+  const rows = docs.map(d => {
+    const a = (A.get(d.low) || []).filter(f => !f.fehler), v = (V.get(d.low) || []).filter(f => !f.fehler), kaputt = (A.get(d.low) || []).concat(V.get(d.low) || []).filter(f => f.fehler);
+    const fa = fassungen(a), fv = fassungen(v), akt = fa[0] || null, vz = fv.length ? fv[0].orte[0] : null, hinweise = [];
+    const mehr = !!akt && fa.slice(1).some(g => Math.abs(g.datum - akt.datum) <= GLEICH_ALT);
+    let zustand, bezug = null;
+    if (!a.length && !v.length) zustand = "fehlt";
+    else if (!a.length) zustand = "nur_vorabzug";
+    else {
+      if (vz) {
+        if (vz.sha256 === akt.sha256) bezug = "gleich";
+        else if (fa.slice(1).some(g => g.sha256 === vz.sha256)) bezug = "aelter"; /* Vorabzug = eine ältere Fassung im Arbeitsstand: sicher geändert */
+        else bezug = akt.datum > vz.mod ? "aelter" : "neuer";
+      }
+      zustand = mehr ? "mehrdeutig" : !vz ? "ohne_vorabzug" : bezug === "gleich" ? "vorabzug_aktuell" : bezug === "aelter" ? "nach_vorabzug_geaendert" : "vorabzug_neuer";
+    }
+    if (mehr && vz) hinweise.push(bezug === "gleich" ? "Vorabzug = eine der gleich alten Fassungen" : "Vorabzug: anderer Inhalt");
+    if (fv.length > 1) hinweise.push("Im Vorabzug liegen " + fv.length + " verschiedene Fassungen; massgebend ist die neuste");
+    if (kaputt.length) hinweise.push(PLUR(kaputt.length, "Datei", "Dateien") + " nicht lesbar: " + kaputt.map(f => f.rel).join(", "));
+    if (d.mehrfach) hinweise.push("steht " + (d.mehrfach + 1) + "× im Modellplan");
+    if (!d.haupt) hinweise.push("Begleitdatei zu «" + d.zu + "»");
+    const aktuell = akt ? akt.orte[0] : vz;
+    return Object.assign({}, d, { a, v, fa, fv, akt, aktuell, vz, zustand, bezug, mehr, hinweise, nFass: new Set(a.concat(v).map(f => f.sha256)).size, orte: a.concat(v).concat(kaputt) });
+  });
+  /* Nicht im Modellplan: Dateien mit einem Dateityp, der im Modellplan vorkommt (IFC immer) */
+  const exts = new Set(["ifc"].concat(docs.map(d => PLAN.ext(d.datei)))), planLow = new Set(docs.map(d => d.low)), basen = new Map(docs.map(d => [PLAN.base(d.datei), d.datei]));
+  const nip = new Map(); let andere = 0;
+  for (const f of alle) { if (planLow.has(f.low)) continue; if (!exts.has(PLAN.ext(f.name))) { andere++; continue; } push(nip, f); }
+  const nipRows = [...nip.values()].map(l => { l.sort((a, b) => b.mod - a.mod); const b = basen.get(PLAN.base(l[0].name)); return { datei: l[0].name, orte: l, hinweis: b ? "gleicher Name wie «" + b + "» im Modellplan (Begleitdatei?)" : "" }; }).sort((x, y) => x.datei.localeCompare(y.datei, "de"));
+  return { rows, nip: nipRows, andere, exts: [...exts], erstellt: new Date() };
+}
+/* Pfade hängen vom Speicherort ab: sie werden beim Anzeigen und Speichern jeweils neu gebildet */
+const pfad = f => f ? vollPfad(f.ordner, f.rel) : "";
+const quelleTxt = f => f.quelle === "vorab" ? "Vorabzug" : "Arbeitsstand";
+const ortKurz = f => f ? (f.stufe ? f.stufe : quelleTxt(f) + " · " + f.ordner.name) : "";
+
+/* ---------- Anzeige ---------- */
+function filterOptionen() {
+  const R = S.res.rows, z = Object.keys(ZUSTAND).filter(k => R.some(r => r.zustand === k)), o = [...new Set(R.map(r => r.objekt).filter(Boolean))].sort((a, b) => a.localeCompare(b, "de"));
+  if (S.f.z && !z.includes(S.f.z)) S.f.z = ""; if (S.f.o && !o.includes(S.f.o)) S.f.o = "";
+  $("fZ").innerHTML = '<option value="">Zustand: alle</option>' + z.map(k => '<option value="' + k + '"' + (k === S.f.z ? " selected" : "") + '>' + esc(ZUSTAND[k][0]) + ' (' + R.filter(r => r.zustand === k).length + ')</option>').join("");
+  $("fO").innerHTML = '<option value="">Objekt: alle</option>' + o.map(k => '<option' + (k === S.f.o ? " selected" : "") + '>' + esc(k) + '</option>').join("");
+}
+$("fZ").onchange = () => { S.f.z = $("fZ").value; zeigRes(); }; $("fO").onchange = () => { S.f.o = $("fO").value; zeigRes(); };
+$("fH").onchange = () => { S.f.h = $("fH").value; zeigRes(); }; $("fQ").oninput = () => { S.f.q = $("fQ").value; zeigRes(); };
+function sichtbar() {
+  const q = S.f.q.trim().toLowerCase();
+  return S.res.rows.filter(r => (!S.f.z || r.zustand === S.f.z) && (!S.f.o || r.objekt === S.f.o) && (!S.f.h || r.haupt) &&
+    (!q || [r.datei, r.objekt, r.fach].concat(r.orte.map(f => f.rel)).join(" ").toLowerCase().includes(q)));
+}
+const pill = r => '<span class="pill ' + ZUSTAND[r.zustand][1] + '" title="' + esc(ZUSTAND[r.zustand][2]) + '">' + esc(ZUSTAND[r.zustand][0]) + '</span>';
+function zeigRes() {
+  if (!S.res) return; const R = S.res.rows, n = k => R.filter(r => r.zustand === k).length;
+  const kp = [["", "Dokumente im Modellplan", R.length], ["gefunden", "gefunden", R.filter(r => r.zustand !== "fehlt").length]].concat(Object.keys(ZUSTAND).map(k => [k, ZUSTAND[k][0], n(k)]).filter(x => x[2] || ["vorabzug_aktuell", "nach_vorabzug_geaendert", "fehlt"].includes(x[0])));
+  $("kpis").innerHTML = kp.map(k => '<button class="kpi' + (k[0] && k[0] === S.f.z ? " on" : "") + '" data-kz="' + (k[0] === "gefunden" ? "" : k[0]) + '"><b' + (ZUSTAND[k[0]] && ["p-bad"].includes(ZUSTAND[k[0]][1]) && k[2] ? ' style="color:var(--bad)"' : '') + '>' + k[2] + '</b><span class="small mut">' + esc(k[1]) + '</span></button>').join("") +
+    '<button class="kpi" data-kz="nip"><b>' + S.res.nip.length + '</b><span class="small mut">nicht im Modellplan</span></button>';
+  const vis = sichtbar(); $("cnt").textContent = vis.length + " von " + R.length + " angezeigt";
+  $("tRes").tHead.innerHTML = '<tr><th>Dokument</th><th>Objekt</th><th>Zustand</th><th>Aktuellste Fassung</th><th>Datum</th><th>Fassungen</th><th>Vorabzug</th><th>Fundorte</th></tr>';
+  $("tRes").tBodies[0].innerHTML = vis.map(r => {
+    const i = R.indexOf(r), on = S.open.has(r.low), a = r.aktuell;
+    const vz = r.vz ? fmtD(r.vz.mod) + (r.bezug === "gleich" ? ' <span class="pill p-ok">gleicher Inhalt</span>' : r.bezug === "aelter" ? ' <span class="pill p-wait">ältere Fassung</span>' : r.bezug === "neuer" ? ' <span class="pill p-bad">neuer</span>' : '') : '<span class="mut">–</span>';
+    let h = '<tr class="d' + (on ? " on" : "") + '" data-i="' + i + '"><td class="dok"><b>' + esc(r.datei) + '</b><div class="small mut">' + esc([r.art, r.haupt ? "" : "Begleitdatei", r.fach].filter(Boolean).join(" · ")) + '</div>' + (r.hinweise.length ? '<div class="small" style="color:var(--wait)">' + esc(r.hinweise.join(" · ")) + '</div>' : '') + '</td>' +
+      '<td>' + esc(r.objekt) + '</td><td>' + pill(r) + '</td><td>' + (a ? esc(ortKurz(a)) + '<div class="small mut" style="overflow-wrap:anywhere">' + esc(pfad(a)) + '</div>' : '<span class="mut">–</span>') + '</td><td class="nw">' + (a ? fmtD(a.mod) + '<div class="small mut">' + fmtMB(a.size) + '</div>' : '') + '</td>' +
+      '<td>' + (r.nFass || "–") + '</td><td class="nw">' + vz + '</td><td>' + r.orte.length + ' <span class="mut small">' + (on ? "▲" : "▼") + '</span></td></tr>';
+    if (on) h += '<tr class="fo"><td colspan="8">' + fundHtml(r) + '</td></tr>';
+    return h;
+  }).join("") || '<tr><td colspan="8" class="mut">Keine Dokumente für diese Auswahl.</td></tr>';
+  $("pNip").textContent = S.res.nip.length ? S.res.nip.length + " Dateinamen mit einem Dateityp aus dem Modellplan (" + S.res.exts.map(x => "." + x).join(", ") + "), die nicht im Modellplan stehen. Sie werden nicht übernommen." + (S.res.andere ? " Dazu " + PLUR(S.res.andere, "Datei", "Dateien") + " mit anderen Dateitypen (nicht aufgeführt)." : "") : "Keine." + (S.res.andere ? " (" + PLUR(S.res.andere, "Datei", "Dateien") + " mit anderen Dateitypen nicht aufgeführt.)" : "");
+  $("tNip").tHead.innerHTML = S.res.nip.length ? '<tr><th>Datei</th><th>Fundorte</th><th>Neustes Datum</th><th>Hinweis</th></tr>' : "";
+  $("tNip").tBodies[0].innerHTML = S.res.nip.map(x => '<tr><td class="dok">' + esc(x.datei) + '</td><td class="small">' + x.orte.map(f => esc(quelleTxt(f) + ": " + pfad(f))).join("<br>") + '</td><td class="nw">' + fmtD(x.orte[0].mod) + '</td><td class="small">' + esc(x.hinweis) + '</td></tr>').join("");
+}
+function fundHtml(r) {
+  if (!r.orte.length) return '<span class="mut">In keinem gewählten Ordner gefunden.</span>';
+  const nr = new Map(r.fa.concat(r.fv).map(g => g.sha256).filter(Boolean).filter((x, i, l) => l.indexOf(x) === i).map((s, i) => [s, i + 1]));
+  return '<table><tr><th>Quelle</th><th>Stufe</th><th>Pfad</th><th>Geändert</th><th>Grösse</th><th>Fassung</th><th>SHA-256</th><th>MD5</th></tr>' + r.orte.slice().sort((a, b) => (a.quelle === b.quelle ? 0 : a.quelle === "arbeit" ? -1 : 1) || b.mod - a.mod).map(f =>
+    '<tr class="' + (f === r.aktuell ? "akt" : f === r.vz ? "vz" : "") + '"><td class="nw">' + quelleTxt(f) + (f === r.aktuell ? ' <span class="pill p-ok">aktuellste</span>' : '') + (f === r.vz ? ' <span class="pill p-n">Vorabzug</span>' : '') + '</td><td>' + esc(f.stufe || "–") + '</td><td style="overflow-wrap:anywhere">' + esc(pfad(f)) + '</td><td class="nw">' + fmtD(f.mod) + '</td><td class="nw">' + fmtMB(f.size) + '</td><td>' + (f.fehler ? '<span style="color:var(--bad)">' + esc(f.fehler) + '</span>' : nr.get(f.sha256) || "") + '</td><td><code title="' + esc(f.sha256 || "") + '">' + esc((f.sha256 || "").slice(0, 12)) + '</code></td><td><code title="' + esc(f.md5 || "") + '">' + esc((f.md5 || "").slice(0, 12)) + '</code></td></tr>').join("") + '</table>' +
+    '<div class="small mut" style="margin-top:4px">Fassung 1, 2 … = verschiedene Inhalte (gleiche Nummer = gleicher Inhalt). ' + esc(ZUSTAND[r.zustand][2]) + '</div>';
+}
+document.addEventListener("click", e => {
+  const k = e.target.closest("[data-kz]"); if (k) { if (k.dataset.kz === "nip") { $("hNip").scrollIntoView({ behavior: "smooth" }); return; } S.f.z = S.f.z === k.dataset.kz ? "" : k.dataset.kz; filterOptionen(); zeigRes(); return; }
+  const tr = e.target.closest("#tRes tr.d"); if (!tr) return; const r = S.res.rows[+tr.dataset.i]; S.open.has(r.low) ? S.open.delete(r.low) : S.open.add(r.low); zeigRes();
+});
+
+/* ---------- Speichern ---------- */
+function speichern(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
+const dateiTag = () => isoTag(S.res.erstellt) + "_" + p2(S.res.erstellt.getHours()) + p2(S.res.erstellt.getMinutes());
+const planStamm = () => S.planName.replace(/\.[a-z0-9]+$/i, "");
+const dt = t => t == null ? null : new Date(t);
+function blaetter() {
+  const R = S.res.rows;
+  const dok = [["Dokument", "Objekt", "Fachbereich", "Art", "Haupt-/Begleitdatei", "Zustand", "Hinweise", "Aktuellste: Stufe", "Aktuellste: Pfad", "Aktuellste: geändert", "Aktuellste: Grösse (Bytes)", "Aktuellste: SHA-256", "Aktuellste: MD5", "Anzahl Fassungen", "Fundorte", "Vorabzug: Pfad", "Vorabzug: geändert", "Vorabzug: Grösse (Bytes)", "Vorabzug: SHA-256", "Vorabzug gleich wie aktuellste"]];
+  for (const r of R) { const a = r.aktuell, v = r.vz; dok.push([r.datei, r.objekt, r.fach, r.art, r.haupt ? "Hauptdatei" : "Begleitdatei zu " + r.zu, ZUSTAND[r.zustand][0], r.hinweise.join(" · "), a ? (a.stufe || quelleTxt(a)) : "", pfad(a), a ? dt(a.mod) : null, a ? a.size : null, a ? a.sha256 : "", a ? a.md5 : "", r.nFass || 0, r.orte.length, pfad(v), v ? dt(v.mod) : null, v ? v.size : null, v ? v.sha256 : "", v ? (r.bezug === "gleich" ? "ja" : "nein") : ""]); }
+  const fo = [["Dokument", "Objekt", "Quelle", "Stufe", "Pfad", "Geändert", "Grösse (Bytes)", "Aktuellste", "Vorabzug (massgebend)", "SHA-256", "MD5", "Hinweis"]];
+  for (const r of R) for (const f of r.orte) fo.push([r.datei, r.objekt, quelleTxt(f), f.stufe, pfad(f), dt(f.mod), f.size, f === r.aktuell ? "ja" : "", f === r.vz ? "ja" : "", f.sha256 || "", f.md5 || "", f.fehler || ""]);
+  const nip = [["Datei", "Quelle", "Stufe", "Pfad", "Geändert", "Grösse (Bytes)", "Hinweis"]];
+  for (const x of S.res.nip) for (const f of x.orte) nip.push([x.datei, quelleTxt(f), f.stufe, pfad(f), dt(f.mod), f.size, x.hinweis]);
+  return { dok, fo, nip, up: hochladeliste() };
+}
+function hochladeliste() {
+  const out = [["Objekt", "Dokument", "Zustand", "Hochzuladende Datei (Pfad)", "Stufe/Ordner", "Geändert", "Grösse (Bytes)", "Hinweis"]];
+  for (const r of S.res.rows.slice().sort((a, b) => a.objekt.localeCompare(b.objekt, "de") || a.datei.localeCompare(b.datei, "de"))) {
+    const a = r.aktuell; if (!a) continue;
+    out.push([r.objekt, r.datei, ZUSTAND[r.zustand][0], pfad(a), a.stufe || (quelleTxt(a) + " · " + a.ordner.name), dt(a.mod), a.size, [r.zustand === "mehrdeutig" ? "gleich alte Fassungen: bitte von Hand wählen" : "", r.zustand === "vorabzug_neuer" ? "Vorabzug ist neuer – prüfen, welche Datei gilt" : "", r.zustand === "nur_vorabzug" ? "nur im Vorabzug vorhanden" : ""].filter(Boolean).join(" · ")]);
+  }
+  return out;
+}
+$("xXls").onclick = () => {
+  const b = blaetter(), wb = XLSX.utils.book_new(), add = (aoa, name, w) => { const ws = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true, dateNF: "dd\\.mm\\.yyyy hh:mm" }); ws["!cols"] = w.map(x => ({ wch: x })); ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(0, aoa.length - 1), c: aoa[0].length - 1 } }) }; XLSX.utils.book_append_sheet(wb, ws, name); };
+  add(b.dok, "Dokumente", [46, 14, 12, 10, 18, 26, 40, 18, 60, 16, 12, 20, 20, 10, 9, 60, 16, 12, 20, 12]);
+  add(b.fo, "Fundorte", [46, 14, 12, 18, 70, 16, 12, 10, 10, 20, 20, 30]);
+  add(b.nip, "Nicht im Modellplan", [46, 12, 18, 70, 16, 12, 40]);
+  add(b.up, "Hochladeliste", [14, 46, 24, 80, 22, 16, 12, 40]);
+  speichern(new Blob([XLSX.write(wb, { type: "array", bookType: "xlsx", cellDates: true })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "Projektuebernahme " + planStamm() + " " + dateiTag() + ".xlsx");
+};
+const csv = aoa => "\ufeff" + aoa.map(r => r.map(c => { const s = c instanceof Date ? fmtD(c.getTime()) : String(c ?? ""); return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(";")).join("\r\n");
+$("xCsv").onclick = () => {
+  const aoa = [["Dokument", "Objekt", "Zustand", "Aktuellste: Stufe", "Aktuellste: Pfad", "Aktuellste: geändert", "Fassungen", "Vorabzug: geändert", "Vorabzug gleich", "Fundorte", "Hinweise"]];
+  for (const r of sichtbar()) aoa.push([r.datei, r.objekt, ZUSTAND[r.zustand][0], r.aktuell ? r.aktuell.stufe || quelleTxt(r.aktuell) : "", pfad(r.aktuell), r.aktuell ? dt(r.aktuell.mod) : "", r.nFass || 0, r.vz ? dt(r.vz.mod) : "", r.vz ? (r.bezug === "gleich" ? "ja" : "nein") : "", r.orte.length, r.hinweise.join(" · ")]);
+  speichern(new Blob([csv(aoa)], { type: "text/csv;charset=utf-8" }), "Projektuebernahme Tabelle " + dateiTag() + ".csv");
+};
+$("xUp").onclick = () => speichern(new Blob([csv(hochladeliste())], { type: "text/csv;charset=utf-8" }), "Hochladeliste " + planStamm() + " " + dateiTag() + ".csv");
+/* Importdatei für die Extension (Format «pf-projektuebernahme», Version 1 – siehe project/app.js, einfImport) */
+const fp = f => f ? { name: f.name, datum: new Date(f.mod).toISOString(), groesse: f.size, sha256: f.sha256 || "", md5: f.md5 || "", pfad: pfad(f), stufe: f.stufe || "", quelle: f.quelle === "vorab" ? "vorabzug" : "arbeitsstand" } : null;
+$("xJson").onclick = () => {
+  const out = { format: "pf-projektuebernahme", version: 1, erstellt: S.res.erstellt.toISOString(), werkzeug: "Projektuebernahme.html",
+    modellplan: { name: S.planName, blatt: S.blatt, weitere: S.weitere },
+    abgabe: $("tAbg").value.trim(),
+    ordner: { arbeitsstand: S.arbeit.map(o => ({ name: o.name, speicherort: o.basis })), vorabzug: S.vorab.map(o => ({ name: o.name, speicherort: o.basis })) },
+    dokumente: S.res.rows.map(r => ({ datei: r.datei, objekt: r.objekt || undefined, haupt: r.haupt, zu: r.haupt ? undefined : r.zu, aktuell: fp(r.aktuell), vorabzug: fp(r.vz), zustand: r.zustand, zustandText: ZUSTAND[r.zustand][0], fassungen: r.nFass, hinweise: r.hinweise })),
+    nichtImModellplan: S.res.nip.map(x => x.datei) };
+  speichern(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }), "Projektuebernahme " + planStamm() + " " + dateiTag() + ".json");
+};
+zeigOrdner(); zustandSchritte();
+</script>
+</body>
+</html>

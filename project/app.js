@@ -224,7 +224,7 @@ function verLines(r) {
   for (const v of S.revList[r.file.id] || []) { if (v.keys.some(k => isCurF(r, k))) { if (v.n !== r.rev) same.push(v.n); continue; } add(v.keys.find(k => olds.has(k) || evs.some(e => e.versionId === k)) || v.keys[0], v.n, v.date); }
   /* Dieselbe frühere Version kann zweimal auftauchen: einmal mit Nummer aus der Versionsliste von Trimble Connect (ohne Ereignisse), einmal aus dem Protokoll (ohne Nummer),
      wenn die Kennungen nicht übereinstimmen. Solche Paare werden zusammengelegt: älteste ohne Nummer zur niedrigsten Nummer ohne Ereignisse. */
-  { const hat = f => evs.some(e => e.versionId === f), first = f => Math.min(...evs.filter(e => e.versionId === f).map(e => e.ts)), un = [...olds.values()].filter(o => !o.rev && hat(o.f)).sort((x, y) => first(x.f) - first(y.f)), num = [...olds.values()].filter(o => o.rev && !hat(o.f)).sort((x, y) => x.rev - y.rev);
+  { const hat = f => evs.some(e => e.versionId === f), first = f => Math.min(...evs.filter(e => e.versionId === f).map(e => e.ts)), un = [...olds.values()].filter(o => !o.rev && hat(o.f) && !/^pu:/.test(o.f)) /* «pu:…» = Fassung aus der Projektübernahme, gibt es in Trimble Connect nicht */.sort((x, y) => first(x.f) - first(y.f)), num = [...olds.values()].filter(o => o.rev && !hat(o.f)).sort((x, y) => x.rev - y.rev);
     for (let i = 0; i < Math.min(un.length, num.length); i++) { olds.delete(un[i].f); olds.delete(num[i].f); olds.set(un[i].f, { f: un[i].f, rev: num[i].rev, date: num[i].date || un[i].date }); } }
   const abOf = f => list.filter(a => { const x = a.done ? a.done.versionId : a.pin ? a.pin.f : null; return x === f; });
   const out = [{ cur: true, whole: !ab, same: same.sort((x, y) => x - y) }];
@@ -530,7 +530,7 @@ async function logHtml(row) {
     const ag = "«" + abName(e.stage) + "»";
     if (e.type === "best") { const art = PROC.bestArt(e);
       if (art === "zur") return ["Übernahme zurückgenommen von " + nameOf(e.user) + " am " + fmtDate(e.ts) + (c.zurueckgenommen ? ": " + c.zurueckgenommen : ""), "", c.bemerkung ? "«" + c.bemerkung + "»" : "", null];
-      return ["Bestand übernommen von " + nameOf(e.user) + " am " + fmtDate(e.ts) + ": " + (PROC.BEST[art] || art) + (art !== "nicht" && c.abgabe ? " für «" + c.abgabe + "»" : ""), "Bestand", [c.bemerkung ? "«" + c.bemerkung + "»" : "", PROC.bestDatum(e) ? "Stichtag " + PROC.bestDatum(e) : "", c.fund && c.fund.pfad ? "Kopie gefunden in " + c.fund.pfad : ""].filter(Boolean).join(" · "), null]; }
+      return ["Bestand übernommen von " + nameOf(e.user) + " am " + fmtDate(e.ts) + ": " + (PROC.BEST[art] || art) + (art !== "nicht" && c.abgabe ? " für «" + c.abgabe + "»" : ""), "Bestand", [c.bemerkung ? "«" + c.bemerkung + "»" : "", PROC.bestDatum(e) ? "Stichtag " + PROC.bestDatum(e) : "", c.fund && c.fund.pfad ? "Kopie gefunden in " + c.fund.pfad : "", c.projektuebernahme ? "aus der Projektübernahme" + (c.projektuebernahme.vorabzug && c.projektuebernahme.vorabzug.pfad ? " (Vorabzug: " + c.projektuebernahme.vorabzug.pfad + ")" : "") + (c.projektuebernahme.vergleich === "groesse" ? ", nur Name und Grösse verglichen" : "") : ""].filter(Boolean).join(" · "), null]; }
     if (e.type === "notify" && e.stage === "wahl") return ["Aufgabe «Abgabe wählen» erstellt", "", Object.keys(c.todos || {}).map(nameOf).join(", "), null];
     if (e.type === "todos" && e.stage === "wahl") return ["Aufgabe «Abgabe wählen» geschlossen", "", "", null];
     if (e.type === "arel") return ["Für " + ag + " freigegeben", "", "", null];
@@ -2918,11 +2918,91 @@ async function einfVersOf(file) {
 }
 const EINF_ART = [["abg", "abgegeben (Bestand)"], ["frei", "freigegeben (Bestand)"], ["pruef", "normal prüfen"], ["nicht", "aus der Prüfung nehmen"]];
 /* Vorschlag als Text («Vorschlag: abgegeben (Bestand) · Vorabzug») */
-const einfVorTxt = x => { const v = x.vor || {}, l = []; if (v.alt && v.alt.art === "abg") l.push("Version " + VNR(v.alt.rev) + ": " + EINF_ART[0][1] + " · " + abName(v.alt.abgKey)); if (v.art) l.push((v.alt ? "Version " + VNR(x.r.rev || 1) + ": " : "") + ((EINF_ART.find(a => a[0] === v.art) || [])[1] || v.art) + ((v.art === "abg" || (v.art === "frei" && v.abgKey && !v.alt)) && v.abgKey ? " · " + abName(v.abgKey) : "")); return l.join(" / "); };
+const einfVorTxt = x => { const v = x.vor || {}, l = []; if (v.alt && v.alt.art === "abg") l.push(einfAltLbl(v.alt) + ": " + EINF_ART[0][1] + " · " + abName(v.alt.abgKey)); if (v.art) l.push((v.alt ? "Version " + VNR(x.r.rev || 1) + ": " : "") + ((EINF_ART.find(a => a[0] === v.art) || [])[1] || v.art) + ((v.art === "abg" || (v.art === "frei" && v.abgKey && !v.alt)) && v.abgKey ? " · " + abName(v.abgKey) : "")); return l.join(" / "); };
 /* Entspricht die Wahl dem Vorschlag? */
 const einfWieVor = x => { const v = x.vor || {}; return x.art === v.art && (x.art !== "abg" || x.abgKey === v.abgKey) && (!x.alt || (x.alt.art || "") === ((v.alt && v.alt.art) || "")); };
 /* Vorschlag setzen (Knopf in der Zeile oder Sammeländerung) */
 const einfVorSetzen = x => { const v = x.vor || {}; x.art = v.art; if (v.abgKey) x.abgKey = v.abgKey; if (x.alt) { x.alt.art = (v.alt && v.alt.art) || ""; if (v.alt && v.alt.abgKey) x.alt.abgKey = v.alt.abgKey; } x.manuell = true; };
+/* ---- Ergebnis der Projektübernahme (Werkzeug tools/migration/Projektuebernahme.html) einlesen ----
+   Format «pf-projektuebernahme», Version 1: { format, version, erstellt, modellplan: { name }, abgabe: Name der Vorabzug-Abgabe oder leer,
+   dokumente: [{ datei, objekt?, haupt, aktuell: Fundort | null, vorabzug: Fundort | null, zustand, zustandText }] }, Fundort = { name, datum (ISO), groesse, sha256, md5, pfad }.
+   Zugeordnet wird über den Dateinamen (Gross-/Kleinschreibung egal). Der Vorschlag im Assistenten wird vorbelegt; gespeichert wird erst im letzten Schritt. */
+const PU = {
+  FORMAT: "pf-projektuebernahme", VERSION: 1,
+  /* Fingerabdruck von Trimble Connect (Feld hash): Trimble nennt die Art nicht. Erkannt werden MD5 und SHA-256, hexadezimal oder Base64; sonst «nicht vergleichbar» */
+  art(h) { h = String(h || "").trim(); return /^[0-9a-f]{32}$/i.test(h) ? "md5" : /^[0-9a-f]{64}$/i.test(h) ? "sha256" : /^[A-Za-z0-9+/]{22}==$/.test(h) ? "md5b64" : /^[A-Za-z0-9+/]{43}=$/.test(h) ? "sha256b64" : ""; },
+  b64(hex) { let s = ""; for (let i = 0; i + 1 < hex.length; i += 2) s += String.fromCharCode(parseInt(hex.substr(i, 2), 16)); return btoa(s); },
+  /* Ergebnis { gleich: true | false | null, art: "hash" (Inhalt verglichen) | "groesse" (nur Name und Grösse) | "" } */
+  vergleich(hash, size, fp) {
+    if (!fp) return { gleich: null, art: "" };
+    const a = this.art(hash), h = String(hash || "").trim();
+    if (a) { const ref = a === "md5" ? fp.md5 : a === "sha256" ? fp.sha256 : a === "md5b64" ? fp.md5 && this.b64(fp.md5) : fp.sha256 && this.b64(fp.sha256);
+      if (ref) return { gleich: a.endsWith("b64") ? ref === h : ref.toLowerCase() === h.toLowerCase(), art: "hash" }; }
+    if (size != null && fp.groesse != null) return { gleich: Number(size) === Number(fp.groesse), art: "groesse" };
+    return { gleich: null, art: "" };
+  },
+  lesen(text) {
+    let d; try { d = JSON.parse(text); } catch (e) { throw new Error("Die Datei ist kein gültiges Ergebnis der Projektübernahme (kein JSON)."); }
+    if (!d || d.format !== this.FORMAT || !Array.isArray(d.dokumente)) throw new Error("Die Datei ist kein Ergebnis der Projektübernahme (Format «" + this.FORMAT + "» erwartet).");
+    if (!(d.version >= 1)) throw new Error("Unbekannte Version der Importdatei.");
+    if (d.version > this.VERSION) throw new Error("Die Importdatei stammt von einem neueren Werkzeug (Version " + d.version + "). Bitte die Extension aktualisieren.");
+    return d;
+  }
+};
+const einfAltLbl = a => a.extern ? "Frühere Fassung (Vorabzug)" : "Version " + VNR(a.rev) + (a.unbekannt ? " (vermutet)" : "");
+/* Datei gewählt: lesen, Dokumente den Zeilen des Modellplans zuordnen, Abgabe vorschlagen */
+async function einfImpDatei(inp) {
+  const f = inp.files && inp.files[0]; inp.value = ""; if (!f) return;
+  try {
+    const d = PU.lesen(await f.text()), rows = S.rows.filter(r => !r.mit), by = new Map(rows.map(r => [r.datei.toLowerCase(), r])), docs = new Map();
+    let ohne = 0, begl = 0;
+    for (const x of d.dokumente) { const k = String(x.datei || "").toLowerCase(); if (!k) continue; if (by.has(k)) docs.set(k, x); else if (x.haupt === false) begl++; else ohne++; }
+    const abg = PROC.abgaben(S.cfg), low = s => String(s || "").trim().toLowerCase();
+    const a = abg.find(x => d.abgabe && low(x.name) === low(d.abgabe)) || abg.find(x => low(x.name) === "vorabzug") || abg[0] || null;
+    W.imp = { datei: f.name, d, docs, ohne, begl, abgKey: a ? a.key : "", nVor: [...docs.values()].filter(x => x.vorabzug).length };
+  } catch (e) { W.imp = null; einfImpBox(String((e && e.message) || e)); return; }
+  einfImpBox();
+}
+function einfImpBox(fehler) {
+  const el = $("eImpBox"); if (!el) return; const m = W.imp, abg = PROC.abgaben(S.cfg);
+  el.innerHTML = '<div class="btns" style="margin:0"><button class="sm" id="eImp" type="button">' + (m ? "Andere Datei einlesen …" : "Ergebnis der Projektübernahme einlesen …") + '</button><input type="file" id="eImpF" accept=".json,application/json" hidden>' + (m ? '<button class="sm" id="eImpX" type="button">Entfernen</button>' : '') + '</div>' +
+    (fehler ? '<div class="hint abwarn small">' + esc(fehler) + '</div>' : '') +
+    (m ? '<div class="small" id="eImpInfo" style="margin-top:6px"><b>' + esc(m.datei) + '</b>' + (m.d.erstellt ? ' · erstellt ' + fmtDate(m.d.erstellt) : '') + (m.d.modellplan && m.d.modellplan.name ? ' · Modellplan «' + esc(m.d.modellplan.name) + '»' : '') + '<br>' +
+      m.docs.size + (m.docs.size === 1 ? " Dokument" : " Dokumente") + ' zugeordnet, davon ' + m.nVor + ' im Vorabzug' + (m.ohne ? ' · <span class="abw">' + m.ohne + ' nicht im Modellplan der Extension</span> (' + (m.ohne === 1 ? 'wird' : 'werden') + ' nicht übernommen)' : '') + (m.begl ? ' · ' + m.begl + (m.begl === 1 ? ' Begleitdatei (folgt ihrem Hauptdokument)' : ' Begleitdateien (folgen ihrem Hauptdokument)') : '') + '</div>' +
+      (abg.length ? '<div style="margin-top:6px"><label class="small">Der Vorabzug-Ordner entspricht der Abgabe <select id="eImpAbg" aria-label="Abgabe des Vorabzugs" style="width:auto;max-width:260px">' + abg.map(a => '<option value="' + esc(a.key) + '"' + (a.key === m.abgKey ? " selected" : "") + '>' + esc(a.name || "Abgabe") + '</option>').join("") + '</select></label></div>'
+        : '<div class="hint abwarn small">Es sind keine Abgaben eingerichtet: Der Vorabzug kann nicht als abgegeben übernommen werden. Die Hinweise aus der Projektübernahme erscheinen trotzdem.</div>') : '');
+}
+/* Vorschlag aus der Projektübernahme je Dokument (nach dem üblichen Vorschlag; überschreibt ihn nur, wo ein Vorabzug vorliegt) */
+async function einfImpAnwenden(say) {
+  const m = W.imp, abgAll = PROC.abgaben(S.cfg), abgA = abgAll.find(a => a.key === m.abgKey), tt = iso => { const t = Date.parse(iso); return isFinite(t) ? fmtDate(t).slice(0, 10) : ""; };
+  let k = 0;
+  for (const x of W.rows) {
+    const d = m.docs.get(x.r.datei.toLowerCase()); if (!d || x.done) continue;
+    x.pu = { text: d.zustandText || d.zustand || "", zustand: d.zustand || "" };
+    if (!x.r.file) { x.pu.hochladen = true; continue; } /* noch nicht in Trimble Connect: erst hochladen, nichts übernehmen */
+    const vz = d.vorabzug; if (!vz || !abgA) continue; /* ohne Vorabzug: Vorschlag wie bisher */
+    say("Projektübernahme: vergleiche … " + (++k));
+    const f = x.r.file, cmp = PU.vergleich(f.hash, f.size, vz), datum = tt(vz.datum), tag = isFinite(Date.parse(vz.datum)) ? tagIso(Date.parse(vz.datum)) : W.stichtag;
+    /* Die Abgabe des Vorabzugs muss in der Auswahl stehen, auch wenn der Modellplan für dieses Dokument keinen Termin dafür nennt (Reihenfolge wie in den Einstellungen) */
+    if (!x.abgs.some(a => a.key === abgA.key)) x.abgs = abgAll.filter(a => a.key === abgA.key || x.abgs.some(b => b.key === a.key)).map(a => x.abgs.find(b => b.key === a.key) || { key: a.key, name: a.name || "Abgabe" });
+    Object.assign(x.pu, { vergleich: cmp.art, tag, abgKey: abgA.key, info: { datei: d.datei, vorabzug: vz, vergleich: cmp.art || "keiner", zustand: d.zustand || "", importdatei: m.datei } });
+    const wie = cmp.art === "hash" ? "gleicher Inhalt (Fingerabdruck)" : "gleicher Name und gleiche Grösse – Inhalt nicht verglichen";
+    if (cmp.gleich === true) {
+      /* Unsere aktuelle Version ist die abgegebene: abgegeben (Bestand) für diese Version */
+      x.art = "abg"; x.abgKey = abgA.key; x.alt = null; x.sicher = cmp.art === "hash"; x.pu.lage = "gleich";
+      x.v = Object.assign({}, x.v, { fund: "Vorabzug vom " + datum + ": " + wie + " wie unsere Version " + VNR(x.r.rev || 1), hinweis: "", fundDatei: null, abgAbgeleitet: false, lage: "gleich" });
+      continue;
+    }
+    /* Anderer Inhalt: Der Vorabzug war eine frühere Fassung. Passt sie zu einer älteren Version in Trimble Connect, gilt der Bestand für diese; sonst für die Fassung des Vorabzugs selbst
+       (Kennung «pu:…», die es in Trimble Connect nicht gibt). Unsere aktuelle Version läuft normal durch die Prüfung – für die nächste Abgabe. */
+    const vers = await einfVersOf(f), tr = vers.find(v => !v.keys.some(q => x.r.fassungen.includes(q)) && v.keys.some(q => { const c = PU.vergleich(q, null, vz); return c.art === "hash" && c.gleich; }));
+    x.alt = tr ? { art: "abg", abgKey: abgA.key, fassung: tr.keys[0], rev: tr.n, tcVersionId: tr.versionId || null, date: tr.date }
+      : { art: "abg", abgKey: abgA.key, fassung: "pu:" + (vz.sha256 || vz.md5 || (vz.groesse + "@" + vz.datum)), rev: null, tcVersionId: null, date: vz.datum || null, extern: true };
+    const i = x.abgs.findIndex(a => a.key === abgA.key); x.art = "pruef"; x.abgKey = (x.abgs[i + 1] || x.abgs[i]).key;
+    x.sicher = cmp.art === "hash"; x.pu.lage = "frueher"; x.pu.zusatz = "Vorabzug am " + datum + " mit früherer Fassung abgegeben";
+    x.v = Object.assign({}, x.v, { fund: "Vorabzug vom " + datum + ": anderer Inhalt als unsere Version " + VNR(x.r.rev || 1) + (cmp.art === "groesse" ? " (andere Grösse; Inhalt nicht verglichen)" : cmp.art ? "" : " (nicht vergleichbar)") + (tr ? " – entspricht unserer Version " + VNR(tr.n) : " – frühere Fassung, nicht in Trimble Connect"), hinweis: "", fundDatei: null, abgAbgeleitet: false, lage: "aelter" });
+  }
+}
 let W = null;
 async function einfOpen() {
   if (!S.can.einstellungen) return;
@@ -2954,8 +3034,10 @@ function einfStep1() {
     '<div class="srow"><div class="l">Spalte im Modellplan<small>freiwillig</small></div><div><select id="eSpalte" aria-label="Spalte im Modellplan mit dem Stand bei Einführung"><option value="">– keine Spalte –</option>' + cols.map(c => '<option value="' + esc(c) + '"' + (c === W.spalte ? " selected" : "") + '>' + esc(c) + '</option>').join("") + '</select>' +
       '<div class="h">Steht in dieser Spalte der Name einer Abgabe (z. B. «' + esc((PROC.abgaben(S.cfg)[0] || {}).name || "Ausführung") + '»), gilt das Dokument dafür als abgegeben (Bestand). «freigegeben» = freigegeben (Bestand), «prüfen» = normal prüfen, «nicht» oder «-» = aus der Prüfung nehmen. Ist die Zelle leer, sucht der Assistent im Zielordner. Vorgeschlagen wird eine Spalte, deren Titel «Stand bei Einführung» enthält.</div></div></div>' +
     '<div class="srow"><div class="l">Kennungen im Explorer</div><div><div class="chk"><input type="checkbox" id="eKenn"' + (W.kennung ? " checked" : "") + (S.cfg.tags ? "" : " disabled") + '><label for="eKenn">Kennungen für den Bestand setzen («Freigegeben», «abgegeben: …»)</label></div><div class="h">' + (S.cfg.tags ? "Bei vielen Dateien dauert das einige Minuten; es läuft nach dem Übernehmen im Hintergrund. Ohne Haken bleiben die Dateien des Bestands, wie sie sind." : "Kennungen sind unter «Allgemein» ausgeschaltet.") + '</div></div></div>' +
+    '<div class="srow"><div class="l">Projektübernahme<small>freiwillig</small></div><div><div id="eImpBox"></div><div class="h">Ergebnis des Werkzeugs «Projektübernahme» (JSON-Datei vom Computer). Was als Vorabzug abgegeben wurde, wird als «abgegeben (Bestand)» vorgeschlagen – mit dem Datum des Vorabzugs. Hat unsere Datei in Trimble Connect einen anderen Inhalt, gilt der Bestand für die frühere Fassung und unsere Version läuft normal durch die Prüfung.</div></div></div>' +
     '<div class="hint small"><b>Was sonst geschieht:</b> Für den Bestand entstehen keine Aufgaben, es wird nichts kopiert und nichts am Zielordner verändert.' + (W.wieder ? ' <b>Schon einmal übernommen:</b> Im nächsten Schritt ist darum nichts vorgewählt – alles steht auf «normal prüfen», ausser Dokumenten, deren Übernahme beim letzten Mal scheiterte oder abgebrochen wurde. Der Vorschlag steht als Text daneben und lässt sich mit einem Klick setzen.' : '') + (PROC.abgaben(S.cfg).length ? '' : ' Es sind keine Abgaben eingerichtet: «abgegeben (Bestand)» steht darum nicht zur Wahl.') + '</div></div>';
   $("eFoot").innerHTML = '<span class="mut small" id="eMsg"></span><span class="sp"></span><button class="pri" id="eNext1">Weiter: Vorschlag erstellen</button>';
+  einfImpBox();
 }
 /* Vorschlag für alle Dokumente; wo eine Kopie mit anderem Inhalt liegt, werden die Versionen unserer Datei nachgeschlagen (höchstens 4 gleichzeitig) */
 async function einfVorschlag(say) {
@@ -2965,14 +3047,15 @@ async function einfVorschlag(say) {
   for (const r of rows) { const x = eins(r, null); if (x.art === "abg" && !x.abgs.length) { x.art = "frei"; x.sicher = false; } out.push(x); }
   const need = out.filter(x => x.v.brauchtVersionen && !x.done); let k = 0;
   await Promise.all([0, 1, 2, 3].map(async () => { while (need.length) { const x = need.shift(); say("Vergleiche Versionen … " + (++k)); const vers = await einfVersOf(x.r.file); Object.assign(x, eins(x.r, vers)); } }));
+  W.rows = out;
+  if (W.imp) await einfImpAnwenden(say);
   for (const x of out) { if (x.done || !x.r.file) continue;
-    x.vor = { art: x.art, abgKey: x.abgKey, alt: x.alt ? { art: x.alt.art, abgKey: x.alt.abgKey, rev: x.alt.rev } : null };
-    if (!W.wieder) continue;
+    x.vor = { art: x.art, abgKey: x.abgKey, alt: x.alt ? { art: x.alt.art, abgKey: x.alt.abgKey, rev: x.alt.rev, extern: x.alt.extern } : null };
+    if (!W.wieder || (x.pu && x.pu.lage)) continue; /* Vorschlag aus der Projektübernahme: auch beim zweiten Öffnen vorgewählt (ausdrücklich eingelesen) */
     const g = W.gesch.get(x.r.key);
     if (g) { x.gescheitert = g.abgebrochen ? "abgebrochen" : "gescheitert"; if (g.art) x.art = g.art; if (g.abgKey) x.abgKey = g.abgKey; if (x.alt) x.alt.art = g.altArt || ""; }
     else { x.art = "pruef"; if (x.alt) x.alt.art = ""; }
   }
-  W.rows = out;
 }
 /* «Inhalt bitte prüfen»: der Inhalt ist nicht sicher erkannt. «Abgabe nach Termin»: die Abgabe ist nur aus dem Termin abgeleitet. Beides entfällt, wenn von Hand gewählt. */
 const einfUnsicher = x => !x.done && x.r.file && x.sicher === false && !x.manuell;
@@ -2994,12 +3077,13 @@ function einfSel(x, i, alt) {
 function einfRowHtml(x) {
   const r = x.r, i = W.rows.indexOf(x), beg = r.begleit && r.begleit.length ? ' <span class="mut small">+ ' + esc([...new Set(r.begleit.map(f => PLAN.ext(f.name).toUpperCase()))].join(", ")) + '</span>' : '';
   const dok = '<td class="edok" title="' + esc(r.datei) + '">' + wbr(r.datei) + beg + (r.fach ? '<div class="mut small">' + esc(r.fach) + '</div>' : '') + '</td>';
-  if (!r.file) return '<tr class="eleer"><td></td>' + dok + '<td class="mut">nicht geliefert</td><td class="mut">–</td><td class="mut">kein Anfangsstand nötig</td><td></td></tr>';
+  const puTxt = x.pu ? '<div class="small epu">aus Projektübernahme: ' + esc(x.pu.text) + (x.pu.vergleich === "groesse" ? ' · nur Name und Grösse verglichen' : '') + '</div>' : '';
+  if (!r.file) return '<tr class="eleer"><td></td>' + dok + '<td class="mut">nicht geliefert</td><td class="mut">–</td><td class="mut">kein Anfangsstand nötig' + (x.pu ? '<div class="small abw">aus Projektübernahme: ' + esc(x.pu.text) + ' – erst hochladen, dann den Assistenten erneut öffnen</div>' : '') + '</td><td></td></tr>';
   const uns = '<td class="nw">' + esc(einfVerTxt(r, r.rev, r.file.modifiedOn)) + '</td>';
   if (x.done) return '<tr class="edone"><td></td>' + dok + uns + '<td class="mut">–</td><td>' + x.done.map(e => (isCurF(r, e.versionId) ? "" : esc(abVer(r, e.versionId)) + ": ") + esc(PROC.BEST[PROC.bestArt(e)]) + (PROC.bestArt(e) !== "nicht" && e.stage !== "all" ? " · " + esc(abName(e.stage)) : "")).join("<br>") + '<div class="mut small">ändern: im Detailfenster «Übernahme zurücknehmen»</div></td><td><span class="pill p-ok">erledigt</span></td></tr>';
-  const vor = (x.alt ? '<div class="evl"><span class="mut small">' + esc("Version " + VNR(x.alt.rev) + (x.alt.unbekannt ? " (vermutet)" : "")) + ':</span> ' + einfSel(x, i, true) + '</div><div class="evl"><span class="mut small">Version ' + VNR(r.rev || 1) + ':</span> ' + einfSel(x, i, false) + '</div>' : einfSel(x, i, false)) +
+  const vor = (x.alt ? '<div class="evl"><span class="mut small">' + esc(einfAltLbl(x.alt)) + ':</span> ' + einfSel(x, i, true) + '</div><div class="evl"><span class="mut small">Version ' + VNR(r.rev || 1) + ':</span> ' + einfSel(x, i, false) + '</div>' : einfSel(x, i, false)) +
     (x.v.hinweis ? '<div class="mut small">' + esc(x.v.hinweis.trim()) + '</div>' : '') + (x.v.lage === "unbekannt" && x.art === "abg" ? '<div class="mut small">Version unbekannt – gilt für unsere aktuelle Version</div>' : '') +
-    (x.art === "nicht" ? '<div class="mut small">' + esc(PROC.BEST_NICHT) + '</div>' : '') +
+    (x.art === "nicht" ? '<div class="mut small">' + esc(PROC.BEST_NICHT) + '</div>' : '') + puTxt +
     /* Vorschlag als Text, wenn die Wahl davon abweicht (z. B. beim zweiten Öffnen: nichts vorgewählt) */
     (x.vor && !einfWieVor(x) && einfVorTxt(x) ? '<div class="evorx small"><span class="mut">Vorschlag: ' + esc(einfVorTxt(x)) + '</span> <button type="button" class="lk" data-evor="' + i + '" title="Den Vorschlag für dieses Dokument setzen">übernehmen</button></div>' : '');
   /* Sicherheit: Inhalt und Abgabe getrennt */
@@ -3026,10 +3110,12 @@ function einfStep2() {
 function einfPlan() {
   const out = [];
   for (const x of W.rows) { if (x.done || !x.r.file) continue; const l = [];
-    if (x.alt && x.alt.art === "abg") l.push({ art: "abg", abgKey: x.alt.abgKey, fassung: x.alt.fassung, tcVersionId: x.alt.tcVersionId, revision: x.alt.rev });
+    /* Aus der Projektübernahme (Vorabzug): Stichtag = Datum des Vorabzugs, Angaben zum Vorabzug im Eintrag – nur solange die Abgabe der des Vorabzugs entspricht */
+    const pu = (k, lage) => x.pu && x.pu.lage === lage && k === x.pu.abgKey ? Object.assign({ stichtag: x.pu.tag, pu: x.pu.info }, x.pu.zusatz ? { zusatz: x.pu.zusatz } : {}) : {};
+    if (x.alt && x.alt.art === "abg") l.push(Object.assign({ art: "abg", abgKey: x.alt.abgKey, fassung: x.alt.fassung, tcVersionId: x.alt.tcVersionId, revision: x.alt.rev }, pu(x.alt.abgKey, "frueher")));
     if (x.art && x.art !== "pruef") { let k = x.art === "nicht" ? "" : x.abgKey; /* freigegeben nach einer als Bestand abgegebenen älteren Version: gilt für die folgende Abgabe */
       if (x.art === "frei" && x.alt && x.alt.art === "abg" && k === x.alt.abgKey) k = (x.abgs[x.abgs.findIndex(a => a.key === k) + 1] || { key: k }).key;
-      l.push({ art: x.art, abgKey: k }); }
+      l.push(Object.assign({ art: x.art, abgKey: k }, x.art === "abg" ? pu(k, "gleich") : {})); }
     if (l.length) out.push({ x, l }); }
   return out;
 }
@@ -3039,12 +3125,21 @@ function einfStep3() {
   const nAlt = plan.filter(p => p.l.some(e => e.fassung)).length, ok = W.bem.trim().length >= 10;
   $("eBody").innerHTML = '<div class="eform"><p>Stichtag <b>' + fmtDate(tagTs(W.stichtag)) + '</b>. Bis hier ist nichts gespeichert.</p>' +
     '<div class="esum">' + EINF_ART.map(a => '<div class="ek e-' + a[0] + '"><b>' + cnt(a[0]) + '</b><span>' + a[1] + '</span></div>').join("") + '</div>' +
+    (W.imp ? einfImpSum() : '') +
     (cnt("nicht") ? '<p class="small" style="margin:6px 0 0"><b>' + cnt("nicht") + ' aus der Prüfung nehmen:</b> ' + esc(PROC.BEST_NICHT) + '</p>' : '') +
     (jeAbg.size ? '<p style="margin:10px 0 4px"><b>Abgegeben (Bestand) je Abgabe</b></p><table class="plain esabg">' + [...jeAbg].map(([k, n]) => '<tr><td>' + abChip({ key: k, name: abName(k) }) + '</td><td><b>' + n + '</b> ' + (n === 1 ? "Dokument" : "Dokumente") + '</td></tr>').join("") + '</table>' + (nAlt ? '<p class="small mut">Bei ' + nAlt + (nAlt === 1 ? " Dokument gilt" : " Dokumenten gilt") + ' eine ältere Version als abgegeben; die aktuelle Version erhält ihren eigenen Anfangsstand.</p>' : '') : '') +
     '<p style="margin:12px 0 4px"><b>Unsichere Fälle' + (uns.length ? ' (' + uns.length + ')' : '') + '</b></p>' + (uns.length ? '<div class="hint abwarn small" style="margin:0">Bei diesen Dokumenten ist der Inhalt nicht sicher erkannt oder die Abgabe nur aus dem Termin abgeleitet, und sie wurden nicht von Hand bestätigt. Sie werden mit dem Vorschlag übernommen.<ul style="margin:4px 0;max-height:18vh;overflow:auto">' + uns.map(x => '<li>' + esc(x.r.datei) + ' – ' + esc(PROC.BEST[x.art] || "") + (x.art === "abg" || (x.art === "frei" && x.abgKey) ? " · " + esc(abName(x.abgKey)) : "") + '</li>').join("") + '</ul></div>' : '<p class="small mut" style="margin:0">Keine – alle Vorschläge sind sicher oder von Hand bestätigt.</p>') +
     '<p style="margin:12px 0 4px"><label for="eBem"><b>Bemerkung</b> <span class="mut small">Pflicht, mindestens 10 Zeichen – z. B. «Stand gemäss Planliste vom ' + fmtDate(tagTs(W.stichtag) - DAY) + '». Steht im Verlauf des Dokuments (nicht in der Abgabeliste).</span></label></p><textarea id="eBem" rows="3" style="width:100%;font:inherit">' + esc(W.bem) + '</textarea>' +
     '<p class="small mut">Geschrieben wird je Dokument ein Eintrag ins Protokoll, mit deinem Namen und dieser Bemerkung. Keine Aufgaben, keine Kopien' + (W.kennung && S.cfg.tags ? '; die Kennungen folgen im Hintergrund' : '') + '. «normal prüfen» erhält keinen Eintrag. Jede Übernahme lässt sich im Detailfenster zurücknehmen.</p></div>';
   $("eFoot").innerHTML = '<span class="mut small" id="eMsg">' + (plan.length ? "" : "Es gibt nichts zu übernehmen: Alle Dokumente stehen auf «normal prüfen».") + '</span><span class="sp"></span><button id="eBack">Zurück</button><button class="pri" id="eRun"' + (ok && plan.length ? "" : " disabled") + '>' + esc(einfKnopf(plan)) + '</button>';
+}
+/* Zusammenfassung zur Projektübernahme */
+function einfImpSum() {
+  const l = W.rows.filter(x => x.pu), g = l.filter(x => x.pu.lage === "gleich" && x.art === "abg").length, fr = l.filter(x => x.pu.lage === "frueher" && x.alt && x.alt.art === "abg").length, hoch = l.filter(x => x.pu.hochladen), gr = l.filter(x => x.pu.lage && x.pu.vergleich !== "hash").length;
+  return '<p style="margin:10px 0 4px"><b>Aus der Projektübernahme</b> <span class="mut small">(' + esc(W.imp.datei) + ' · Vorabzug = «' + esc(abName(W.imp.abgKey)) + '»)</span></p><ul class="small" style="margin:0 0 4px;padding-left:18px">' +
+    '<li>' + g + ' Dokumente: unsere aktuelle Version ist die als Vorabzug abgegebene</li><li>' + fr + ' Dokumente: Vorabzug mit früherer Fassung abgegeben – die aktuelle Version läuft normal durch die Prüfung</li>' +
+    (gr ? '<li class="abw">' + gr + ' Dokumente nur über Name und Grösse verglichen (Trimble Connect liefert keinen vergleichbaren Fingerabdruck)</li>' : '') +
+    (hoch.length ? '<li class="abw">' + hoch.length + ' Dokumente noch nicht in Trimble Connect – erst hochladen: ' + esc(hoch.slice(0, 6).map(x => x.r.datei).join(", ")) + (hoch.length > 6 ? " …" : "") + '</li>' : '') + '</ul>';
 }
 /* Knopf «Übernehmen: 5 als Bestand, 25 aus der Prüfung nehmen» */
 function einfKnopf(plan) {
@@ -3074,7 +3169,7 @@ async function einfRun() {
   const queue = plan.slice();
   await Promise.all([0, 1, 2, 3].map(async () => { while (queue.length && !W.stop) { const p = queue.shift(), r = p.x.r;
     if (PROC.bestList(r).length) { res.skip++; say(); continue; }
-    try { for (const e of p.l) await PROC.bestWrite(S.cfg, r, Object.assign({ stichtag, bemerkung: bem, kennung: res.kenn, lauf, sicherheit: p.x.manuell ? "von Hand" : p.x.sicher === true ? "sicher" : "bitte prüfen", fund: p.x.v.fundDatei }, e)); res.ok++; p.x.done = PROC.bestList(r).slice(); }
+    try { for (const e of p.l) await PROC.bestWrite(S.cfg, r, Object.assign({ stichtag, bemerkung: bem, kennung: res.kenn, lauf, sicherheit: p.x.manuell ? "von Hand" : p.x.sicher === true ? "sicher" : "bitte prüfen", fund: p.x.v.fundDatei }, e, e.zusatz ? { bemerkung: bem + " · " + e.zusatz } : {})); res.ok++; p.x.done = PROC.bestList(r).slice(); }
     catch (e) { res.errs.push(r.datei + ": " + String((e && e.message) || e).slice(0, 200)); (res.fails = res.fails || []).push({ key: r.key, datei: r.datei, art: p.x.art, abgKey: p.x.abgKey || "", altArt: p.x.alt ? p.x.alt.art || "" : "" }); }
     say(); } }));
   /* Abgebrochen: Was noch nicht an der Reihe war, gilt beim nächsten Öffnen wie gescheitert (behält seine Wahl, damit der Rest fortgesetzt werden kann) */
@@ -3090,12 +3185,13 @@ async function einfRun() {
   if (W) einfRender();
 }
 function einfXls() {
-  const aoa = [["Dokument", "Fachbereich", "Unsere Version", "Hochgeladen am", "Im Zielordner gefunden", "Ältere Version", "Anfangsstand ältere Version", "Abgabe ältere Version", "Anfangsstand", "Abgabe", "Sicherheit", "Hinweis"]];
+  const aoa = [["Dokument", "Fachbereich", "Unsere Version", "Hochgeladen am", "Im Zielordner gefunden", "Ältere Version", "Anfangsstand ältere Version", "Abgabe ältere Version", "Anfangsstand", "Abgabe", "Sicherheit", "Hinweis", "Projektübernahme"]];
   for (const x of W.rows) { const r = x.r, an = a => (EINF_ART.find(y => y[0] === a) || ["", ""])[1];
-    if (!r.file) aoa.push([r.datei, r.fach, "nicht geliefert", "", "", "", "", "", "kein Anfangsstand nötig", "", "", ""]);
-    else if (x.done) aoa.push([r.datei, r.fach, "Version " + VNR(r.rev || 1), fmtDate(r.file.modifiedOn), "", "", "", "", x.done.map(e => PROC.BEST[PROC.bestArt(e)]).join(" / "), x.done.map(e => e.stage !== "all" ? abName(e.stage) : "").filter(Boolean).join(" / "), "schon übernommen", ""]);
-    else aoa.push([r.datei, r.fach, "Version " + VNR(r.rev || 1), fmtDate(r.file.modifiedOn), x.v.fund, x.alt ? "Version " + VNR(x.alt.rev) : "", x.alt ? (x.alt.art === "abg" ? an("abg") : "kein Eintrag") : "", x.alt && x.alt.art === "abg" ? abName(x.alt.abgKey) : "", an(x.art), x.art === "abg" || (x.art === "frei" && x.abgKey) ? abName(x.abgKey) : "", x.manuell ? "von Hand" : x.sicher === true ? "sicher" : x.sicher === false ? "bitte prüfen" : "", (x.v.hinweis || "").trim()]); }
-  const ws = XLSX.utils.aoa_to_sheet(aoa), wb = XLSX.utils.book_new(); ws["!cols"] = [48, 16, 14, 14, 44, 14, 22, 18, 22, 18, 14, 50].map(w => ({ wch: w }));
+    const puX = x.pu ? x.pu.text + (x.pu.hochladen ? " – erst hochladen" : "") + (x.pu.vergleich === "groesse" ? " (nur Name und Grösse verglichen)" : "") : "";
+    if (!r.file) aoa.push([r.datei, r.fach, "nicht geliefert", "", "", "", "", "", "kein Anfangsstand nötig", "", "", "", puX]);
+    else if (x.done) aoa.push([r.datei, r.fach, "Version " + VNR(r.rev || 1), fmtDate(r.file.modifiedOn), "", "", "", "", x.done.map(e => PROC.BEST[PROC.bestArt(e)]).join(" / "), x.done.map(e => e.stage !== "all" ? abName(e.stage) : "").filter(Boolean).join(" / "), "schon übernommen", "", puX]);
+    else aoa.push([r.datei, r.fach, "Version " + VNR(r.rev || 1), fmtDate(r.file.modifiedOn), x.v.fund, x.alt ? einfAltLbl(x.alt) : "", x.alt ? (x.alt.art === "abg" ? an("abg") : "kein Eintrag") : "", x.alt && x.alt.art === "abg" ? abName(x.alt.abgKey) : "", an(x.art), x.art === "abg" || (x.art === "frei" && x.abgKey) ? abName(x.abgKey) : "", x.manuell ? "von Hand" : x.sicher === true ? "sicher" : x.sicher === false ? "bitte prüfen" : "", (x.v.hinweis || "").trim(), puX]); }
+  const ws = XLSX.utils.aoa_to_sheet(aoa), wb = XLSX.utils.book_new(); ws["!cols"] = [48, 16, 14, 14, 44, 14, 22, 18, 22, 18, 14, 50, 40].map(w => ({ wch: w }));
   XLSX.utils.book_append_sheet(wb, ws, "Bestand"); XLSX.writeFile(wb, "Bestand-Vorschlag " + W.stichtag + ".xlsx");
 }
 async function einfClick(e) {
@@ -3106,6 +3202,8 @@ async function einfClick(e) {
       t.disabled = true; $("eMsg").textContent = "Vorschlag wird erstellt …"; await einfVorschlag(x => { const m = $("eMsg"); if (m) m.textContent = x; }); W.step = 2; einfRender(); return; }
     if (t.id === "eBack") { if (W.step === 2 && W.rows.some(x => x.manuell) && !await confirmDlg("Zurück zum Stichtag?", "<p>Der Vorschlag wird danach neu erstellt. Was du in der Tabelle von Hand geändert hast, geht verloren.</p>", "Zurück")) return; W.step--; einfRender(); return; }
     if (t.id === "eNext2") { W.step = 3; einfRender(); return; }
+    if (t.id === "eImp") { $("eImpF").click(); return; }
+    if (t.id === "eImpX") { W.imp = null; einfImpBox(); return; }
     if (t.id === "eXls") return einfXls();
     if (t.id === "eRun") { if (W.bem.trim().length < 10) return; t.disabled = true; return await einfRun(); }
     if (t.id === "eStop") { W.stop = true; t.disabled = true; t.textContent = "Wird abgebrochen …"; return; }
@@ -3114,7 +3212,8 @@ async function einfClick(e) {
   } catch (err) { console.error(err); const m = $("eMsg"); if (m) m.textContent = "Fehler: " + ((err && err.message) || err); else toast("Fehler: " + ((err && err.message) || err)); }
 }
 function einfChange(e) {
-  const t = e.target; if (!W || W.step !== 2) return;
+  const t = e.target; if (W && W.step === 1) { if (t.id === "eImpF") return einfImpDatei(t); if (t.id === "eImpAbg" && W.imp) W.imp.abgKey = t.value; return; }
+  if (!W || W.step !== 2) return;
   const upd = () => { $("eCnt").textContent = einfFootTxt(); };
   if (t.id === "eFilt") { W.filt = t.value; return einfStep2(); }
   if (t.id === "eFach") { W.fach = t.value; return einfStep2(); }
