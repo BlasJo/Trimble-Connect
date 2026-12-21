@@ -94,7 +94,7 @@ const PLAN = {
     const exts = new Set(["ifc"].concat(...plan.items.map(it => (it.namen || [it.datei]).map(n => this.ext(n)))));
     /* Dateien in den Zielordnern der Abgaben sind Kopien beim Empfänger: Sie zählen nicht als Lieferung, Doppelablage oder andere Fassung (ihre Kennungen werden aber weiter gepflegt) */
     const zp = typeof PROC !== "undefined" && PROC.zielPfade ? PROC.zielPfade(cfg) : [], inZ = f => zp.some(p => (f.path || "").startsWith(p)), zielBy = new Map();
-    const pool = files.filter(f => exts.has(this.ext(f.name)) && !TC.inData(f.path) && f.id !== cfg.planFileId), ifc = pool.filter(f => !inZ(f)), byName = new Map();
+    const pool = files.filter(f => exts.has(this.ext(f.name)) && !TC.inData(f.path) && !f.ausser && f.id !== cfg.planFileId), ifc = pool.filter(f => !inZ(f)), byName = new Map(); /* ausser: ausserhalb der gewählten Ordner (Einstellungen › Ordner) */
     for (const f of pool) if (inZ(f)) { const k = f.name.toLowerCase(); zielBy.has(k) ? zielBy.get(k).push(f) : zielBy.set(k, [f]); }
     for (const f of ifc) { const k = f.name.toLowerCase(); byName.has(k) ? byName.get(k).push(f) : byName.set(k, [f]); }
     const planned = new Set(), today = new Date().setHours(0, 0, 0, 0), due = cfg.dueCol;
@@ -120,7 +120,7 @@ const PLAN = {
       const seen = new Set([lead.datei.toLowerCase()]);
       /* Kopien in den Zielordnern der Abgaben zählen nicht als Begleitdatei: Sonst gälte nach der ersten Abgabe die Kopie beim Empfänger als «unsere» Begleitdatei
          (sie ist die zuletzt geänderte) – und die nächste Abgabe legte sie in einen Ordner «Ziel/Ziel/…», während am richtigen Ort die alte Datei bliebe */
-      lead.begleit = files.filter(f => this.base(f.name) === b && this.ext(f.name) !== "ifc" && !TC.inData(f.path) && !inZ(f)).sort((x, y) => String(y.modifiedOn).localeCompare(String(x.modifiedOn)))
+      lead.begleit = files.filter(f => this.base(f.name) === b && this.ext(f.name) !== "ifc" && !TC.inData(f.path) && !f.ausser && !inZ(f)).sort((x, y) => String(y.modifiedOn).localeCompare(String(x.modifiedOn)))
         .filter(f => { const k = f.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); begleitNames.add(k); return true; });
     }
     for (const row of rows) row.proc = PROC.state(cfg, row);
@@ -144,8 +144,8 @@ const PLAN = {
   /* Alles laden, was der Freigabestand braucht (für das Viewer-Panel) */
   async loadContext(onStep) {
     const step = t => onStep && onStep(t);
-    step("Lese Dateien im Projekt…"); const files = await TC.listAllFiles();
     step("Lese Einstellungen…"); const cfg = await TC.readJson("config.json") || {};
+    step("Lese Dateien im Projekt…"); const files = await TC.listAllFiles(null, cfg); /* nur die gewählten Ordner (Einstellungen › Ordner) */
     await PROC.loadMembers(); await PROC.load();
     let plan = null, rows = [];
     const pf = cfg.planFileId && files.find(f => f.id === cfg.planFileId);

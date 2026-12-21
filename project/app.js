@@ -567,8 +567,8 @@ function renderSettings() {
       $(id).value = cols.includes(S.cfg[key]) ? S.cfg[key] : ""; $(id).disabled = !S.can.einstellungen || !cols.length;
       $(id).onchange = () => { try { S.cfg[key] = $(id).value; S.plan = PLAN.load(S.wb, S.cfg); renderSettings(); } catch (e) { fail(e); } };
     } }
-  const xl = S.files.filter(f => /\.xls[xm]$/i.test(f.name));
-  fillSelect($("sFile"), xl.length ? "– bitte wählen –" : "Keine Excel-Datei im Projekt gefunden", xl.map(f => [f.id, (f.path || "/") + f.name]));
+  const oc = TC.ordnerCfg(S.cfg), xl = S.files.filter(f => /\.xls[xm]$/i.test(f.name) && (TC.imOrdner(f, oc.plan) || (f.path || "").startsWith(TC.DATA_PATH + "/Modellplan/") || f.id === S.cfg.planFileId)); /* nur aus «Modellplan liegt in» (Einstellungen › Ordner) und dem hochgeladenen */
+  fillSelect($("sFile"), xl.length ? "– bitte wählen –" : oc.plan ? "Keine Excel-Datei im gewählten Ordner" : "Keine Excel-Datei im Projekt gefunden", xl.map(f => [f.id, (f.path || "/") + f.name]));
   $("sFile").value = S.cfg.planFileId && xl.some(f => f.id === S.cfg.planFileId) ? S.cfg.planFileId : "";
   const sheets = S.wb ? planSheets(S.wb) : [];
   fillSelect($("sSheet"), sheets.length ? "– bitte wählen –" : "zuerst Modellplan wählen", sheets); $("sSheet").value = sheets.includes(S.cfg.sheet) ? S.cfg.sheet : "";
@@ -602,8 +602,9 @@ function renderSettings() {
     } catch (e) { toast(e.message); }
   };
   for (const [id, ext, key, old] of [["sIds", ".ids", "idsFileIds", "idsFileId"], ["sSv", ".bcsv", "svFileIds", "svFileId"]]) {
-    const fl = S.files.filter(f => f.name.toLowerCase().endsWith(ext));
     if (!S.cfg[key]) S.cfg[key] = S.cfg[old] ? [S.cfg[old]] : [];
+    /* «Wählen aus» (Einstellungen › Ordner): nur Dateien aus diesem Ordner, dazu die hochgeladenen und die schon gewählten */
+    const fl = S.files.filter(f => f.name.toLowerCase().endsWith(ext) && (TC.imOrdner(f, oc.pruef) || (f.path || "").startsWith(TC.pruefAblage(S.cfg)) || S.cfg[key].includes(f.id)));
     const kind = id === "sIds" ? "ids" : "sv";
     const draw = () => { const cur = S.cfg[key].map(x => fl.find(f => f.id === x)).filter(Boolean);
       $(id).innerHTML = cur.length ? '<table class="fl">' + cur.map(f => '<tr><td><b>' + esc(f.name) + '</b><br><span class="mut small">' + esc(f.path || "/") + '</span></td><td><button class="sm" data-ed="' + esc(f.id) + '">Bearbeiten …</button>' + (S.can.einstellungen ? ' <button class="sm" data-rm="' + esc(f.id) + '" title="Aus der Vorgabe entfernen (die Datei bleibt im Projekt)">Entfernen</button>' : '') + '</td></tr>').join("") + '</table>' : '<div class="empty">Noch keine Datei gewählt. Ohne Vorgabe wählt jede prüfende Person die Datei selbst im Panel.' + (fl.length ? "" : " Im Projekt liegt noch keine " + ext + "-Datei.") + '</div>';
@@ -620,7 +621,7 @@ function renderSettings() {
       const bad = list.filter(f => !f.name.toLowerCase().endsWith(ext)); if (bad.length) { toast("Nur " + ext + "-Dateien: «" + bad[0].name + "» passt nicht."); return; }
       const msg = $("sUpMsg"), sub = id === "sIds" ? "IDS" : "Farbansichten"; $(id + "Up").disabled = true;
       try {
-        const folder = await uploadFolder(["Prüfdateien", sub]), path = TC.DATA_PATH + "/Prüfdateien/" + sub + "/";
+        const { folder, path } = await pruefOrdner(sub);
         for (let i = 0; i < list.length; i++) {
           msg.textContent = "Lade hoch: " + list[i].name + " (" + (i + 1) + " von " + list.length + ")…";
           const r = await TC.uploadText(folder, list[i].name, list[i]);
@@ -637,7 +638,7 @@ function renderSettings() {
     };
     $(id + "Btn").onclick = async () => { const sel = await pickItems("Vorgabe: " + ext + "-Dateien", fl.map(f => ({ id: f.id, label: (f.path || "/") + f.name })), S.cfg[key]); if (sel) { S.cfg[key] = sel; draw(); } };
   }
-  renderZiele(); renderAbgSet();
+  renderZiele(); renderAbgSet(); renderOrdner();
   $("bTags").disabled = !S.can.verwalten;
   $("sFirst").checked = !!S.cfg.notifyFirst; $("sFirst").disabled = !S.can.einstellungen; $("sFirst").onchange = () => { S.cfg.notifyFirst = $("sFirst").checked ? new Date().toISOString() : ""; $("sFirstInfo").textContent = S.cfg.notifyFirst ? "Gilt für Lieferungen ab jetzt (nach dem Speichern)." : ""; };
   $("sFirstInfo").textContent = S.cfg.notifyFirst ? "Eingeschaltet seit " + fmtTime(S.cfg.notifyFirst) + " – gilt für Lieferungen ab diesem Zeitpunkt." : "";
@@ -681,10 +682,10 @@ function pickPersons(title, current) {
   });
 }
 /* Berechtigungen: wer darf was (Rollen und Gruppen stammen aus der Benutzerverwaltung von Trimble Connect) */
-function pickItems(title, items, current) {
+function pickItems(title, items, current, single) {
   return new Promise(res => {
     const d = $("pick"); $("pickTitle").textContent = title;
-    $("pickList").innerHTML = items.map(m => m.head ? '<p style="margin:8px 0 2px"><b>' + esc(m.head) + '</b></p>' : '<label class="chk"><input type="checkbox" value="' + esc(m.id) + '"' + ((current || []).includes(m.id) ? " checked" : "") + '> ' + esc(m.label) + '</label>').join("");
+    $("pickList").innerHTML = items.map(m => m.head ? '<p style="margin:8px 0 2px"><b>' + esc(m.head) + '</b></p>' : '<label class="chk"><input type="' + (single ? 'radio" name="pk' : 'checkbox') + '" value="' + esc(m.id) + '"' + ((current || []).includes(m.id) ? " checked" : "") + '> ' + esc(m.label) + '</label>').join("");
     d.onclose = () => res(d.returnValue === "ok" ? [...d.querySelectorAll("input:checked")].map(i => i.value) : null);
     d.returnValue = ""; d.showModal();
   });
@@ -870,6 +871,7 @@ function renderProcSettings() {
   $("bKList").disabled = !S.can.einstellungen || !S.plan; $("bKList").onclick = () => $("kListFile").click();
   $("bKUndo").hidden = !S.kUndo; $("bKUndo").onclick = () => { const u = JSON.parse(S.kUndo); S.cfg.kuerzel = u.k; S.cfg.kuerzelName = u.n; S.kUndo = null; renderProcSettings(); $("kListMsg").textContent = "Das Auslesen wurde rückgängig gemacht; die Zuordnung ist wieder wie vorher."; };
   $("bKClear").hidden = !Object.keys(S.cfg.kuerzelName || {}).length || !S.can.einstellungen; $("bKClear").onclick = () => { S.kUndo = JSON.stringify({ k: S.cfg.kuerzel || {}, n: S.cfg.kuerzelName || {} }); S.cfg.kuerzelName = {}; renderProcSettings(); $("kListMsg").textContent = "Die Namen aus der Liste wurden entfernt. Bitte unten «Speichern» klicken."; };
+  $("bKListPrj").disabled = !S.can.einstellungen || !S.plan; $("bKListPrj").onclick = () => kuerzelAusProjekt();
   $("kListFile").onchange = () => { const f = $("kListFile").files[0]; $("kListFile").value = ""; if (f) applyKuerzelPdf(f); };
   if (!S.cfg.stufen || !S.cfg.stufen.length) S.cfg.stufen = JSON.parse(JSON.stringify(PROC.DEFAULT_STAGES));
   S.cfg.kuerzel = S.cfg.kuerzel || {}; S.cfg.modell = S.cfg.modell || {};
@@ -928,6 +930,13 @@ $("bAddStage").onclick = () => {
   let n = 1; while (S.cfg.stufen.some(st => st.key === "s" + n)) n++;
   S.cfg.stufen.push({ key: "s" + n, name: "Neue Stufe", rolle: "", personen: [], frist: 7, artP: {} }); renderProcSettings();
 };
+/* Ablage beim Hochladen von Prüfdateien: Unterordner «IDS» bzw. «Farbansichten» im gewählten Ordner (Einstellungen › Ordner) oder im Datenordner «…/Prüfdateien» */
+async function pruefOrdner(sub) {
+  const o = TC.ordnerCfg(S.cfg).pruefAb;
+  if (!o) return { folder: await uploadFolder(["Prüfdateien", sub]), path: TC.DATA_PATH + "/Prüfdateien/" + sub + "/" };
+  const f = await TC.ordnerIn(o.id, sub, true), path = TC.ordPfad(o) + sub + "/"; TC.folders = TC.folders || []; if (!TC.folders.some(x => x.id === f.id)) TC.folders.push({ id: f.id, path });
+  return { folder: f.id, path };
+}
 /* Unterordner in der Ablage der Extension suchen oder anlegen; liefert die Ordner-ID */
 async function uploadFolder(names) {
   let cur = (await TC.getDataFolder(true)).id;
@@ -943,7 +952,7 @@ async function openCheckFile(kind, file) {
     EDIT.open({ kind, name: file ? file.name : (kind === "ids" ? "Neue_Pruefvorgabe.ids" : "Neue_Farbansichten.bcsv"), text, canSave: S.can.einstellungen, user: nameOf(PROC.realId || myId()),
       save: async (name, out) => {
         const same = orig && orig.name.toLowerCase() === name.toLowerCase();
-        const folder = orig ? orig.parentId : await uploadFolder(["Prüfdateien", sub]), path = orig ? orig.path : TC.DATA_PATH + "/Prüfdateien/" + sub + "/";
+        const neu = orig ? null : await pruefOrdner(sub), folder = orig ? orig.parentId : neu.folder, path = orig ? orig.path : neu.path;
         const r = await TC.uploadText(folder, name, out);
         if (same) return "Gespeichert als neue Version von «" + name + "».";
         const it = (await TC.items(folder) || []).find(x => x.name === name), fid = (it && it.id) || (r && (r.fileId || r.id));
@@ -961,7 +970,7 @@ async function saveCfg() { await TC.writeJson("config.json", cfgForSave()); S.cf
 function updDirty() { const d = !!(S.can.einstellungen && S.cfgSaved !== undefined && S.plan && cfgSnap() !== S.cfgSaved); S.dirty = d; $("saveBar").hidden = !d; if (!d) $("saveMsg").textContent = ""; }
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
-  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, sheets: S.cfg.sheets || [], dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", viewer: S.cfg.viewer && Object.keys(S.cfg.viewer).length ? S.cfg.viewer : null, verStil: S.cfg.verStil === "abgabe" || S.cfg.verStil === "buchstabe" ? "abgabe" : "zahl", ovrGruende: S.cfg.ovrGruende || [], links: S.cfg.links || null, idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", einfuehrung: S.cfg.einfuehrung || null, stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], zuwArt: S.cfg.zuwArt, test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, colTitles: S.cfg.colTitles || {}, colZ: S.cfg.colZ || "", colIng: S.cfg.colIng || "", abgaben: (S.cfg.abgaben || []).map(a => Object.assign({ key: a.key, name: String(a.name || "").trim() || "Abgabe", col: a.col || "", stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" }, a.empfaenger ? { empfaenger: a.empfaenger } : {})), empfaenger: (S.cfg.empfaenger || []).map(e => ({ key: e.key, name: String(e.name || "").trim() || "Empfänger", kuerzel: String(e.kuerzel || "").trim(), gruppen: e.gruppen || [], personen: e.personen || [], seit: e.seit || "" })), bcfIntern: { gruppen: ((S.cfg.bcfIntern || {}).gruppen || []).slice(), personen: ((S.cfg.bcfIntern || {}).personen || []).slice() }, objekt: S.cfg.objekt, modell: S.cfg.modell, clash: CLASHSET.forSave(S.cfg), geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
+  return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, sheets: S.cfg.sheets || [], dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", viewer: S.cfg.viewer && Object.keys(S.cfg.viewer).length ? S.cfg.viewer : null, verStil: S.cfg.verStil === "abgabe" || S.cfg.verStil === "buchstabe" ? "abgabe" : "zahl", ovrGruende: S.cfg.ovrGruende || [], links: S.cfg.links || null, idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", einfuehrung: S.cfg.einfuehrung || null, stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], zuwArt: S.cfg.zuwArt, test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, colTitles: S.cfg.colTitles || {}, colZ: S.cfg.colZ || "", colIng: S.cfg.colIng || "", abgaben: (S.cfg.abgaben || []).map(a => Object.assign({ key: a.key, name: String(a.name || "").trim() || "Abgabe", col: a.col || "", stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" }, a.empfaenger ? { empfaenger: a.empfaenger } : {})), empfaenger: (S.cfg.empfaenger || []).map(e => ({ key: e.key, name: String(e.name || "").trim() || "Empfänger", kuerzel: String(e.kuerzel || "").trim(), gruppen: e.gruppen || [], personen: e.personen || [], seit: e.seit || "" })), bcfIntern: { gruppen: ((S.cfg.bcfIntern || {}).gruppen || []).slice(), personen: ((S.cfg.bcfIntern || {}).personen || []).slice() }, objekt: S.cfg.objekt, modell: S.cfg.modell, clash: CLASHSET.forSave(S.cfg), ...ordForSave(), geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
 }
 
 async function loadWorkbook() {
@@ -989,7 +998,7 @@ $("sPlanFile").onchange = async () => {
   try {
     $("sPlanUp").disabled = true; m.textContent = "Lade «" + f.name + "» hoch…";
     const up = await TC.uploadText(await uploadFolder(["Modellplan"]), f.name, f), id = up && (up.fileId || (up.file && up.file.id));
-    S.files = await TC.listAllFiles(); const hit = S.files.find(x => x.id === id) || S.files.find(x => x.name === f.name && (x.path || "").startsWith(TC.DATA_PATH + "/Modellplan"));
+    S.files = await TC.listAllFiles(null, S.cfg); const hit = S.files.find(x => x.id === id) || S.files.find(x => x.name === f.name && (x.path || "").startsWith(TC.DATA_PATH + "/Modellplan"));
     if (!hit) throw new Error("Die Datei wurde hochgeladen, aber im Projekt nicht gefunden.");
     if (S.cfg.planFileId !== hit.id) { S.cfg.planFileId = hit.id; S.cfg.sheet = ""; S.cfg.sheets = []; S.cfg.dueCol = ""; }
     await loadWorkbook(); renderSettings(); m.textContent = "«" + f.name + "» liegt jetzt in «" + TC.DATA_PATH + "/Modellplan» und ist als Modellplan gewählt – bitte noch «Speichern» klicken.";
@@ -1009,8 +1018,11 @@ async function saveSettings() {
     msg.textContent = "Speichere…";
     if (S.cfg.stufen.some(st => !String(st.name).trim())) { msg.textContent = "Jede Stufe braucht eine Bezeichnung."; S.setCh = "prozess"; renderSetNav(); return; }
     if (artLeer().length) { msg.textContent = "Jede Dokumentart braucht mindestens eine Stufe (fehlt bei: " + artLeer().join(", ") + ")."; S.setCh = "prozess"; renderSetNav(); return; }
+    const vorher = S.cfgSaved ? ordSig(JSON.parse(S.cfgSaved)) : "";
     await saveCfg();
     await PROC.loadRights(S.cfg);
+    /* Andere Ordner gewählt (Einstellungen › Ordner, Zielordner): bei eingegrenztem Lesen neu einlesen und auf Lücken prüfen */
+    if (ordSig(S.cfg) !== vorher && (TC.eingegrenzt(S.cfg) || TC.scope)) { const ch = S.setCh; await refresh(); S.setCh = ch; showTab("set"); renderSetNav(); toast("Einstellungen gespeichert. Die Dateien wurden aus den gewählten Ordnern neu gelesen."); lueckenPruefen(true).catch(e => console.warn("Ordner prüfen", e)); return true; }
     show(); showTab("set"); bcfNeu(); toast("Einstellungen gespeichert."); return true;
   } catch (e) { msg.textContent = ""; fail(e); }
 }
@@ -1019,6 +1031,7 @@ const SETCH = [
   ["files", "Dateien", () => { const a = (S.cfg.svFileIds || []).length, b = (S.cfg.idsFileIds || []).length; return [!!(S.cfg.planFileId && S.cfg.sheet && S.cfg.dueCol), (S.plan ? PLUR(S.plan.items.length + " Einträge") + " im Modellplan" : "Modellplan wählen") + " · " + b + " IDS · " + PLUR(a + " Farbansicht-Datei(en)")]; }],
   ["prozess", "Prüfstufen & Prüfende", () => { const l = PROC.zuwLists(S.cfg); return [!!(S.cfg.stufen && S.cfg.stufen.length && S.cfg.stufen.every(x => String(x.name).trim())), PLUR((S.cfg.stufen || []).length + " Stufen") + " · Prüfende je Dokumentart" + (l.length ? " · " + PLUR(l.length + " Zusatzliste(n)") : "")]; }],
   ["abgaben", "Abgaben", () => { const l = S.cfg.abgaben || [], e = S.cfg.empfaenger || []; return [!l.some(a => !a.col || !String(a.name || "").trim()) && !e.some(empfUnvollst), (l.length ? l.map(a => a.name || "?").join(" · ") : "keine – alles läuft wie bisher") + (e.length ? " · " + PLUR(e.length + " Empfänger") : "")]; }],
+  ["ordner", "Ordner", () => ordKapitel()],
   ["einf", "Einführung im laufenden Projekt", () => { const s = bestStand(); return [true, s.n ? s.n + (s.n === 1 ? " Dokument" : " Dokumente") + " als Bestand übernommen" : "nur nötig, wenn das Projekt schon läuft"]; }],
   ["kollision", "Kollisionsprüfung", () => CLASHSET.kapitel()],
   ["kuerzel", "Kürzel", () => { const k = allKuerzel(), n = k.filter(x => (S.cfg.kuerzel || {})[x]).length; return [!k.length || n === k.length, k.length ? (n === k.length ? "alle " + k.length + " zugeordnet" : (k.length - n) + " von " + k.length + " noch offen") : (kuerzelCols().length ? "keine Kürzel gefunden" : "nicht nötig – keine Spalte gewählt")]; }],
@@ -1675,16 +1688,216 @@ function renderLinkSet() {
 function renderAbgSet() {
   renderLinkSet();
   const list = S.cfg.abgaben = S.cfg.abgaben || [], dis = S.can.einstellungen ? "" : " disabled", dc = S.plan ? S.plan.dateCols.map(d => d.title) : [], sts = PROC.stages(S.cfg);
-  const fo = (TC.folders || []).filter(f => !TC.inData(f.path)).sort((a, b) => a.path.localeCompare(b.path, "de"));
   $("tAbg").innerHTML = '<tr><th>Nr.</th><th>Bezeichnung</th><th>Termin-Spalte im Modellplan</th><th>Stufen</th><th title="In diesen Ordner werden die Dokumente beim Abgeben kopiert">Kopieren nach</th><th title="Wer die Dokumente dieser Abgabe erhält. Rückmeldungen dieses Empfängers erscheinen in der Spalte «Rückmeldung …».">Empfänger</th><th></th></tr>' + (list.map((a, i) => { const sn = (a.stufen || []).map(k => (sts.find(s => s.key === k) || {}).name).filter(Boolean);
     return '<tr data-ab="' + esc(a.key) + '"><td class="nw">' + (i + 1) + ' <button class="sm" data-abup="-1" title="nach oben"' + (i ? dis : " disabled") + '>▲</button><button class="sm" data-abup="1" title="nach unten"' + (i < list.length - 1 ? dis : " disabled") + '>▼</button></td><td><input class="txt' + (S.abMark && !String(a.name || "").trim() ? " inv" : "") + '" data-abf="name" value="' + esc(a.name || "") + '" placeholder="z. B. Vorabzug"' + dis + '></td>' +
       '<td><select data-abf="col"' + (S.abMark && !a.col ? ' class="inv"' : "") + dis + '><option value="">– Spalte wählen –</option>' + dc.concat(a.col && !dc.includes(a.col) ? [a.col] : []).map(c => '<option' + (c === a.col ? " selected" : "") + '>' + esc(c) + '</option>').join("") + '</select></td>' +
       '<td>' + (sn.length && sn.length < sts.length ? esc(sn.join(", ")) : (sts.length === 1 ? "die eine Stufe" : "alle " + sts.length + " Stufen")) + ' <button class="lk" data-abst' + dis + '>ändern</button></td>' +
-      '<td><select data-abf="zielOrdnerId"' + dis + '><option value="">– nur festhalten, nicht kopieren –</option>' + fo.map(f => '<option value="' + esc(f.id) + '"' + (f.id === a.zielOrdnerId ? " selected" : "") + '>' + esc(f.path) + '</option>').join("") + '</select></td><td>' + empfSel(a, dis) + '</td><td><button class="sm" data-abdel' + dis + '>Entfernen</button></td></tr>'; }).join("") || '<tr><td colspan="7" class="mut">Keine Abgaben eingerichtet – alles läuft wie bisher.</td></tr>');
+      '<td>' + zielZelle(a, dis) + '</td><td>' + empfSel(a, dis) + '</td><td><button class="sm" data-abdel' + dis + '>Entfernen</button></td></tr>'; }).join("") || '<tr><td colspan="7" class="mut">Keine Abgaben eingerichtet – alles läuft wie bisher.</td></tr>');
   $("bAddAbg").disabled = !S.can.einstellungen;
   { const n = idxCols().length; $("bIdxAbg").hidden = !n; $("bIdxAbg").disabled = !S.can.einstellungen; $("bIdxAbg").textContent = "+ " + n + (n === 1 ? " Index-Spalte" : " Index-Spalten") + " aus dem Modellplan übernehmen"; }
   if (!("abg" in S.cardOpen)) S.cardOpen.abg = true; // einzige Karte des Kapitels: von Anfang an offen
   abgSt(); renderEmpfSet();
+}
+/* ---- Einstellungen › Ordner: wo die Extension sucht und ablegt. Gespeichert wird je Ordner die ID (dazu der Pfad zur Anzeige). ---- */
+const ORD_STD = { plan: "ganzes Projekt", pruef: "ganzes Projekt", pruefAb: "", kuerzel: "ganzes Projekt" };
+const ordName = p => String(p || "").replace(/\/+$/, "") || "/";
+/* Ordner gelöscht oder nicht lesbar? (eingegrenzt: beim Auflösen festgestellt; sonst: kommt im gelesenen Projekt nicht vor) */
+function ordFehlt(x) { if (!x) return false; if (TC.scope) return TC.scope.fehlt.some(f => f.id === x.id); return !!TC.lastFiles && !(TC.folders || []).some(f => f.id === x.id); }
+function ordForSave() {
+  const o = TC.ordnerCfg(S.cfg), one = x => x ? { id: x.id, path: TC.ordPfad(x) || x.path || "" } : null, r = { docs: o.docs.map(one), plan: one(o.plan), pruef: one(o.pruef), pruefAb: one(o.pruefAb), kuerzel: one(o.kuerzel) };
+  return r.docs.length || r.plan || r.pruef || r.pruefAb || r.kuerzel ? { ordner: r } : {};
+}
+/* Was beim Laden gelesen wird: gewählte Ordner und Zielordner */
+function ordSig(cfg) { const o = TC.ordnerCfg(cfg); return JSON.stringify([o.docs.map(x => x.id).sort(), ["plan", "pruef", "pruefAb", "kuerzel"].map(k => o[k] && o[k].id), TC.zielIds(cfg).sort()]); }
+/* Nach dem Laden: Pfade nachführen (Ordner umbenannt oder verschoben) */
+function ordPfadeNachfuehren() {
+  const o = S.cfg.ordner; if (!o) return;
+  for (const x of [].concat(o.docs || [], [o.plan, o.pruef, o.pruefAb, o.kuerzel])) if (x && x.id && !ordFehlt(x)) { const p = TC.ordPfad(x); if (p) x.path = p; }
+}
+function ordKapitel() {
+  const o = TC.ordnerCfg(S.cfg), fehlt = o.docs.concat(["plan", "pruef", "pruefAb", "kuerzel"].map(k => o[k]).filter(Boolean)).filter(ordFehlt).length;
+  return [!fehlt, (fehlt ? PLUR(fehlt + " Ordner") + " nicht gefunden · " : "") + (o.docs.length ? "sucht in " + o.docs.length + (o.docs.length === 1 ? " Ordner" : " Ordnern") : "ganzes Projekt") + " · Datenordner " + (TC.DATA_PATH === TC.DATA_STD ? "am Standardort" : "verschoben")];
+}
+const ordChip = (x, rm, extra) => { const f = ordFehlt(x);
+  return '<span class="chip ochip' + (f ? ' bad' : '') + '" title="' + esc(f ? "Ordner gelöscht oder nicht lesbar – bitte entfernen oder neu wählen" : TC.ordPfad(x)) + '">📁 ' + esc(ordName(TC.ordPfad(x))) + (f ? ' <b>· nicht gefunden</b>' : '') + (extra ? ' <span class="mut">' + esc(extra) + '</span>' : '') +
+    (rm && S.can.einstellungen ? '<button type="button" data-orm="' + esc(rm) + '" title="Entfernen" aria-label="Entfernen">✕</button>' : '') + '</span>'; };
+/* «Sucht in: … · ändern ›» bei Modellplan, Prüfdateien und Kürzelliste */
+function ordSuchtIn() {
+  const o = TC.ordnerCfg(S.cfg), z = x => x ? "📁 " + ordName(TC.ordPfad(x)) + (ordFehlt(x) ? " (nicht gefunden)" : "") : "ganzes Projekt", go = ' · <button class="lk" data-ogo="ordner">ändern ›</button>';
+  for (const el of document.querySelectorAll(".osuch[data-osuch]")) { const k = el.dataset.osuch;
+    el.innerHTML = k === "pruef" ? "Wählt aus: " + esc(z(o.pruef)) + " · legt ab in: 📁 " + esc(ordName(TC.pruefAblage(S.cfg))) + go : "Sucht in: " + esc(z(o[k])) + go; }
+}
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-ogo]"); if (!b) return; const k = b.dataset.ogo;
+  if (k === "plan") { showTab("plan"); return; } S.setCh = k; if (k === "ordner") S.cardOpen.o1 = S.cardOpen.o1 !== false; showTab("set"); renderSetNav(); });
+function renderOrdner() {
+  ordSuchtIn();
+  const o = TC.ordnerCfg(S.cfg), can = S.can.einstellungen, dis = can ? "" : " disabled", L = S.luecke, sc = TC.scope;
+  const zl = new Map(); for (const a of PROC.abgaben(S.cfg)) if (a.zielOrdnerId) { const l = zl.get(a.zielOrdnerId) || zl.set(a.zielOrdnerId, []).get(a.zielOrdnerId); l.push(a.name || "Abgabe"); }
+  const datenChip = '<span class="chip ochip lock">📁 ' + esc(ordName(TC.DATA_PATH)) + ' <span class="mut">Datenordner</span></span>';
+  const one = (k, label, small, std) => '<div class="srow"><div class="l">' + label + '<small>' + small + '</small></div><div><div class="line"><span class="chips">' + (o[k] ? ordChip(o[k], k) : '<span class="mut">' + esc(std) + '</span>') + '</span><button class="sm" data-oset="' + k + '"' + dis + '>Ordner wählen …</button></div>' + (k === "pruefAb" ? '<div class="h">Wird ein eigener Ordner gewählt, legt «Hochladen …» die Dateien dort ab, IDS bzw. Farbansichten je als Unterordner.</div>' : '') + '</div></div>';
+  const fehltD = o.docs.filter(ordFehlt), fehltN = ["plan", "pruef", "pruefAb", "kuerzel"].filter(k => ordFehlt(o[k]));
+  const head = (k, n, t, st, cls) => '<section class="scard" data-k="' + k + '"><header><span class="num">' + n + '</span><b>' + t + '</b><span class="st ' + cls + '">' + esc(st) + '</span></header>';
+  const luecke = L && L.list && L.list.length ? '<div class="warn oluecke">' + lueckeText(L) + (can ? ' <button class="sm" data-oadd="alle">Ordner aufnehmen</button>' : '') + '</div>' : '';
+  $("ordBox").innerHTML = '<p class="small" style="margin-bottom:2px">Hier wird festgelegt, wo die Extension Dokumente sucht und wo sie ablegt. Leer gelassen gilt wie bisher das ganze Projekt.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Gespeichert wird je Ordner die Kennung, nicht der Name: Umbenennen oder Verschieben stört nicht. Ist «Unsere Dokumente» eingegrenzt, liest die Extension beim Laden nur diese Ordner (samt Unterordnern), die Zielordner der Abgaben und den Datenordner – grosse Projekte laden so schneller. Einmal täglich liest sie im Hintergrund das ganze Projekt und meldet, wenn Dateien aus dem Modellplan nur ausserhalb der gewählten Ordner liegen.</p></details>' +
+    head("o1", 1, "Unsere Dokumente", fehltD.length ? "! " + PLUR(fehltD.length + " Ordner") + " nicht gefunden" : o.docs.length ? "eingegrenzt · " + o.docs.length + (o.docs.length === 1 ? " Ordner" : " Ordner") : "ganzes Projekt", fehltD.length || (L && L.list && L.list.length) ? "miss" : "mut2") + '<div class="sbody" style="padding:0">' +
+    '<div class="srow"><div class="l">Suchen in<small>leer = ganzes Projekt</small></div><div><div class="line"><span class="chips" id="oDocs">' + (o.docs.map(x => ordChip(x, "docs|" + x.id)).join("") || '<span class="mut">ganzes Projekt</span>') + '</span><button class="sm" data-oset="docs"' + dis + '>Ordner wählen …</button></div><div class="h">Unterordner werden immer mitgelesen. Lieferung, Prüfung, «Doppelablagen» und «Nicht im Modellplan» berücksichtigen nur diese Ordner.</div>' +
+    (fehltD.length ? '<div class="warn rot">' + esc(PLUR(fehltD.length + " gewählte Ordner")) + ' nicht gefunden (gelöscht oder nicht lesbar): ' + fehltD.map(x => "«" + esc(ordName(x.path)) + "»").join(", ") + '. Die übrigen Ordner gelten weiter. Bitte entfernen oder neu wählen.</div>' : '') + '</div></div>' +
+    '<div class="srow"><div class="l">Immer ausgenommen<small>automatisch</small></div><div><span class="chips">' + [...zl].map(([id, n]) => '<span class="chip ochip lock">📁 ' + esc(ordName(TC.ordPfad({ id }) || "?")) + ' <span class="mut">Zielordner «' + esc(n.join("», «")) + '»</span></span>').join("") + datenChip + '</span></div></div>' +
+    '<div class="srow full"><div>' + luecke + '<div class="line"><button class="sm" id="oCheck"' + (o.docs.length && !S.lueckeLaeuft ? "" : " disabled") + '>jetzt prüfen</button><span class="small mut" id="oCheckMsg">' + esc(ordCheckText()) + '</span></div>' +
+    (sc ? '<p class="small mut" style="margin:6px 0 0">Gelesen werden ' + PLUR(o.docs.length + " Ordner") + ' samt Unterordnern, die Zielordner und der Datenordner (' + sc.ordner + ' Ordner bekannt) – nicht das ganze Projekt.</p>' : '') + '</div></div></div></section>' +
+    head("o2", 2, "Modellplan", o.plan ? (ordFehlt(o.plan) ? "! Ordner nicht gefunden" : "eigener Ordner") : "ganzes Projekt", ordFehlt(o.plan) ? "miss" : "mut2") + '<div class="sbody" style="padding:0">' + one("plan", "Modellplan liegt in", "für «Modellplan wählen»", ORD_STD.plan) + '</div></section>' +
+    head("o3", 3, "Prüfdateien (IDS, Farbansichten)", o.pruef || o.pruefAb ? (ordFehlt(o.pruef) || ordFehlt(o.pruefAb) ? "! Ordner nicht gefunden" : "eigener Ordner") : "Standard", ordFehlt(o.pruef) || ordFehlt(o.pruefAb) ? "miss" : "mut2") + '<div class="sbody" style="padding:0">' + one("pruef", "Wählen aus", "für «Aus Projekt wählen»", ORD_STD.pruef) +
+      one("pruefAb", "Ablegen beim Hochladen", "Standard: Datenordner", "📁 " + ordName(TC.DATA_PATH + "/Prüfdateien") + " (Standard)") + '</div></section>' +
+    head("o4", 4, "Kürzelliste", o.kuerzel ? (ordFehlt(o.kuerzel) ? "! Ordner nicht gefunden" : "eigener Ordner") : "ganzes Projekt", ordFehlt(o.kuerzel) ? "miss" : "mut2") + '<div class="sbody" style="padding:0">' + one("kuerzel", "Kürzelliste liegt in", "für «Aus Projekt wählen»", ORD_STD.kuerzel) + '</div></section>' +
+    head("o5", 5, "Zielordner der Abgaben", "Übersicht", "mut2") + '<div class="sbody">' + ([...zl].map(([id, n]) => '<div class="line" style="margin:0 0 6px"><b>' + esc(n.join(", ")) + '</b> <span class="chip ochip lock">📁 ' + esc(ordName(TC.ordPfad({ id }) || "?")) + '</span> <button class="lk" data-ogo="abgaben">bei «Abgaben» ändern ›</button></div>').join("") || '<p class="mut small">Keine Abgabe mit Zielordner. <button class="lk" data-ogo="abgaben">bei «Abgaben» einrichten ›</button></p>') +
+      '<p class="small mut" style="margin:6px 0 0">Zielordner werden immer gelesen (für die Kopien beim Empfänger), zählen aber nie als «unsere» Dokumente – auch wenn sie innerhalb von «Suchen in» liegen.</p></div></section>' +
+    head("o6", 6, "Datenordner", ordName(TC.DATA_PATH) === TC.DATA_STD ? "Standard" : "verschoben", "mut2") + '<div class="sbody"><div class="line"><span class="chips">' + datenChip + '</span><button class="sm" id="oMove"' + (can && S.isAdmin ? "" : " disabled") + (can && !S.isAdmin ? ' title="Nur Projekt-Administratoren"' : '') + '>Verschieben …</button></div>' +
+      '<p class="small mut" style="margin:6px 0 0">Hier liegen Einstellungen, Protokoll, Prüfdateien, Berichte und GUID-Listen der Extension. Er ist immer von «Unsere Dokumente» ausgenommen. Beim Verschieben bleibt alles erhalten; die Extension findet den Ordner am neuen Ort über eine Markierungsdatei.</p>' +
+      '<div class="warn" style="margin:8px 0 0"><b>Erst verschieben, wenn alle Nutzer die neue Version verwenden.</b> Ältere Versionen der Extension (z. B. der stabile Kanal 0.125.0) kennen den neuen Ort nicht: Sie legen am Standardort «' + esc(TC.DATA_STD) + '» einen neuen, leeren Datenordner an und arbeiten dort weiter.</div>' +
+      (TC.datenHinweis ? '<div class="warn rot" style="margin:8px 0 0">' + esc(TC.datenHinweis) + '</div>' : '') + '</div></section>';
+  applyCards();
+}
+function ordCheckText() {
+  const L = S.luecke; if (S.lueckeLaeuft) return "Prüfe das ganze Projekt… " + (S.lueckeN || 0) + " Ordner";
+  if (!TC.eingegrenzt(S.cfg)) return "Nur nötig, wenn «Suchen in» eingegrenzt ist.";
+  return L ? "Zuletzt geprüft: " + fmtTime(L.am) + (L.list.length ? "" : " – alle Dateien aus dem Modellplan liegen in den gewählten Ordnern.") : "Wird einmal täglich geprüft.";
+}
+function lueckeText(L) {
+  const l = L.list, z = l.slice(0, 5).map(x => esc(x.name) + ' <span class="mut">(in ' + esc(ordName(x.path)) + ')</span>').join(", ");
+  return '<b>' + esc(PLUR(l.length + " Dateien")) + ' aus dem Modellplan ' + (l.length === 1 ? "liegt" : "liegen") + ' ausserhalb der gewählten Ordner</b> und ' + (l.length === 1 ? "gilt" : "gelten") + ' deshalb als «nicht geliefert»: ' + z + (l.length > 5 ? " und " + (l.length - 5) + " weitere" : "") + '.';
+}
+/* Hinweise oben in «Alle Dokumente»: Ordner nicht gefunden (rot), Dateien ausserhalb (gelb), mehrere Datenordner */
+function ordHint() {
+  const el = $("ordHint"); if (!el) return; const o = TC.ordnerCfg(S.cfg), out = [], L = S.luecke;
+  const fehlt = o.docs.concat(["plan", "pruef", "pruefAb", "kuerzel"].map(k => o[k]).filter(Boolean)).filter(ordFehlt);
+  if (fehlt.length) out.push('<div class="warn rot">' + esc(PLUR(fehlt.length + " Ordner")) + ' aus den Einstellungen nicht gefunden (gelöscht oder nicht lesbar): ' + fehlt.map(x => "«" + esc(ordName(x.path)) + "»").join(", ") + '. Die übrigen Ordner gelten weiter. ' + (S.can.einstellungen ? '<button class="lk" data-ogo="ordner">Einstellungen › Ordner ›</button>' : 'Bitte die Projektadministration informieren.') + '</div>');
+  if (TC.datenHinweis) out.push('<div class="warn">' + esc(TC.datenHinweis) + '</div>');
+  if (L && L.list && L.list.length && !L.aus) out.push('<div class="warn oluecke">' + lueckeText(L) + ' ' + (S.can.einstellungen ? '<button class="sm" data-oadd="alle">Ordner aufnehmen</button> ' : '') + '<button class="sm" data-ohide>ausblenden</button></div>');
+  el.innerHTML = out.join(""); el.hidden = !out.length;
+}
+/* Täglicher Lückencheck: ganzes Projekt im Hintergrund lesen (die Tabelle steht schon) und Dateien aus dem Modellplan suchen, die nur ausserhalb der gewählten Ordner liegen.
+   Zielordner und Datenordner zählen nicht. Ergebnis je Projekt im Browser gemerkt: am selben Tag wird nicht nochmals das ganze Projekt gelesen. */
+async function lueckenPruefen(force) {
+  if (!TC.eingegrenzt(S.cfg) || !S.plan || !TC.scope) { S.luecke = null; ordHint(); return; }
+  const key = "pf.luecke." + ((TC.project || {}).id || ""), heute = new Date().toISOString().slice(0, 10), sig = ordSig(S.cfg);
+  let st = null; try { st = JSON.parse(localStorage.getItem(key) || "null"); } catch (e) { /* ohne Merker */ }
+  if (!force && st && st.tag === heute && st.sig === sig) { S.luecke = st; ordHint(); if (!$("tab-set").hidden) renderOrdner(); return; }
+  if (S.lueckeLaeuft) return; S.lueckeLaeuft = true; S.lueckeN = 0; const upd = () => { const m = $("oCheckMsg"); if (m) m.textContent = ordCheckText(); const b = $("oCheck"); if (b) b.disabled = true; }; upd();
+  try {
+    const all = await TC.scanAll(n => { S.lueckeN = n; upd(); });
+    for (const f of all.folders) if (!(TC.folders || []).some(x => x.id === f.id)) TC.folders.push(f); /* hilft den Ordner-Wählern */
+    const docsP = TC.scope.docs.filter(x => !x.fehlt).map(x => x.path), zielP = TC.zielIds(S.cfg).map(id => TC.ordPfad({ id })).filter(Boolean);
+    const drin = p => docsP.some(d => p.startsWith(d)) || zielP.some(d => p.startsWith(d)) || TC.inData(p);
+    const namen = new Set(); for (const it of S.plan.items) for (const n of it.namen || [it.datei]) namen.add(String(n).toLowerCase());
+    const innen = new Set(S.files.filter(f => !f.ausser && !TC.inData(f.path)).map(f => f.name.toLowerCase())), seen = new Set(), list = [];
+    for (const f of all.files) { const k = f.name.toLowerCase(), p = f.path || ""; if (!namen.has(k) || innen.has(k) || seen.has(k) || drin(p) || !p) continue; seen.add(k);
+      const top = p.split("/")[0] + "/", tf = all.folders.find(x => x.path === top); list.push({ name: f.name, path: p, top: tf ? { id: tf.id, path: top } : null }); }
+    list.sort((a, b) => a.name.localeCompare(b.name, "de"));
+    st = { tag: heute, sig, am: Date.now(), list, aus: false }; try { localStorage.setItem(key, JSON.stringify(st)); } catch (e) { /* gilt dann nur jetzt */ }
+    S.luecke = st;
+  } finally { S.lueckeLaeuft = false; }
+  ordHint(); if (!$("tab-set").hidden) renderOrdner();
+}
+/* «Ordner aufnehmen»: aufgenommen wird der oberste Ordner unter der Wurzel (z. B. «05_Diverses»), in dem die Datei liegt – dort landen meist auch weitere Lieferungen
+   desselben Bereichs. Zielordner und Datenordner darin bleiben trotzdem ausgenommen. */
+async function lueckeAufnehmen() {
+  const L = S.luecke; if (!L || !S.can.einstellungen) return; const neu = [];
+  for (const x of L.list) if (x.top && !neu.some(n => n.id === x.top.id) && !TC.ordnerCfg(S.cfg).docs.some(d => d.id === x.top.id)) neu.push(x.top);
+  if (!neu.length) return toast("Diese Dateien liegen direkt im obersten Ordner des Projekts und lassen sich nicht über einen Ordner aufnehmen.");
+  if (!await confirmDlg("Ordner aufnehmen?", "<p>Folgende Ordner werden bei «Unsere Dokumente» unter «Suchen in» aufgenommen (samt Unterordnern) und gleich gespeichert:</p><p>" + neu.map(n => "📁 " + esc(ordName(n.path))).join("<br>") + "</p>", "Aufnehmen und speichern")) return;
+  S.cfg.ordner = Object.assign({}, S.cfg.ordner || {}, { docs: TC.ordnerCfg(S.cfg).docs.concat(neu) });
+  const wo = $("tab-set").hidden ? "plan" : "set"; await saveSettings(); if (wo === "plan") showTab("plan");
+}
+document.addEventListener("click", async e => {
+  const t = e.target.closest && e.target.closest("[data-oadd], [data-ohide], #oCheck, #oMove, [data-oset], [data-orm]"); if (!t || !t.closest("#ordHint, #ordBox")) return;
+  try {
+    if (t.dataset.oadd) await lueckeAufnehmen();
+    else if ("ohide" in t.dataset) { S.luecke.aus = true; try { localStorage.setItem("pf.luecke." + TC.project.id, JSON.stringify(S.luecke)); } catch (x) { /* egal */ } ordHint(); }
+    else if (t.id === "oCheck") await lueckenPruefen(true);
+    else if (t.id === "oMove") await datenVerschieben();
+    else if (t.dataset.orm) { const [k, id] = t.dataset.orm.split("|"), o = S.cfg.ordner = Object.assign({}, S.cfg.ordner || {}); if (k === "docs") o.docs = (o.docs || []).filter(x => x.id !== id); else o[k] = null; renderOrdner(); renderSettings(); updDirty(); renderSetNav(); }
+    else if (t.dataset.oset) await ordSetzen(t.dataset.oset);
+  } catch (err) { fail(err); }
+});
+const ORD_TITEL = { docs: "Unsere Dokumente: Suchen in", plan: "Ordner, in dem der Modellplan liegt", pruef: "Prüfdateien: Wählen aus", pruefAb: "Prüfdateien: Ablegen beim Hochladen", kuerzel: "Ordner, in dem die Kürzelliste liegt" };
+async function ordSetzen(k) {
+  const o = TC.ordnerCfg(S.cfg), multi = k === "docs", cur = multi ? o.docs : o[k] ? [o[k]] : [];
+  const r = await ordWahl({ title: ORD_TITEL[k], multi, cur, keiner: multi ? "" : k === "pruefAb" ? "Standard (Datenordner)" : "Ganzes Projekt" }); if (!r) return;
+  const c = S.cfg.ordner = Object.assign({}, S.cfg.ordner || {}); if (multi) c.docs = r; else c[k] = r[0] || null;
+  if (!multi && c[k]) await ordNachladen(c[k]);
+  renderOrdner(); renderSettings(); updDirty(); renderSetNav(); $("saveMsg").textContent = "Ordner geändert – bitte «Speichern» klicken.";
+}
+/* Bei eingegrenztem Lesen: einen neu gewählten Ordner (Modellplan, Prüfdateien, Kürzelliste) gleich nachlesen, damit seine Dateien zur Auswahl stehen */
+async function ordNachladen(x) {
+  const sc = TC.scope; if (!sc || !x) return; const p = TC.ordPfad(x); if (!p || sc.start.some(s => p.startsWith(s.path))) return;
+  const neu = await TC.leseBaum(x.id, p); for (const f of neu) if (!S.files.some(y => y.id === f.id)) { f.ausser = true; S.files.push(f); }
+  sc.start.push({ id: x.id, path: p }); TC.lastFiles = S.files;
+}
+/* Gemeinsames Fenster «Ordner wählen»: Baum, aufklappbar (Unterordner erst beim Aufklappen gelesen). Zielordner und Datenordner gesperrt (ausser beim Wählen eines Zielordners).
+   o: { title, multi, cur: [{id, path}], ziel (Zielordner wählen), keiner (Knopf für «keinen Ordner»), sperre (weitere gesperrte Ordner) } → [{id, path}] oder null (abgebrochen) */
+function ordWahl(o) {
+  return new Promise(async res => {
+    const sel = new Map((o.cur || []).map(x => [x.id, TC.ordPfad(x) || x.path || ""])), zid = new Set(o.ziel ? [] : TC.zielIds(S.cfg)), dr = TC._dr;
+    const sperre = f => { if (dr && (f.id === dr.id || f.path.startsWith(dr.path))) return "Datenordner · immer aus"; const top = f.path.split("/")[0];
+      if (top === TC.DATA_FOLDER || top === TC.OLD_FOLDER) return "Datenordner · immer aus"; if (zid.has(f.id)) return "Zielordner · immer aus"; if (o.sperre && o.sperre(f)) return o.sperre(f); return ""; };
+    const erbt = f => { for (const [, p] of sel) if (p && f.path !== p && f.path.startsWith(p)) return true; return false; };
+    const d = document.createElement("dialog"); d.className = "owahl"; d.style.width = "min(720px,96vw)";
+    d.innerHTML = '<h2 style="margin-top:0">' + esc(o.title) + '</h2><div class="small mut" style="margin:-4px 0 8px">' + (o.multi ? "Mehrere Ordner möglich. Unterordner eines gewählten Ordners sind automatisch dabei (grau)." : "Einen Ordner wählen. Unterordner sind automatisch dabei.") + '</div><div class="chips" id="owSel"></div>' +
+      '<div class="box otree" id="owTree" style="max-height:52vh;overflow:auto"><span class="mut">Lese Ordner…</span></div><div class="btns">' + '<button class="pri" id="owOk">Übernehmen</button>' + (o.keiner ? '<button id="owNone">' + esc(o.keiner) + '</button>' : '') + '<button id="owNo">Abbrechen</button></div>';
+    document.body.appendChild(d);
+    const done = v => { d.close(); d.remove(); res(v); };
+    d.addEventListener("cancel", e => { e.preventDefault(); done(null); });
+    d.querySelector("#owNo").onclick = () => done(null);
+    if (o.keiner) d.querySelector("#owNone").onclick = () => done([]);
+    d.querySelector("#owOk").onclick = () => done([...sel].map(([id, path]) => ({ id, path })));
+    const drawSel = () => { d.querySelector("#owSel").innerHTML = sel.size ? "Gewählt: " + [...sel].map(([id, p]) => '<span class="chip">📁 ' + esc(ordName(p)) + '<button type="button" data-owrm="' + esc(id) + '" aria-label="Entfernen">✕</button></span>').join("") : '<span class="mut">' + (o.keiner ? "Nichts gewählt: " + esc(o.keiner) : "Nichts gewählt") + '</span>';
+      for (const r of d.querySelectorAll(".otr")) { const f = { id: r.dataset.id, path: r.dataset.path }, i = r.querySelector("input"); if (i.dataset.lock) continue; const inh = erbt(f); r.classList.toggle("inh", inh); i.checked = sel.has(f.id) || inh; i.disabled = inh; } };
+    const node = (f, depth) => { const lock = sperre(f), w = document.createElement("div"); w.className = "otn";
+      w.innerHTML = '<div class="otr' + (lock ? " lock" : "") + '" data-id="' + esc(f.id) + '" data-path="' + esc(f.path) + '" style="padding-left:' + (depth * 18 + 4) + 'px"><button type="button" class="otg" aria-label="Aufklappen">▸</button><label><input type="' + (o.multi ? "checkbox" : "radio") + '" name="ow"' + (lock ? ' disabled data-lock="1"' : '') + '> 📁 ' + esc(f.name) + '</label>' + (lock ? ' <span class="mut small">' + esc(lock) + '</span>' : '') + '</div><div class="okids" hidden></div>';
+      const r = w.firstChild, kids = w.lastChild, tg = r.querySelector(".otg");
+      const auf = async () => { if (!kids.dataset.ok) { kids.dataset.ok = "1"; kids.innerHTML = '<div class="mut small" style="padding-left:' + (depth * 18 + 26) + 'px">lese…</div>';
+          try { const l = await TC.ordnerKinder(f.id, f.path); kids.innerHTML = ""; for (const c of l) kids.appendChild(node(c, depth + 1)); if (!l.length) { kids.innerHTML = '<div class="mut small" style="padding-left:' + (depth * 18 + 26) + 'px">keine Unterordner</div>'; } }
+          catch (x) { kids.innerHTML = '<div class="miss small">Nicht lesbar</div>'; delete kids.dataset.ok; } drawSel(); }
+        kids.hidden = false; tg.textContent = "▾"; };
+      tg.onclick = async () => { if (kids.hidden) await auf(); else { kids.hidden = true; tg.textContent = "▸"; } };
+      w._auf = auf;
+      r.querySelector("input").onchange = e => { if (o.multi) { if (e.target.checked) { sel.set(f.id, f.path); for (const [id, p] of [...sel]) if (id !== f.id && p.startsWith(f.path)) sel.delete(id); } else sel.delete(f.id); } else { sel.clear(); sel.set(f.id, f.path); } drawSel(); };
+      return w; };
+    d.querySelector("#owSel").onclick = e => { const b = e.target.closest("[data-owrm]"); if (b) { sel.delete(b.dataset.owrm); drawSel(); } };
+    d.showModal();
+    try {
+      const root = await TC.getRootId(), top = await TC.ordnerKinder(root, ""), tree = d.querySelector("#owTree"); tree.innerHTML = "";
+      for (const f of top) tree.appendChild(node(f, 0));
+      /* Gewählte Ordner sichtbar machen: übergeordnete Ordner aufklappen */
+      for (const [, p] of sel) { const seg = p.split("/").filter(Boolean); let pfad = ""; for (let i = 0; i < seg.length - 1; i++) { pfad += seg[i] + "/"; const r = [...tree.querySelectorAll(".otr")].find(x => x.dataset.path === pfad); if (!r) break; await r.parentNode._auf(); } }
+      drawSel();
+    } catch (x) { d.querySelector("#owTree").innerHTML = '<span class="miss">Die Ordner konnten nicht gelesen werden: ' + esc(x.message || x) + '</span>'; }
+  });
+}
+/* Abgaben: Zielordner über das gemeinsame Fenster «Ordner wählen» */
+function zielZelle(a, dis) {
+  const p = a.zielOrdnerId ? TC.ordPfad({ id: a.zielOrdnerId }) : "";
+  return '<span class="small">' + (a.zielOrdnerId ? "📁 " + esc(ordName(p || "Ordner nicht gefunden")) : '<span class="mut">– nur festhalten, nicht kopieren –</span>') + '</span> <button class="lk" data-abziel' + dis + '>wählen …</button>';
+}
+/* Datenordner verschieben (nur Projekt-Administratoren mit dem Recht «Einstellungen») */
+async function datenVerschieben() {
+  if (!S.can.einstellungen || !S.isAdmin) return;
+  if (S.dirty) return toast("Bitte zuerst die Einstellungen speichern oder verwerfen.");
+  const r = await ordWahl({ title: "Datenordner verschieben nach …", multi: false, cur: [], sperre: f => S.cfg && TC.ordnerCfg(S.cfg).docs.some(x => f.path.startsWith(TC.ordPfad(x))) ? "liegt in «Unsere Dokumente»" : "" }); if (!r || !r.length) return;
+  const ziel = r[0], von = TC.DATA_PATH;
+  if (!await confirmDlg("Datenordner verschieben?", "<p>Der Datenordner «" + esc(von) + "» wird mit allem Inhalt (Einstellungen, Protokoll, Prüfdateien, Berichte, GUID-Listen) nach «" + esc(ordName(ziel.path)) + "» verschoben. Kennungen und Verweise bleiben gültig.</p><p><b>Erst verschieben, wenn alle Nutzer die neue Version verwenden.</b> Ältere Versionen der Extension (z. B. der stabile Kanal 0.125.0) finden den Ordner am neuen Ort nicht und legen am Standardort einen neuen, leeren Datenordner an.</p>", "Verschieben")) return;
+  try { const p = await TC.datenVerschieben(ziel.id); toast("Datenordner verschoben nach «" + ordName(p) + "»."); }
+  catch (e) { const t = String((e && e.message) || e); return fail(new Error("Der Datenordner wurde nicht verschoben: " + t + (/nichts geändert/.test(t) ? "" : " Es wurde nichts geändert."))); }
+  const ch = S.setCh; await refresh(); S.setCh = ch; showTab("set"); renderSetNav();
+}
+/* Kürzelliste aus dem Projekt wählen (nur PDF aus «Kürzelliste liegt in») */
+async function kuerzelAusProjekt() {
+  const o = TC.ordnerCfg(S.cfg).kuerzel; if (o) await ordNachladen(o);
+  const l = S.files.filter(f => /\.pdf$/i.test(f.name) && !TC.inData(f.path) && TC.imOrdner(f, o)).sort((a, b) => ((a.path || "") + a.name).localeCompare((b.path || "") + b.name, "de"));
+  if (!l.length) return toast(o ? "Im Ordner «" + ordName(TC.ordPfad(o)) + "» liegt keine PDF-Datei." : "Im Projekt liegt keine PDF-Datei.");
+  const sel = await pickItems("Kürzelliste (PDF) aus dem Projekt" + (o ? " – " + ordName(TC.ordPfad(o)) : ""), l.map(f => ({ id: f.id, label: (f.path || "/") + f.name })), [], true); if (!sel || !sel.length) return;
+  const f = l.find(x => x.id === sel[0]); $("kListMsg").textContent = "Lese «" + f.name + "»…";
+  try { const bytes = await TC.downloadBytes(f.id); await applyKuerzelPdf({ name: f.name, arrayBuffer: async () => bytes }); } catch (e) { $("kListMsg").textContent = "Lesen fehlgeschlagen: " + ((e && e.message) || e); }
 }
 function abgSt() {
   const list = S.cfg.abgaben || [], bad = list.filter(a => !a.col || !String(a.name || "").trim()).length, e = $("stAbg"); e.className = "st " + (bad ? "miss" : list.length ? "ok" : "mut2"); e.textContent = bad ? "! " + bad + " unvollständig" : list.length ? "✓ " + list.length + (list.length === 1 ? " Abgabe" : " Abgaben") : "keine";
@@ -1694,6 +1907,7 @@ $("tAbg").addEventListener("change", e => { if (!e.target.dataset.abf) return; i
 $("tAbg").addEventListener("click", async e => {
   const tr = e.target.closest("[data-ab]"), b = e.target.closest("button"); if (!tr || !b) return; const l = S.cfg.abgaben, i = l.findIndex(x => x.key === tr.dataset.ab), a = l[i];
   if (b.dataset.abup) { const j = i + +b.dataset.abup; if (j < 0 || j >= l.length) return; l[i] = l[j]; l[j] = a; }
+  else if ("abziel" in b.dataset) { const r = await ordWahl({ title: "Zielordner für «" + (a.name || "Abgabe") + "»", cur: a.zielOrdnerId ? [{ id: a.zielOrdnerId, path: TC.ordPfad({ id: a.zielOrdnerId }) }] : [], ziel: true, keiner: "Nicht kopieren, nur festhalten" }); if (!r) return; a.zielOrdnerId = r.length ? r[0].id : ""; updDirty(); }
   else if ("abst" in b.dataset) { const sts = PROC.stages(S.cfg), r = await pickItems("Stufen für «" + (a.name || "Abgabe") + "»", sts.map(s => ({ id: s.key, label: s.name })), a.stufen && a.stufen.length ? a.stufen : sts.map(s => s.key)); if (!r) return; if (!r.length) return toast("Mindestens eine Stufe wählen."); a.stufen = r.length === sts.length ? [] : r; }
   else if ("abdel" in b.dataset) { if (!await confirmDlg("Abgabe entfernen?", "<p>«" + esc(a.name || "") + "» wird aus den Einstellungen entfernt. Bereits abgegebene Dokumente bleiben im Verlauf und in den Ordnern erhalten, erscheinen aber nicht mehr unter «Abgaben». Wirksam wird es mit «Speichern».</p>", "Entfernen")) return; l.splice(i, 1); }
   else return;
@@ -1825,7 +2039,8 @@ function show() {
   if (!TC.isPopout && !show.aufg) { show.aufg = true; const rows = S.rows.slice();
     (async () => { try { await PROC.bgIdle(); const c = await PROC.closeDoneTodos(S.cfg, rows, S.can.verwalten); if (c.errors.length) console.warn("Aufgaben erledigter Stufen", c.errors);
       if (S.can.verwalten) { const n = await PROC.rejNachholen(S.cfg, rows); if (n.sent) toast(n.sent + " fehlende Aufgabe(n) «Zurückgewiesen» in Trimble Connect nachgeholt."); if (n.errors.length) console.warn("Aufgaben «Zurückgewiesen»", n.errors); } } catch (e) { console.warn("Aufgaben nachführen", e); } finally { show.aufg = false; } })(); }
-  $("sub").textContent = S.subStd = "Modellplan abgeglichen: " + fmtTime(Date.now());
+  S.subStd = "Modellplan abgeglichen: " + fmtTime(Date.now()); subStd(); ordHint();
+  if (!TC.isPopout) setTimeout(() => lueckenPruefen(false).catch(e => console.warn("Ordner prüfen", e)), 0); /* einmal täglich: Dateien aus dem Modellplan ausserhalb der gewählten Ordner? */
   if (!TC.isPopout && !show.verGeprueft) { show.verGeprueft = true; verStand().catch(e => console.warn("Versionsstand", e)); }
 }
 /* Mit welcher Version wurde dieses Projekt zuletzt bearbeitet? Liegt sie über der eigenen (z. B. nach dem Zurückstellen oder wenn jemand den Testkanal benutzt hat),
@@ -1838,9 +2053,13 @@ async function verStand() {
 async function refresh() {
   $("bRefresh").disabled = true; S.abBarSah = false; S.abDueSah = false;
   try {
-    $("sub").textContent = "Lese Dateien im Projekt…";
-    S.files = await TC.listAllFiles((folders, files) => { $("sub").textContent = "Lese Dateien im Projekt… " + folders + " Ordner, " + files + " Dateien"; });
+    $("sub").textContent = "Lese Einstellungen…";
+    TC.onDatenSuche = n => { $("sub").textContent = "Suche den Datenordner der Extension… " + n + " Ordner"; };
+    /* Zuerst die Einstellungen: Sie sagen, welche Ordner gelesen werden (Einstellungen › Ordner) */
     const cfg = await TC.readJson("config.json"); if (cfg) S.cfg = cfg; if (S.cfg.tags === undefined) S.cfg.tags = true; /* Vorgabe: Prüfstand als Kennung setzen */ TC.applyLogo(S.cfg);
+    $("sub").textContent = "Lese Dateien im Projekt…";
+    S.files = await TC.listAllFiles((folders, files) => { $("sub").textContent = "Lese Dateien im Projekt… " + folders + " Ordner, " + files + " Dateien"; }, S.cfg);
+    ordPfadeNachfuehren();
     await PROC.loadMembers(); S.members = PROC.members; S.isAdmin = PROC.isAdmin; await PROC.loadGroups(); await PROC.loadRights(S.cfg);
     if (!S.can.nutzen) { S.noAccess = true; document.querySelector("main").innerHTML = '<h1>Prüfung &amp; Freigabe</h1><div class="warn">Du hast keine Berechtigung für diese Extension. Bitte wende dich an die Projektadministration.</div>'; return; }
     await PROC.load();
@@ -2432,7 +2651,7 @@ function okOrt() { const b = $("okBar"), slot = document.querySelector(".okslot"
 $("dlg").addEventListener("close", okOrt);
 document.addEventListener("click", e => { if (e.target.closest && e.target.closest("#okX")) { const b = $("okBar"); b.hidden = true; b.innerHTML = ""; okOrt(); } });
 /* Zeile unter dem Titel: nach einer Aktion wieder den normalen Text zeigen (die Höhe über der Tabelle bleibt so gleich) */
-function subStd() { $("sub").textContent = S.subStd || ""; }
+function subStd() { $("sub").textContent = S.subStd || ""; if (S.subStd && TC.scope) { const n = TC.ordnerCfg(S.cfg).docs.length, m = document.createElement("span"); m.className = "omark"; m.title = "Gelesen werden nur die gewählten Ordner (Einstellungen › Ordner)"; m.textContent = " · sucht in " + n + (n === 1 ? " Ordner" : " Ordnern"); $("sub").appendChild(m); } }
 function toast(text) {
   let t = document.getElementById("toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
   t.textContent = PLUR(text); t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 6000);

@@ -633,3 +633,10 @@ details.dweit{margin-top:14px;border-top:1px solid var(--line)}details.dweit .dw
   #dLog table.logt td:nth-child(1),#dLog table.logt td:nth-child(2){display:inline;font-size:12px;color:var(--mut)}#dLog table.logt td:nth-child(1) br{display:none}#dLog table.logt td:nth-child(2)::before{content:" · "}
   #dLog table.logt td:nth-child(3){font-weight:600}#dLog table.logt td:empty{display:none}#dLog table.logt tr[hidden]{display:none}
 }
+/* Einstellungen › Ordner */
+.warn.rot{background:#FCEBEA;border-color:#C0392B}
+.chip.ochip.bad{background:#FCEBEA;color:#9b2c22}.chip.ochip.lock{background:#f4f4f6;color:#555}
+#ordHint .warn{margin:6px 0}#ordHint .warn .sm{margin-left:6px}
+.omark{color:var(--mut,#6b6b70)}
+.otree{padding:4px 0}.otr{display:flex;align-items:center;gap:6px;padding:3px 6px;border-bottom:1px solid #f0f0f2;font-size:13.5px}.otr label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.otr .otg{border:0;background:none;width:18px;padding:0;color:#555;cursor:pointer}.otr.lock{color:#8E8E93}.otr.lock label{cursor:default}.otr.inh{color:#8E8E93}

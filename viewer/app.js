@@ -329,7 +329,9 @@ $("job").addEventListener("click", async e => {
 /* ---------- Dateien laden (mehrere je Art; aus dem Projekt oder vom Computer) ---------- */
 const SRC = { sv: { sel: "svFile", inp: "svLocal", box: "svFiles", ext: ".bcsv", parse: t => SV.parse(t), files: [] }, ids: { sel: "idsFile", inp: "idsLocal", box: "idsFiles", ext: ".ids", parse: t => IDS.parse(t), files: [] } };
 function renderSrc(kind) {
-  const c = SRC[kind], avail = V.ctx ? V.ctx.files.filter(f => f.name.toLowerCase().endsWith(c.ext) && !c.files.some(x => x.id === f.id)) : [];
+  /* Wie in den Einstellungen: nur Dateien aus «Prüfdateien: Wählen aus» (Einstellungen › Ordner) und aus der Ablage beim Hochladen */
+  const c = SRC[kind], oc = V.ctx ? TC.ordnerCfg(V.ctx.cfg) : {}, ab = V.ctx ? TC.pruefAblage(V.ctx.cfg) : "";
+  const avail = V.ctx ? V.ctx.files.filter(f => f.name.toLowerCase().endsWith(c.ext) && !c.files.some(x => x.id === f.id) && (TC.imOrdner(f, oc.pruef) || (f.path || "").startsWith(ab))) : [];
   $(c.sel).innerHTML = '<option value="">Datei hinzufügen</option>' + avail.map(f => '<option value="' + esc(f.id) + '">' + esc((f.path || "") + f.name) + '</option>').join("") + '<option value="@pick">Vom Computer wählen (mehrere möglich)</option>';
   const n = c.files.length, open = c.open === undefined ? n <= 3 : c.open;
   $(c.box).innerHTML = !n ? "" : '<details' + (open ? " open" : "") + '><summary>' + n + (n === 1 ? " Datei" : " Dateien") + ' geladen</summary>' +

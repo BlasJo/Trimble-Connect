@@ -177,7 +177,7 @@ const TC = {
 
   /* ---- Projektdateien und Ablage «00_BS-Extensions/Prüfung und Freigabe» ----
      Einstellungen/ (config.json, ids-ausnahmen.json) · Protokoll/ · Prüfdateien/IDS, …/Farbansichten · Berichte/ · Modellplan/ (nur bei Upload aus den Einstellungen) */
-  DATA_FOLDER: "00_BS-Extensions", EXT_FOLDER: "Prüfung und Freigabe", OLD_FOLDER: "00_Freigabe", DATA_PATH: "00_BS-Extensions/Prüfung und Freigabe", rootId: null,
+  DATA_FOLDER: "00_BS-Extensions", EXT_FOLDER: "Prüfung und Freigabe", OLD_FOLDER: "00_Freigabe", rootId: null, /* DATA_PATH: aktueller Ort des Datenordners (siehe dataRoot) */
 
   async getRootId() {
     if (!this.rootId) this.rootId = (await this.rest("projects/" + (this.project || await this.getProject()).id)).rootId;
@@ -185,20 +185,33 @@ const TC = {
   },
   items(folderId) { return this.rest("folders/" + encodeURIComponent(folderId) + "/items"); },
 
-  /* Alle Dateien des Projekts: [{id, versionId, name, path, size, modifiedOn, modifiedBy, parentId}] */
-  async listAllFiles(onProgress) {
-    const files = [], queue = [{ id: await this.getRootId(), path: "" }]; let done = 0, fehler = null;
-    this.folders = [];
+  /* Alle Dateien des Projekts: [{id, versionId, name, path, size, modifiedOn, modifiedBy, parentId}]
+     cfg (Einstellungen): Ist «Unsere Dokumente» auf Ordner eingegrenzt (Einstellungen › Ordner), werden nur diese Ordner gelesen, dazu die Zielordner der Abgaben,
+     der Datenordner und die Ordner für Modellplan, Prüfdateien und Kürzelliste – nicht das ganze Projekt. Pfade bleiben voll (ab Projektwurzel).
+     Dateien ausserhalb von «Unsere Dokumente», Zielordnern und Datenordner tragen «ausser: true»: Sie stehen zur Auswahl (Modellplan, Prüfdateien), zählen aber nicht als Lieferung. */
+  async listAllFiles(onProgress, cfg) {
+    const sc = cfg && this.eingegrenzt(cfg) ? await this.scopeStart(cfg) : null;
+    const files = [], queue = sc ? sc.start.slice() : [{ id: await this.getRootId(), path: "" }]; let done = 0, fehler = null;
+    this.folders = sc ? sc.folders : [];
     const one = async f => {
       let items = [];
       try { items = await this.items(f.id) || []; } catch (e) { if (!f.path || e.status === 401 || e.status === 0) { queue.length = 0; if (!fehler) fehler = e; return; } console.warn(e); }
       for (const i of items) {
-        if (i.type === "FOLDER") { queue.push({ id: i.id, path: f.path + i.name + "/" }); this.folders.push({ id: i.id, path: f.path + i.name + "/" }); }
-        else files.push({ id: i.id, versionId: i.versionId, name: i.name, path: f.path, size: i.size, hash: i.hash || i.md5 || "", revision: typeof i.revision === "number" ? i.revision : (parseInt(i.revision, 10) || null), modifiedOn: i.modifiedOn, modifiedBy: i.modifiedBy, parentId: f.id });
+        if (i.type === "FOLDER") { if (!f.flach) queue.push({ id: i.id, path: f.path + i.name + "/" }); if (!this.folders.some(x => x.id === i.id)) this.folders.push({ id: i.id, path: f.path + i.name + "/" }); }
+        else files.push(this._file(i, f));
       }
       if (onProgress) onProgress(++done, files.length);
     };
-    await new Promise(res => {
+    await this._lauf(queue, one);
+    if (fehler) throw fehler; /* oberster Ordner nicht lesbar, Zugriff abgelaufen oder keine Verbindung: melden statt eine leere Liste zeigen */
+    if (sc) await this.scopeEnde(cfg, sc, files);
+    else this.scope = null;
+    this.lastFiles = files; return files;
+  },
+  _file(i, f) { return { id: i.id, versionId: i.versionId, name: i.name, path: f.path, size: i.size, hash: i.hash || i.md5 || "", revision: typeof i.revision === "number" ? i.revision : (parseInt(i.revision, 10) || null), modifiedOn: i.modifiedOn, modifiedBy: i.modifiedBy, parentId: f.id }; },
+  /* Warteschlange abarbeiten, höchstens 5 Abfragen gleichzeitig */
+  _lauf(queue, one) {
+    return new Promise(res => {
       let active = 0;
       const next = () => {
         if (!queue.length && !active) return res();
@@ -206,8 +219,100 @@ const TC = {
       };
       next();
     });
-    if (fehler) throw fehler; /* oberster Ordner nicht lesbar, Zugriff abgelaufen oder keine Verbindung: melden statt eine leere Liste zeigen */
-    this.lastFiles = files; return files;
+  },
+
+  /* ---- Ordner-Angaben (Einstellungen › Ordner). Gespeichert wird je Ordner die ID, dazu der Pfad zur Anzeige:
+     cfg.ordner = { docs: [{id, path}] (Unsere Dokumente: suchen in; leer = ganzes Projekt), plan, pruef, pruefAb, kuerzel: {id, path} | null } ---- */
+  ordnerCfg(cfg) { const o = (cfg && cfg.ordner) || {}, one = x => x && x.id ? x : null; return { docs: (o.docs || []).filter(x => x && x.id), plan: one(o.plan), pruef: one(o.pruef), pruefAb: one(o.pruefAb), kuerzel: one(o.kuerzel) }; },
+  eingegrenzt(cfg) { return this.ordnerCfg(cfg).docs.length > 0; },
+  /* Zielordner aller Abgaben (und früherer Bereitstellungen): werden immer gelesen, zählen aber nie als «unsere» Dokumente */
+  zielIds(cfg) { const l = ((cfg && cfg.abgaben) || []).map(a => a && a.zielOrdnerId).concat(((cfg && cfg.ziele) || []).map(z => z && z.zielOrdnerId)); if (cfg && cfg.zielOrdnerId) l.push(cfg.zielOrdnerId); return [...new Set(l.filter(Boolean))]; },
+  /* Aktueller Pfad eines gewählten Ordners (nach Umbenennen/Verschieben der gelesene, sonst der gespeicherte) */
+  ordPfad(x) { if (!x) return ""; const f = (this.folders || []).find(f => f.id === x.id); return f ? f.path : (x.path || ""); },
+  /* Liegt die Datei im Ordner x (samt Unterordnern)? x leer = ganzes Projekt */
+  imOrdner(f, x) { return !x || String((f && f.path) || "").startsWith(this.ordPfad(x)); },
+  /* Ablage beim Hochladen von Prüfdateien: eigener Ordner (Einstellungen › Ordner) oder Datenordner «…/Prüfdateien» */
+  pruefAblage(cfg) { const o = this.ordnerCfg(cfg).pruefAb; return o ? this.ordPfad(o) : this.DATA_PATH + "/Prüfdateien/"; },
+  /* Einen Ordner samt Unterordnern lesen (Nachladen bei eingegrenztem Lesen) */
+  async leseBaum(id, path) {
+    const files = [], queue = [{ id, path }]; this.folders = this.folders || [];
+    await this._lauf(queue, async f => {
+      let items = []; try { items = await this.items(f.id) || []; } catch (e) { console.warn(e); return; }
+      for (const i of items) { if (i.type === "FOLDER") { queue.push({ id: i.id, path: f.path + i.name + "/" }); if (!this.folders.some(x => x.id === i.id)) this.folders.push({ id: i.id, path: f.path + i.name + "/" }); } else files.push(this._file(i, f)); }
+    });
+    return files;
+  },
+  _fo: {},
+  /* Angaben zu einem Ordner (Name, übergeordneter Ordner); je Sitzung einmal gelesen */
+  folderInfo(id) { if (!this._fo[id]) this._fo[id] = this.rest("folders/" + encodeURIComponent(id) + "?fields=path").catch(e => { delete this._fo[id]; throw e; }); return this._fo[id]; },
+  /* Voller Pfad eines Ordners ab Projektwurzel («A/B/»), über die übergeordneten Ordner ermittelt.
+     null: Trimble Connect liefert keinen übergeordneten Ordner (dann gilt der gespeicherte Pfad). Fehler 403/404: Ordner gelöscht oder nicht lesbar. */
+  async folderPath(id) {
+    const root = await this.getRootId(); if (id === root) return "";
+    const known = (this.folders || []).find(f => f.id === id); if (known) return known.path;
+    let path = "", cur = id;
+    for (let i = 0; i < 40; i++) {
+      if (cur === root) return path;
+      const k = (this.folders || []).find(f => f.id === cur); if (k) return k.path + path;
+      const info = await this.folderInfo(cur); if (!info || !info.name) return null;
+      if (info.deleted || info.isDeleted) { const e = this.fehler(404, "GET", "folders/" + id, "gelöscht"); throw e; }
+      /* Trimble Connect liefert mit «fields=path» die übergeordneten Ordner ab der Wurzel: dann genügt eine Abfrage */
+      if (Array.isArray(info.path) && info.path.length && info.path.some(x => x && x.id === root)) return info.path.filter(x => x && x.id !== root && x.id !== cur).map(x => x.name + "/").join("") + info.name + "/" + path;
+      path = info.name + "/" + path; cur = info.parentId || (info.parent && info.parent.id); if (!cur) return null;
+    }
+    return null;
+  },
+  /* Ordner auflösen: { id, path, fehlt } – fehlt: «gelöscht oder nicht lesbar» (der gespeicherte Pfad bleibt zur Anzeige) */
+  async ordnerAufloesen(x) {
+    try { const p = await this.folderPath(x.id); return { id: x.id, path: p == null ? (x.path || "") : p, fehlt: false }; }
+    catch (e) { if (this.istStatus(e, 404) || this.istStatus(e, 403) || this.istStatus(e, 410) || this.istStatus(e, 400)) return { id: x.id, path: x.path || "", fehlt: true }; throw e; }
+  },
+  /* Inhalt eines Ordners für den Ordner-Wähler (je Sitzung einmal gelesen) */
+  _kinder: {},
+  async ordnerKinder(id, path) {
+    if (!this._kinder[id]) this._kinder[id] = this.items(id).then(l => (l || []).filter(i => i.type === "FOLDER").map(i => ({ id: i.id, name: i.name, path: path + i.name + "/" })).sort((a, b) => a.name.localeCompare(b.name, "de"))).catch(e => { delete this._kinder[id]; throw e; });
+    const l = await this._kinder[id]; this.folders = this.folders || []; for (const f of l) if (!this.folders.some(x => x.id === f.id)) this.folders.push({ id: f.id, path: f.path }); return l;
+  },
+  /* Eingegrenztes Lesen vorbereiten: oberste Ebene (nur Ordner), gewählte Ordner, Zielordner, Datenordner, Ordner für Modellplan/Prüfdateien/Kürzelliste */
+  async scopeStart(cfg) {
+    const root = await this.getRootId(), o = this.ordnerCfg(cfg), folders = []; this._fo = {}; this._kinder = {}; /* Umbenennen/Verschieben seit dem letzten Lesen: Pfade neu ermitteln */
+    const top = await this.items(root) || []; /* oberste Ebene: nur die Ordner (Dateien direkt in der Wurzel gehören nicht zur Auswahl) */
+    for (const i of top) if (i.type === "FOLDER") folders.push({ id: i.id, path: i.name + "/" });
+    this.folders = folders;
+    const res = async x => { const r = await this.ordnerAufloesen(x); if (!r.fehlt && !folders.some(f => f.id === r.id)) folders.push({ id: r.id, path: r.path }); return r; };
+    const docs = await Promise.all(o.docs.map(res)), ziel = await Promise.all(this.zielIds(cfg).map(id => res({ id, path: "" }).catch(() => ({ id, fehlt: true }))));
+    const neben = await Promise.all(["plan", "pruef", "pruefAb", "kuerzel"].filter(k => o[k]).map(k => res(o[k]).then(r => Object.assign(r, { k })).catch(() => ({ id: o[k].id, path: o[k].path, fehlt: true, k }))));
+    const data = top.filter(i => i.type === "FOLDER" && (i.name === this.DATA_FOLDER || i.name === this.OLD_FOLDER)).map(i => ({ id: i.id, path: i.name + "/", fehlt: false }));
+    const dr = await this.dataRoot(false).catch(() => null); if (dr && !data.some(x => dr.path.startsWith(x.path))) data.push({ id: dr.id, path: dr.path, fehlt: false }); /* verschobener Datenordner */
+    /* Doppeltes weglassen: ein Ordner innerhalb eines anderen gewählten wird mit diesem gelesen */
+    const all = docs.concat(ziel, neben, data).filter(x => !x.fehlt && x.path != null), start = [];
+    for (const x of all.slice().sort((a, b) => a.path.length - b.path.length)) if (!start.some(s => x.path.startsWith(s.path))) start.push({ id: x.id, path: x.path });
+    return { start, folders, docs, ziel: ziel.filter(x => !x.fehlt && x.path), neben, data };
+  },
+  /* Nach dem eingegrenzten Lesen: Dateien ausserhalb markieren; gewählte Dateien (Modellplan, Prüfdateien), die anderswo liegen, einzeln nachlesen */
+  async scopeEnde(cfg, sc, files) {
+    const docsP = sc.docs.filter(x => !x.fehlt).map(x => x.path), zielP = sc.ziel.map(x => x.path);
+    const drin = p => docsP.some(d => p.startsWith(d)) || zielP.some(d => p.startsWith(d)) || this.inData(p);
+    const want = [cfg.planFileId].concat(cfg.idsFileIds || [], cfg.svFileIds || [], cfg.idsFileId || [], cfg.svFileId || []).filter(id => id && !files.some(f => f.id === id));
+    const seen = new Set();
+    for (const id of want) {
+      try { const fi = await this.rest("files/" + encodeURIComponent(id)), pid = fi && fi.parentId; if (!pid || seen.has(pid)) continue; seen.add(pid);
+        const path = await this.folderPath(pid); if (path == null) continue;
+        for (const i of await this.items(pid) || []) if (i.type !== "FOLDER" && !files.some(f => f.id === i.id)) files.push(this._file(i, { id: pid, path }));
+      } catch (e) { console.warn("Datei nachlesen", id, e); }
+    }
+    for (const f of files) if (!drin(f.path || "")) f.ausser = true;
+    this.scope = { start: sc.start, docs: sc.docs, neben: sc.neben, fehlt: sc.docs.concat(sc.neben).filter(x => x.fehlt), ordner: this.folders.length };
+  },
+  /* Ganzes Projekt lesen, ohne die geladene Dateiliste zu ersetzen (täglicher Lückencheck): liefert { files, folders } */
+  async scanAll(onProgress) {
+    const files = [], folders = [], queue = [{ id: await this.getRootId(), path: "" }]; let done = 0;
+    await this._lauf(queue, async f => {
+      let items = []; try { items = await this.items(f.id) || []; } catch (e) { if (!f.path) throw e; console.warn(e); }
+      for (const i of items) { if (i.type === "FOLDER") { queue.push({ id: i.id, path: f.path + i.name + "/" }); folders.push({ id: i.id, path: f.path + i.name + "/" }); } else files.push(this._file(i, f)); }
+      if (onProgress) onProgress(++done, files.length);
+    });
+    return { files, folders };
   },
 
   /* Ordner unter «00_BS-Extensions/Prüfung und Freigabe/…» suchen oder anlegen (names: Unterordner in dieser Reihenfolge) */
@@ -220,10 +325,11 @@ const TC = {
     try { return await this.rest("folders", { method: "POST", body: { name, parentId } }); }
     catch (e) { if (e && (e.status === 409 || e.code === "DUPLICATE_NAME")) { for (const p of [0, 600, 1500]) { if (p) await new Promise(r => setTimeout(r, p)); f = await such(); if (f) return f; } } throw e; }
   },
-  /* Jeder Ordner wird je Sitzung nur einmal gesucht bzw. angelegt: Gleichzeitige Aufrufe warten auf denselben Vorgang (keine doppelten Ordner, kein «gibt es schon»). */
+  /* Jeder Ordner wird je Sitzung nur einmal gesucht bzw. angelegt: Gleichzeitige Aufrufe warten auf denselben Vorgang (keine doppelten Ordner, kein «gibt es schon»).
+     names: Unterordner im Datenordner (dieser liegt am Standardort oder dort, wohin er in den Einstellungen verschoben wurde). */
   async dataSub(names, create) {
-    const path = [this.DATA_FOLDER, this.EXT_FOLDER].concat(names || []); let cur = { id: await this.getRootId() }, key = "";
-    for (const name of path) {
+    let cur = await this.dataRoot(create), key = ""; if (!cur) return null;
+    for (const name of names || []) {
       key += "/" + name;
       if (!this._sub[key]) {
         const k = key + (create ? "|c" : "|s"), parent = cur.id;
@@ -236,14 +342,91 @@ const TC = {
     }
     return cur;
   },
-  /* Ordner der Extension: «00_BS-Extensions/Prüfung und Freigabe» */
+  /* Ordner der Extension: «00_BS-Extensions/Prüfung und Freigabe» oder wohin er verschoben wurde */
   getDataFolder(create) { return this.dataSub([], create); },
+
+  /* ---- Datenordner einstellbar (Einstellungen › Ordner › Datenordner). Er wird über eine Markierungsdatei erkannt, nicht über einen Verweis an festem Ort:
+     1) zuletzt bekannter Ordner (je Projekt im Browser gemerkt), sofern die Markierung dort liegt; 2) Standardort; 3) Suche nach der Markierung im Projekt;
+     4) nichts gefunden: Standardort (wird beim ersten Schreiben angelegt). ---- */
+  MARK: "pruefung-freigabe.datenordner.json", _dr: null, _drFind: null, _drMake: null, _dataPath: "",
+  get DATA_STD() { return this.DATA_FOLDER + "/" + this.EXT_FOLDER; },
+  get DATA_PATH() { return this._dataPath || this.DATA_STD; },
+  _lsKey() { return "pf.daten." + ((this.project && this.project.id) || ""); },
+  async dataRoot(create) {
+    if (this._dr) return this._dr;
+    if (!this._drFind) this._drFind = this.datenFinden();
+    let f; try { f = await this._drFind; } catch (e) { this._drFind = null; throw e; }
+    if (f) return this._datenSetzen(f);
+    if (!create) { this._drFind = null; return null; } /* später nochmals suchen: inzwischen angelegt? */
+    if (!this._drMake) this._drMake = (async () => { const a = await this.ordnerIn(await this.getRootId(), this.DATA_FOLDER, true), b = await this.ordnerIn(a.id, this.EXT_FOLDER, true); return { id: b.id, name: b.name || this.EXT_FOLDER, path: this.DATA_STD + "/" }; })().finally(() => { this._drMake = null; });
+    return this._datenSetzen(await this._drMake);
+  },
+  _datenSetzen(f) { if (!this._dr || this._dr.id !== f.id) { this._dr = f; this._sub = Object.assign({}, this._subVor || {}); } this._subVor = null; this._dataPath = String(f.path || this.DATA_STD + "/").replace(/\/+$/, ""); return f; },
+  async datenFinden() {
+    const root = await this.getRootId(); this.datenHinweis = "";
+    /* 1) zuletzt bekannter Ort (nur nach einem Verschieben gemerkt) */
+    let ls = null; try { ls = JSON.parse(localStorage.getItem(this._lsKey()) || "null"); } catch (e) { /* ohne Merker */ }
+    if (ls && ls.id) {
+      try { if ((await this.items(ls.id) || []).some(i => i.type !== "FOLDER" && i.name === this.MARK)) { const p = await this.folderPath(ls.id); return { id: ls.id, path: p == null ? ls.path : p }; } }
+      catch (e) { if (e && (e.status === 401 || e.status === 0)) throw e; }
+      try { localStorage.removeItem(this._lsKey()); } catch (e) { /* egal */ }
+    }
+    /* 2) Standardort: gilt, wenn dort die Markierung oder Einstellungen liegen */
+    const a = await this.ordnerIn(root, this.DATA_FOLDER, false), b = a && await this.ordnerIn(a.id, this.EXT_FOLDER, false);
+    const std = b && { id: b.id, name: b.name, path: this.DATA_STD + "/" };
+    if (b) { const kids = await this.items(b.id) || [], e = kids.find(i => i.type === "FOLDER" && i.name === "Einstellungen");
+      if (e || kids.some(i => i.type !== "FOLDER" && i.name === this.MARK)) { if (e) this._subVor = { "/Einstellungen": e }; return std; } }
+    /* 3) Markierung im Projekt suchen (Ebene für Ebene; nach dem ersten Fund wird nur noch die Ebene fertig gelesen) */
+    const heute = new Date().toISOString().slice(0, 10); if (ls && ls.keinFund === heute) return std || null; /* heute schon vergeblich gesucht */
+    const hits = await this.datenSuchen(root);
+    if (hits.length) {
+      let best = hits[0];
+      if (hits.length > 1) {
+        const stand = async h => { try { const e = (await this.items(h.id) || []).find(i => i.type === "FOLDER" && i.name === "Einstellungen"), c = e && (await this.items(e.id) || []).find(i => i.name === "config.json"); return String((c && c.modifiedOn) || ""); } catch (x) { return ""; } };
+        for (const h of hits) h.stand = await stand(h);
+        best = hits.slice().sort((x, y) => y.stand.localeCompare(x.stand))[0];
+        this.datenHinweis = "Im Projekt gibt es " + hits.length + " Datenordner der Extension: " + hits.map(h => "«" + h.path.replace(/\/$/, "") + "»").join(", ") + ". Verwendet wird «" + best.path.replace(/\/$/, "") + "» (neueste Einstellungen). Bitte die übrigen prüfen und entfernen.";
+      }
+      try { localStorage.setItem(this._lsKey(), JSON.stringify({ id: best.id, path: best.path })); } catch (e) { /* egal */ }
+      return { id: best.id, path: best.path };
+    }
+    try { localStorage.setItem(this._lsKey(), JSON.stringify({ keinFund: heute })); } catch (e) { /* egal */ }
+    return std || null;
+  },
+  async datenSuchen(root) {
+    let ebene = [{ id: root, path: "" }], n = 0; const hits = [];
+    while (ebene.length && !hits.length) {
+      const next = [];
+      await this._lauf(ebene.slice(), async f => {
+        let items = []; try { items = await this.items(f.id) || []; } catch (e) { if (!f.path) throw e; return; }
+        if (f.path && items.some(i => i.type !== "FOLDER" && i.name === this.MARK)) hits.push({ id: f.id, path: f.path });
+        for (const i of items) if (i.type === "FOLDER") next.push({ id: i.id, path: f.path + i.name + "/" });
+        n++; if (this.onDatenSuche) try { this.onDatenSuche(n); } catch (e) { /* nur Anzeige */ }
+      });
+      ebene = next;
+    }
+    return hits;
+  },
+  /* Datenordner verschieben (Trimble Connect: PATCH folders/{id} mit neuem parentId – die IDs aller Dateien und Ordner bleiben gleich).
+     Vorher wird die Markierung abgelegt, damit andere Browser den Ordner am neuen Ort finden. */
+  async datenVerschieben(zielId) {
+    const d = await this.dataRoot(true), zielPfad = await this.folderPath(zielId);
+    if (zielPfad == null) throw new Error("Der Pfad des gewählten Ordners konnte nicht ermittelt werden.");
+    if ((zielPfad).startsWith(d.path)) throw new Error("Der Datenordner kann nicht in sich selbst verschoben werden.");
+    if ((await this.items(zielId) || []).some(i => i.type === "FOLDER" && i.name === (d.name || this.EXT_FOLDER) && i.id !== d.id)) throw new Error("Im gewählten Ordner gibt es schon einen Ordner «" + (d.name || this.EXT_FOLDER) + "».");
+    await this.uploadText(d.id, this.MARK, JSON.stringify({ projekt: (this.project || {}).id || "", version: this.appVersionText ? this.appVersionText() : "", am: new Date().toISOString(), von: (this.user && this.user.email) || "" }, null, 1));
+    await this.rest("folders/" + encodeURIComponent(d.id), { method: "PATCH", body: { parentId: zielId } });
+    const path = zielPfad + (d.name || this.EXT_FOLDER) + "/";
+    this._fo = {}; this._kinder = {}; this._datenSetzen({ id: d.id, name: d.name, path });
+    try { localStorage.setItem(this._lsKey(), JSON.stringify({ id: d.id, path })); } catch (e) { /* egal */ }
+    return path;
+  },
   /* Frühere Ablage «00_Freigabe» (wird nur noch gelesen) */
   async oldFolder() {
     if (this._old === undefined) { try { this._old = (await this.items(await this.getRootId()) || []).find(i => i.type === "FOLDER" && i.name === this.OLD_FOLDER) || null; } catch (e) { this._old = null; } }
     return this._old;
   },
-  inData(path) { const p = String(path || ""); return p.startsWith(this.DATA_FOLDER + "/") || p.startsWith(this.OLD_FOLDER + "/"); },
+  inData(path) { const p = String(path || ""); return p.startsWith(this.DATA_FOLDER + "/") || p.startsWith(this.OLD_FOLDER + "/") || (!!this._dataPath && p.startsWith(this._dataPath + "/")); },
   /* Einstellungsdateien liegen in «…/Einstellungen»; fehlt die Datei dort, wird die frühere Ablage gelesen */
   async readJson(name) { const r = await this.readJson1(name); if (name === "config.json" && r) this.verBuchst = false; /* Buchstaben sind bei uns Indexe (Abgaben nach der Ausführung), keine Versionen */ return r; },
   async readJson1(name) {
