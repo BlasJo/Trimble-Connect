@@ -258,7 +258,39 @@ const PROC = {
 
   /* Kürzel aus dem Modellplan: «Pira/Log», «(Fur)» -> ["Pira", "Log"], ["Fur"] */
   kuerzel(text) { return String(text || "").split(/[\/,;]+/).map(s => s.replace(/[()]/g, "").trim()).filter(s => /[A-Za-zÀ-ÿ]/.test(s)); },
+  /* Stufen des Prozesses «Standard» (cfg.stufen). Für ein bestimmtes Dokument gelten die Stufen seines Prozesses: stagesFor / docStages */
   stages(cfg) { return cfg.stufen && cfg.stufen.length ? cfg.stufen : this.DEFAULT_STAGES; },
+  /* ---- Mehrere Prüfprozesse ----
+     cfg.prozesse = [{ key, name, regel: [{ spalte, op, wert }, …], stufen: [Stufen wie cfg.stufen] }]; cfg.stufen bleibt der Prozess «Standard».
+     Die Prozesse werden der Reihe nach geprüft: Der erste, dessen Regel zutrifft (alle Bedingungen), gilt; trifft keiner zu, gilt «Standard».
+     spalte: Titel einer Modellplan-Spalte · "@art" = Dokumentart · "@datei" = Dateiname; op: enthält | ist | beginnt mit (Gross-/Kleinschreibung egal).
+     Eine Bedingung ohne Wert trifft nie zu (halb ausgefüllte Regel wirkt nicht). Ohne cfg.prozesse läuft alles wie bisher.
+     Die Schlüssel der Stufen sind über alle Prozesse eindeutig (z. B. "p1s1"), damit jedes Ereignis im Protokoll genau einer Stufe gehört.
+     Kommt ein Dokument später in einen anderen Prozess (Regel neu oder geändert), zählen seine bisherigen Meldungen nicht mehr – sie gehören zu
+     Stufen des alten Prozesses: Die Prüfung beginnt im neuen Prozess bei dessen erster Stufe. Kommt es zurück, zählen die alten Meldungen wieder. */
+  STD_PROZESS: "Standard",
+  REGEL_OPS: ["enthält", "ist", "beginnt mit"],
+  REGEL_SPALTEN: { "@art": "Dokumentart", "@datei": "Dateiname" },
+  prozesse(cfg) { return (cfg && Array.isArray(cfg.prozesse) ? cfg.prozesse : []).filter(p => p && p.key && Array.isArray(p.stufen)); },
+  regelOf(p) { const r = p && p.regel; return (Array.isArray(r) ? r : r ? [r] : []).filter(c => c && c.spalte); },
+  regelWert(row, spalte) { return spalte === "@art" ? row.art || "Modell" : spalte === "@datei" ? String(row.datei || "") : String((row.raw || {})[spalte] ?? ""); },
+  regelTrifft(p, row) {
+    const l = this.regelOf(p); if (!l.length || !row) return false;
+    return l.every(c => { const w = String(c.wert ?? "").trim().toLowerCase(); if (!w) return false; const v = this.regelWert(row, c.spalte).trim().toLowerCase();
+      return c.op === "ist" ? v === w : c.op === "beginnt mit" ? v.startsWith(w) : v.includes(w); });
+  },
+  /* Prüfprozess eines Dokuments: { key, name, stufen, std } – «Standard» hat key "".
+     Ein Prozess ohne Stufe für die Dokumentart des Dokuments gilt für dieses nicht (z. B. Prozess nur für Modelle: Pläne laufen im Standard). */
+  procOf(cfg, row) { const art = (row && row.art) || "Modell"; for (const p of this.prozesse(cfg)) if (p.stufen.some(s => !s.arten || !s.arten.length || s.arten.includes(art)) && this.regelTrifft(p, row)) return p; return { key: "", name: this.STD_PROZESS, std: true, stufen: this.stages(cfg) }; },
+  stagesFor(cfg, row) { return this.procOf(cfg, row).stufen; },
+  /* Stufen, die ein Dokument durchläuft: Prozess des Dokuments, davon jene für seine Dokumentart */
+  docStages(cfg, row) { return this.stagesFor(cfg, row).filter(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")); },
+  /* Alle Stufen aller Prozesse (Namen für Kennungen, Stufe zu einem Schlüssel im Verlauf) */
+  allStages(cfg) { return this.stages(cfg).concat(...this.prozesse(cfg).map(p => p.stufen)); },
+  stageByKey(cfg, key) { return this.allStages(cfg).find(s => s.key === key) || null; },
+  /* Name einer Stufe; bei mehreren Prozessen mit dem Namen des Prozesses davor («Bewehrung › Fachprüfung») */
+  stageLabel(cfg, st) { const pz = this.prozesse(cfg); if (!pz.length || !st) return st ? st.name : ""; const p = pz.find(x => x.stufen.includes(st)); return (p ? p.name || "Prozess" : this.STD_PROZESS) + " › " + st.name; },
+  neuerStufenKey(cfg, prefix) { const all = this.allStages(cfg); let n = 1; while (all.some(s => s.key === (prefix || "s") + n)) n++; return (prefix || "s") + n; },
 
   /* Text der Modellplan-Spalte, aus der eine Stufe ihre Prüfenden nimmt ("" = keine Spalte, nur manuelle Zuweisung) */
   /* Je Dokumentart können eigene Personen gelten (stage.artP[Art] = { rolle, personen }); sonst der Standard der Stufe */
@@ -300,7 +332,8 @@ const PROC = {
       for (const a of ["Modell", "Plan", "Liste", "Dokument"]) cfg.zuwArt[a] = JSON.parse(JSON.stringify({ cols: first.cols || [], map: first.map || {} }));
       cfg.zuw = lists.slice(1);
     }
-    for (const st of cfg.stufen) { st.artP = st.artP || {}; for (const a of this.artenOf(st)) if (!st.artP[a]) st.artP[a] = { rolle: st.rolle || "", personen: (st.personen || []).slice() }; }
+    for (const p of Array.isArray(cfg.prozesse) ? cfg.prozesse : []) if (p && !Array.isArray(p.stufen)) p.stufen = [];
+    for (const st of this.allStages(cfg)) { st.artP = st.artP || {}; for (const a of this.artenOf(st)) if (!st.artP[a]) st.artP[a] = { rolle: st.rolle || "", personen: (st.personen || []).slice() }; }
     return cfg;
   },
   zuwPersons(cfg, row, key) {
@@ -394,8 +427,10 @@ const PROC = {
     res.versionId = fassung || row.fassung; res.abg = (opt && opt.abg) || null;
     let evs = this.eventsOf(row).filter(e => set.includes(e.versionId));
     if (opt) evs = evs.filter(e => e.ts > (opt.since || 0) && e.ts < (opt.until || Infinity));
-    /* Nur die Stufen, die für diese Dokumentart gelten (ohne Angabe: alle) */
-    const stages = this.stages(cfg).filter(s => (!s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")) && (!opt || !opt.stufen || !opt.stufen.length || opt.stufen.includes(s.key)));
+    /* Nur die Stufen des Prüfprozesses dieses Dokuments, die für seine Dokumentart gelten (ohne Angabe: alle).
+       Stufen einer Abgabe (opt.stufen) gelten nur, wenn darunter Stufen dieses Prozesses sind – sonst alle Stufen des Prozesses */
+    const own = this.docStages(cfg, row), sf = opt && opt.stufen && opt.stufen.length && opt.stufen.some(k => own.some(s => s.key === k)) ? opt.stufen : null;
+    const stages = sf ? own.filter(s => sf.includes(s.key)) : own;
     if (!stages.length) return res;
     res.status = "released"; res.index = stages.length;
     /* Bestand «freigegeben» oder «abgegeben»: alle Stufen dieses Durchlaufs gelten als abgeschlossen – gekennzeichnet als Bestand, ohne Prüfungen.
@@ -548,7 +583,7 @@ const PROC = {
   abgPin(row, key, fassung) { return this.write({ fileId: row.key, versionId: fassung, stage: key, type: "apin" }, { datei: row.datei }); },
   async abgFor(row, key) { const e = await this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "afor" }, { datei: row.datei }); this.bg("Aufgabe «Abgabe wählen» schliessen", () => this.wahlClose(row)); return e; },
   /* ---- Aufgabe (ToDo) «Abgabe wählen»: für alle, die in der ersten Stufe prüfen; einmal je Version (Ereignis notify, Stufe «wahl») ---- */
-  wahlPersons(cfg, row) { const st = this.stages(cfg).find(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")); return st ? this.persons(cfg, row, st).filter(u => !this.isTest(u)) : []; },
+  wahlPersons(cfg, row) { const st = this.docStages(cfg, row)[0]; return st ? this.persons(cfg, row, st).filter(u => !this.isTest(u)) : []; },
   async wahlTodos(cfg, rows) {
     if (!this.aussen("Aufgaben «Abgabe wählen»")) return { sent: 0, errors: [] };
     let sent = 0, frisch = false; const errors = [];
@@ -605,12 +640,12 @@ const PROC = {
       const bf = bt.id || await this.ensureFolder(z2, bt.path), br = await TC.rest("files", { method: "POST", body: { parentId: bf, parentType: "FOLDER", fromFileVersionId: f.versionId, mergeExisting: true } }); begleit.push(f.name);
       /* Die Begleitdatei trägt dieselben Kennungen wie das Hauptdokument: beim Empfänger die Abgabe, bei uns «abgegeben: …» */
       if (cfg.tags) this.bg("Kennung der Begleitdatei «" + f.name + "»", async () => { const bz = await this.zielDatei(bf, f.name, br), andere = this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a.name);
-        await Promise.all([bz.id ? this.tagSet(a.name, bz.id) : null, bz.id ? this.tagUnset(andere.concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), bz.id) : null, this.tagSet(this.TAG_ABG + a.name, f.id), this.tagUnset(andere.map(n => this.TAG_ABG + n), f.id)]); });
+        await Promise.all([bz.id ? this.tagSet(a.name, bz.id) : null, bz.id ? this.tagUnset(andere.concat(this.TAG_FIX, this.allStages(cfg).map(x => x.name)), bz.id) : null, this.tagSet(this.TAG_ABG + a.name, f.id), this.tagUnset(andere.map(n => this.TAG_ABG + n), f.id)]); });
       } catch (e) { console.warn("Begleitdatei nicht kopiert", f.name, e); } }
     /* Kennungen sofort setzen: Abgabe an der Kopie beim Empfänger, «abgegeben: …» an unserer Datei. Frühere Kennungen räumt der nächste Abgleich auf. */
     if (cfg.tags) { const andere = this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a.name);
       this.bg("Kennungen zu «" + row.datei + "»", () => Promise.all([
-        ziel && ziel.id ? this.tagSet(a.name, ziel.id) : null, ziel && ziel.id ? this.tagUnset(andere.concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), ziel.id) : null,
+        ziel && ziel.id ? this.tagSet(a.name, ziel.id) : null, ziel && ziel.id ? this.tagUnset(andere.concat(this.TAG_FIX, this.allStages(cfg).map(x => x.name)), ziel.id) : null,
         this.tagSet(this.TAG_ABG + a.name, row.file.id), this.tagUnset(andere.map(n => this.TAG_ABG + n), row.file.id)])); }
     /* Ersatz für dieselbe Abgabe: festhalten, welche Version ersetzt wird (unsere Versionsnummer und die Version beim Empfänger) */
     const alt = a.ersatzFuer || null, altC = alt ? await this.content(alt) : null, ersetzt = alt ? { revision: (altC && altC.revision) || (row.revOf && row.revOf(alt.versionId)) || null, zielRevision: this.zielRev(this.zielStand(row, alt)) || (altC && altC.zielRevision) || null, abgegebenAm: alt.ts } : null;
@@ -647,7 +682,7 @@ const PROC = {
     if (!fund) throw new Error("Im Ordner des Empfängers wurde keine Kopie der vorgemerkten Version gefunden.");
     const pin = a2.pin, c = pin.ev ? await this.content(pin.ev) : {}, cur = row.fassungen.includes(pin.f), k = fund.datei, rev = this.revNum(k);
     if (cfg.tags) { const andere = this.abgaben(cfg).map(x => x.name).filter(n => n && n !== a2.name);
-      this.bg("Kennungen zu «" + row.datei + "»", () => Promise.all([this.tagSet(a2.name, k.id), this.tagUnset(andere.concat(this.TAG_FIX, this.stages(cfg).map(x => x.name)), k.id), this.tagSet(this.TAG_ABG + a2.name, row.file.id), this.tagUnset(andere.map(n => this.TAG_ABG + n), row.file.id)])); }
+      this.bg("Kennungen zu «" + row.datei + "»", () => Promise.all([this.tagSet(a2.name, k.id), this.tagUnset(andere.concat(this.TAG_FIX, this.allStages(cfg).map(x => x.name)), k.id), this.tagSet(this.TAG_ABG + a2.name, row.file.id), this.tagUnset(andere.map(n => this.TAG_ABG + n), row.file.id)])); }
     return this.write({ fileId: row.key, versionId: pin.f, stage: a2.key, type: "adone", value: "d" + this.dayStamp(a2.termin) + "n" + (rev ? "v" + rev : "") }, { datei: row.datei, abgabe: a2.name, termin: a2.termin, zielPfad: k.path || "", begleitdateien: [], links: null, linkText: "nachgetragen (Kopie lag schon beim Empfänger" + (fund.art === "zeit" ? ", Modell mit Links" : ", gleicher Inhalt") + ")", nachgetragen: true, zielOrdnerId: k.parentId || null, zielFileId: k.id, zielVersionId: k.versionId || null, zielRevision: rev, tcVersionId: (cur ? row.file.versionId : c.tcVersionId) || null, revision: c.revision ?? (cur && typeof row.file.revision === "number" ? row.file.revision : null), ohneTermin: false });
   },
   /* Merkmale im Wert einer Abgabe (nach dem Stichtag): n = nachgetragen, e = Ersatz, o = ohne Termin */
@@ -751,8 +786,8 @@ const PROC = {
   OVR_GRUENDE: ["Dringlichkeit", "Abwesenheit (Ferien, Krankheit)", "Kleine Änderung", "Anderes"],
   ovrGruende(cfg) { const l = (cfg.ovrGruende || []).map(s => String(s).trim()).filter(Boolean); return l.length ? l : this.OVR_GRUENDE; },
   /* Steht die Person bei diesem Dokument in einer Stufe? (Z/ING aus dem Modellplan zählen nur, wenn sie dadurch einer Stufe zugewiesen sind) */
-  inDocProcess(cfg, row, user) { return this.stages(cfg).filter(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")).some(s => this.persons(cfg, row, s).includes(user)); },
-  docPersons(cfg, row) { return [...new Set(this.stages(cfg).filter(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")).flatMap(s => this.persons(cfg, row, s)))]; },
+  inDocProcess(cfg, row, user) { return this.docStages(cfg, row).some(s => this.persons(cfg, row, s).includes(user)); },
+  docPersons(cfg, row) { return [...new Set(this.docStages(cfg, row).flatMap(s => this.persons(cfg, row, s)))]; },
   /* Prüft die Person irgendwo im Projekt? (Voraussetzung für «in Vertretung») */
   inAnyProcess(cfg, rows, user) { return rows.some(r => !r.mit && this.inDocProcess(cfg, r, user)); },
   ovrOf(row, fassung) { return this.eventsOf(row).filter(e => e.type === "ovr" && (fassung ? e.versionId === fassung : row.fassungen.includes(e.versionId))); },
@@ -777,7 +812,7 @@ const PROC = {
     }
     /* Vertretung (Fall 2): die vertretene Person und die Prüfenden der ersten Stufe (in der Regel die Zeichnerin) erhalten eine Aufgabe zur Kenntnis */
     const info = {};
-    if (o.fall === 2) { const st1 = this.stages(cfg).find(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")), an = [...new Set([o.vertretung].concat(st1 ? this.persons(cfg, row, st1) : []))].filter(u => u && u !== TC.user.id && !this.isTest(u));
+    if (o.fall === 2) { const st1 = this.docStages(cfg, row)[0], an = [...new Set([o.vertretung].concat(st1 ? this.persons(cfg, row, st1) : []))].filter(u => u && u !== TC.user.id && !this.isTest(u));
       await Promise.all(an.map(async u => { try { const t = await this.todo("Zur Kenntnis – übersteuert: " + row.datei, "Das Dokument «" + row.datei + "» wurde übersteuert, ohne dass du daran beteiligt warst. " + text + (abg ? " · Abgabe «" + abg.name + "»" : "") + ". Diese Aufgabe dient nur der Information; du kannst sie schliessen, wenn du es gesehen hast.", u, 7); info[u] = t.id; } catch (e) { console.warn("Meldung zur Vertretung", e); } })); }
     return this.write({ fileId: row.key, versionId: row.fassung, stage: abg ? abg.key : "all", type: "ovr", value: wert }, { datei: row.datei, infoTodos: info, informiert: Object.keys(info).map(nm), grund: o.grund, bemerkung: o.bemerkung, fall: o.fall, vertretung: o.vertretung ? nm(o.vertretung) : null, vertretungId: o.vertretung || null, uebersprungen, standVorher: p.status, abgabe: abg ? abg.name : null, termin: abg ? abg.termin : null, tcFileId: row.file.id, tcVersionId: row.file.versionId, revision: typeof row.file.revision === "number" ? row.file.revision : null });
   },
@@ -1289,7 +1324,7 @@ const PROC = {
   },
   /* Alle Bezeichnungen, die die Extension als Kennung setzt: Status (Stufen, Freigegeben, Abgelehnt), je Abgabe ihr Name (an der Kopie beim Empfänger) und «abgegeben: …» (an unserer Datei) */
   TAG_ABG: "abgegeben: ",
-  tagNames(cfg) { const ab = this.abgaben(cfg).map(a => a.name).filter(Boolean); return this.TAG_FIX.concat(this.stages(cfg).map(x => x.name), ab, ab.map(n => this.TAG_ABG + n)); },
+  tagNames(cfg) { const ab = this.abgaben(cfg).map(a => a.name).filter(Boolean); return this.TAG_FIX.concat(this.allStages(cfg).map(x => x.name), ab, ab.map(n => this.TAG_ABG + n)); },
   /* Ordner der Empfänger (Zielordner der Abgaben) als Pfade */
   zielPfade(cfg) { return this.abgaben(cfg).map(a => a.zielOrdnerId && (TC.folders || []).find(f => f.id === a.zielOrdnerId)).filter(Boolean).map(f => f.path); },
   tagText(cfg, row) {
