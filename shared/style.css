@@ -594,15 +594,31 @@ dialog#dlg[open]{display:flex;flex-direction:column;overflow:hidden;height:min(7
 .dtabs .dtn{display:inline-block;background:var(--pan);color:var(--mut);border-radius:9px;padding:0 6px;font-size:11.5px;font-weight:600;margin-left:3px}.dtabs .dtn.off{background:#FBE0E6;color:var(--bad)}
 .dpn[hidden]{display:none}
 /* Übersicht: kompakte Zeilen */
-.dzl{margin:6px 0 4px}.dz{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 12px;padding:8px 0;border-bottom:1px solid var(--line);align-items:baseline}
+.dzl{margin:2px 0 2px}.dz{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 12px;padding:6px 0;border-bottom:1px solid var(--line);align-items:baseline}
 .dzk{font-weight:600;font-size:13px}.dzv{min-width:0;font-size:13px}.dzv .zsd>summary{margin-top:4px}
-.dz-jetzt .dzv{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+/* Kasten oben: Stand und was jetzt zu tun ist (Melden mit zwei grossen Knöpfen; die Auswahlfelder liegen unsichtbar darüber) */
+#dlg .dbox{display:block;padding:10px 14px;margin:2px 0 8px}#dlg .dbox.nix{background:var(--pan);border-color:var(--line)}
+.dbox .dbh>b:first-child{font-size:14.5px}.dbox .dbh .pill{margin-left:2px}.dbox .dbs{margin-top:3px;line-height:1.45}
+.dbox .dvf{margin-top:10px}
+.vtog{display:flex;flex-wrap:wrap;gap:8px}
+.vtog>label:not(.vbcf){position:relative;flex:1 1 140px;display:flex;align-items:center;justify-content:center;gap:6px;min-height:42px;margin:0;padding:8px 12px;box-sizing:border-box;border:1.5px solid #C7C7CC;border-radius:7px;background:#fff;font-weight:600;font-size:14.5px;cursor:pointer}
+.vtog>label:not(.vbcf)>input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.vtog>label:not(.vbcf):hover{border-color:#8E8E93}
+.vtog>label:has(input[value=ok])::before{content:"✓";color:var(--ok)}.vtog>label:has(input[value=nok])::before{content:"✕";color:var(--bad)}
+.vtog>label:has(input[value=ok]:checked){background:var(--ok);border-color:var(--ok);color:#fff}.vtog>label:has(input[value=nok]:checked){background:var(--bad);border-color:var(--bad);color:#fff}
+.vtog>label:has(input:checked)::before{color:#fff}
+.vtog>label:has(input:focus-visible){outline:2px solid #2F6FD6;outline-offset:2px}
+.vtog>.vbcf{flex-basis:100%;margin:0!important;font-size:13px}
+.dbox textarea{display:block;width:100%;box-sizing:border-box;min-height:52px;font:inherit;padding:7px;border:1px solid #C7C7CC;border-radius:5px;margin-top:8px;background:#fff}
+.dbox #dWhat{margin:6px 0 0}.dbox .dvf .btns{margin:8px 0 0}.dbox .dbakt{margin:10px 0 0;align-items:center}
+.dbf{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-top:10px;padding-top:8px;border-top:1px solid rgba(0,0,0,.1)}
+.dbf .lk{padding:0}.dbh+.dbf{border-top:0;padding-top:0}
 .dbk{border:1px solid var(--line);border-radius:14px;background:#fff;padding:2px 10px;font-size:12.5px;margin:0 6px 4px 0}.dbk.off b{color:var(--bad)}.dbk:hover{border-color:#8E8E93}
 .dz .clhint{color:var(--mut)}
 details.zsd>summary{cursor:pointer;color:var(--mut)}details.zsd[open]>summary{margin-bottom:2px}details.zsd .dstl{margin:2px 0 4px}details.zsd h3{font-size:13px;margin:10px 0 2px}
-details.dweit{margin-top:14px;border-top:1px solid var(--line)}details.dweit .dwh{font-size:13px;margin:12px 0 2px}details.dweit .ovrp{margin:8px 0}
+details.dweit{margin-top:8px;border-top:1px solid var(--line)}details.dweit .dwh{font-size:13px;margin:12px 0 2px}details.dweit .ovrp{margin:8px 0}
 /* Waagrechter Zeitstrahl der Abgaben (rollt seitlich, wenn er nicht Platz hat) */
-.zsq{margin:12px 0 4px}.zsqh{margin-bottom:4px;font-size:13px}
+.zsq{margin:8px 0 2px}.zsqh{margin-bottom:4px;font-size:13px}
 .zsqs{list-style:none;display:flex;margin:0;padding:4px 0 6px;overflow-x:auto}
 .zsqp{flex:1 0 96px;position:relative;text-align:center}
 .zsqp::before{content:"";position:absolute;top:13px;left:0;right:0;border-top:2px solid #C7C7CC}.zsqp:first-child::before{left:50%}.zsqp:last-child::before{right:50%}.zsqp:only-child::before{display:none}
