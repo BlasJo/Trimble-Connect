@@ -8,6 +8,7 @@
 </div>
 <div class="warn" id="err" hidden></div>
 <div class="warn" id="testBar" hidden></div>
+<div class="einrbar" id="einrBar" hidden></div>
 <div class="tabrow"><div class="tabs" role="tablist">
   <button data-tab="mine">Meine Aufgaben <span id="nMine" class="badge" hidden></span></button><button data-tab="plan" class="on">Alle Dokumente</button><button data-tab="abg" hidden>Abgaben <span id="nAbg" class="badge" hidden></span></button><button data-tab="extra">Hinweise <span id="nExtra" class="badge" hidden></span></button>
   <button data-tab="set" class="tset">⚙ Einstellungen</button>
@@ -39,6 +40,7 @@
 <div id="secBcf" role="tabpanel" aria-labelledby="htBcf" hidden><p class="hlead">Diese offenen BCF-Themen gehören zu keinem Dokument im Modellplan. <button class="hinfo" aria-expanded="false" aria-controls="hmBcf" title="Mehr dazu" aria-label="Mehr dazu">ⓘ</button></p><div class="hmore" id="hmBcf" hidden>Die Extension findet weder über die Datei im Thema noch über die Bauteile oder den Dateinamen ein Dokument. Wer Prüfende verwalten oder die Einstellungen bearbeiten darf, kann ein Thema von Hand einem Dokument zuweisen oder ignorieren (z. B. Themen, die zu keinem Dokument gehören). Beides gilt für alle im Projekt; am Thema in Trimble Connect ändert sich nichts.<span id="hmBcfErl"></span></div><div class="hbar" id="hbBcf" hidden></div><div id="tBcf" class="hlist"></div></div></section>
 <section id="tab-set" hidden>
 <div class="setwrap"><nav id="setNav" aria-label="Kapitel der Einstellungen"></nav><div id="setBody">
+<div class="sc" data-c="start" id="startBox"></div>
 <div class="cardtools"><button class="sm" id="cOpenAll">Alle aufklappen</button><button class="sm" id="cCloseAll">Alle zuklappen</button></div>
 <div class="sc scard" data-c="files" data-k="f1">
   <header><span class="num">1</span><b>Modellplan</b><span class="st" id="stPlan"></span></header>
@@ -158,7 +160,8 @@
   <p class="small" style="margin-bottom:2px">Wer darf was? Projekt-Administratoren dürfen alles – mit einer Ausnahme: «Super Admin» hat nur, wer dort eingestellt ist. Steht dort «Nur gewählte Gruppen / Personen», müssen auch Administratoren gewählt sein.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Rollen und Gruppen stammen aus der Benutzerverwaltung von Trimble Connect. Projekt-Administratoren haben jede Berechtigung von selbst, auch wenn sie nicht gewählt sind. Die Ausnahme ist «Super Admin» (Stufen überspringen, Prüfungen zurücknehmen): Steht dort «Nur gewählte Gruppen / Personen», gilt das Recht nur für die Gewählten – auch Administratoren müssen dort gewählt sein. Ist niemand gewählt, hat es niemand. Wichtig: Der Menüpunkt selbst wird von Trimble Connect allen angezeigt; wer keine Berechtigung hat, sieht nur einen Hinweis. Wer die Daten gar nicht lesen darf, wird zusätzlich über die Ordnerrechte von «00_BS-Extensions» gesteuert.</p></details>
   <div id="tRights"></div>
 </div>
-  <div class="savebar" id="saveBar" hidden><b>● Ungespeicherte Änderungen</b><span class="small" id="saveMsg"></span><span class="sp"></span><button id="bDiscard">Verwerfen</button><button id="bSave" class="pri">Speichern</button></div>
+  <div class="savebar" id="saveBar" hidden><b id="saveTxt">● Ungespeicherte Änderungen</b><span class="small" id="saveMsg"></span><span class="sp"></span><button id="bDiscard">Verwerfen</button><button id="bSave" class="pri">Speichern</button></div>
+  <div class="savebar saveok" id="saveOk" hidden><span>✓ Alle Änderungen gespeichert</span><span class="sp"></span><button disabled title="Es gibt nichts zu speichern">Speichern</button></div>
   <p class="mut small">Die Einstellungen gelten für alle im Projekt und liegen im Datenordner der Extension unter «Einstellungen/config.json» (Standard: «00_BS-Extensions/Prüfung und Freigabe», siehe Kapitel «Ordner»). Der Modellplan kann an beliebiger Stelle im Projekt liegen. Der Modellplan wird nur gelesen. Eine neue Version der Excel-Datei wird beim Aktualisieren automatisch übernommen.</p>
   <p class="small"><a href="test.html" id="lTest">Diagnose (Verbindungstest)</a> · <span id="ver">Version 1.3.0 · 21.12.2026 11:33</span></p>
 </div></div>

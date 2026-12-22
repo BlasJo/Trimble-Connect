@@ -12,7 +12,9 @@ const BCF = {
     low: "Tief", normal: "Normal", medium: "Mittel", high: "Hoch", critical: "Kritisch", major: "Wichtig", minor: "Gering", "on hold": "Zurückgestellt" },
   label(x) { const k = String(x === undefined || x === null ? "" : x).trim().toLowerCase().replace(/[_-]+/g, " "); return this.DE[k] || this.DE[k.replace(/\s+/g, "")] || String(x); },
 
+  aussenSperre: null, /* in der Einrichtung gesetzt (PROC.setZustand): keine BCF-Themen, Kommentare oder Ansichten anlegen */
   async call(url, opt = {}) {
+    if (this.aussenSperre && (opt.method || "GET") !== "GET" && !this.aussenSperre("BCF " + (opt.method || "") + " " + String(url).replace(/^.*\/projects\/[^/]+\//, ""))) { const e = new Error("BCF-Themen werden erst erstellt, wenn die Extension gestartet ist (Einrichtung)."); e.einr = true; throw e; }
     let res;
     try { res = await fetch(url, { method: opt.method || "GET", headers: Object.assign({ Authorization: "Bearer " + await TC.getToken() }, opt.body ? { "Content-Type": "application/json" } : {}), body: opt.body ? JSON.stringify(opt.body) : undefined }); }
     catch (e) { if (e && e.name === "TypeError") throw this.stoerung(0, (e && e.message) || ""); throw e; } // keine Verbindung

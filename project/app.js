@@ -251,7 +251,7 @@ const abBusyTxt = '<span class="abbusy" role="status">wird abgegeben …</span>'
 const abIsBusy = (r, key) => S.abBusy.has(r.n + "|" + key) || (key == null && [...S.abBusy].some(k => k.startsWith(r.n + "|")));
 function abBusySet(list, on) { for (const x of list) on ? S.abBusy.add(x.r.n + "|" + x.a.key) : S.abBusy.delete(x.r.n + "|" + x.a.key); if ($("tPlan").tBodies[0]) renderBody(); else renderAbBar(); }
 function abBusyStop() { if (!S.abBusy.size) return false; toast(abBusyTip); return true; }
-const abDis = () => S.abBusy.size ? ' disabled title="' + abBusyTip + '"' : '';
+const abDis = () => PROC.einrichtung ? ' disabled title="Abgeben ist ' + PROC.EINR_AB + ' (die Extension ist in der Einrichtung)."' : S.abBusy.size ? ' disabled title="' + abBusyTip + '"' : '';
 function abBtn(r, a) {
   if (abIsBusy(r, a.key)) return '';
   if (S.can.kopieren && !r.mit && a.ersatz && a.ersatz.eigen) return ' <button class="sm abgo" data-abers="' + r.n + '" data-abk="' + esc(a.key) + '"' + (S.abBusy.size ? ' disabled title="' + abBusyTip : ' title="' + esc(abVer(r, a.ersatz.f) + " ist freigegeben. Beim Empfänger liegt für «" + a.name + "» noch " + abVer(r, a.done.versionId) + ". Die neue Version als Ersatz für dieselbe Abgabe abgeben (mit Rückfrage).")) + '">Als Ersatz abgeben …</button>';
@@ -1125,9 +1125,17 @@ async function openCheckFile(kind, file) {
       } });
   } catch (e) { fail(e); }
 }
-const cfgSnap = () => { const c = cfgForSave(); delete c.geaendertAm; delete c.geaendertVon; return JSON.stringify(c); };
-async function saveCfg() { await TC.writeJson("config.json", cfgForSave()); S.cfgSaved = cfgSnap(); updDirty(); }
-function updDirty() { const d = !!(S.can.einstellungen && S.cfgSaved !== undefined && S.plan && cfgSnap() !== S.cfgSaved); S.dirty = d; $("saveBar").hidden = !d; if (!d) $("saveMsg").textContent = ""; }
+/* Einrichtungsmodus: Zustand, Start und Einrichtende kommen zu den übrigen Einstellungen dazu */
+const cfgVoll = () => Object.assign(cfgForSave(), { zustand: PROC.zustandOf(S.cfg), gestartet: S.cfg.gestartet || null, einrichtende: (S.cfg.einrichtende || []).slice(), startListe: S.cfg.startListe || {} });
+const cfgSnap = () => { const c = cfgVoll(); delete c.geaendertAm; delete c.geaendertVon; return JSON.stringify(c); };
+async function saveCfg() { await TC.writeJson("config.json", cfgVoll()); S.cfgSaved = cfgSnap(); updDirty(); }
+function updDirty() {
+  const snap = S.can.einstellungen && S.cfgSaved !== undefined && S.plan ? cfgSnap() : null, d = !!(snap && snap !== S.cfgSaved); S.dirty = d; $("saveBar").hidden = !d; if (!d) $("saveMsg").textContent = "";
+  /* Leiste bleibt sichtbar (E4): ungespeichert mit Zahl der geänderten Bereiche, sonst «alles gespeichert» */
+  $("saveOk").hidden = d || !S.can.einstellungen || !S.plan;
+  if (d) { let n = 0; try { const a = JSON.parse(snap), b = JSON.parse(S.cfgSaved); for (const k of new Set(Object.keys(a).concat(Object.keys(b)))) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) n++; } catch (e) { n = 1; }
+    $("saveTxt").textContent = "● " + (n === 1 ? "1 Änderung" : Math.max(n, 1) + " Änderungen") + " nicht gespeichert"; }
+}
 function cfgForSave() {
   const f = S.files.find(x => x.id === S.cfg.planFileId);
   return { version: 2, planFileId: S.cfg.planFileId, planName: f ? f.name : "", sheet: S.cfg.sheet, sheets: S.cfg.sheets || [], dueCol: S.cfg.dueCol, dueCols: dueCols().filter(Boolean), logo: S.cfg.logo || "", viewer: S.cfg.viewer && Object.keys(S.cfg.viewer).length ? S.cfg.viewer : null, verStil: S.cfg.verStil === "abgabe" || S.cfg.verStil === "buchstabe" ? "abgabe" : "zahl", ansichten: S.cfg.ansichten && Object.keys(S.cfg.ansichten).length ? S.cfg.ansichten : null, ovrGruende: S.cfg.ovrGruende || [], links: S.cfg.links || null, idsFileIds: S.cfg.idsFileIds || [], svFileIds: S.cfg.svFileIds || [], rechte: S.cfg.rechte || {}, ziele: PROC.ziele(S.cfg).map(z => ({ key: z.key, name: String(z.name || "").trim() || "Empfänger", zielOrdnerId: z.zielOrdnerId || "", quellOrdnerId: z.quellOrdnerId || "", zielMap: z.zielMap || {} })), tags: !!S.cfg.tags, notifyFirst: S.cfg.notifyFirst || "", einfuehrung: S.cfg.einfuehrung || null, stufen: S.cfg.stufen, zuw: S.cfg.zuw || [], zuwArt: S.cfg.zuwArt, test: S.cfg.test || { an: false, personen: [], n: 0 }, kuerzel: S.cfg.kuerzel, kuerzelName: S.cfg.kuerzelName || {}, colTitles: S.cfg.colTitles || {}, colZ: S.cfg.colZ || "", colIng: S.cfg.colIng || "", abgaben: (S.cfg.abgaben || []).map(a => Object.assign({ key: a.key, name: String(a.name || "").trim() || "Abgabe", col: a.col || "", stufen: a.stufen || [], zielOrdnerId: a.zielOrdnerId || "" }, a.empfaenger ? { empfaenger: a.empfaenger } : {})), empfaenger: (S.cfg.empfaenger || []).map(e => ({ key: e.key, name: String(e.name || "").trim() || "Empfänger", kuerzel: String(e.kuerzel || "").trim(), gruppen: e.gruppen || [], personen: e.personen || [], seit: e.seit || "" })), bcfIntern: { gruppen: ((S.cfg.bcfIntern || {}).gruppen || []).slice(), personen: ((S.cfg.bcfIntern || {}).personen || []).slice() }, objekt: S.cfg.objekt, modell: S.cfg.modell, clash: CLASHSET.forSave(S.cfg), ...ordForSave(), geaendertVon: TC.user && TC.user.email, geaendertAm: new Date().toISOString() };
@@ -1188,6 +1196,7 @@ async function saveSettings() {
 }
 /* ---- Einstellungen als geführte Einrichtung: links die Kapitel, rechts das gewählte ---- */
 const SETCH = [
+  ["start", () => PROC.einrichtung ? "Start" : "Zustand", () => { if (!PROC.einrichtung) return [true, "Extension läuft" + (S.cfg.gestartet && S.cfg.gestartet.am ? " · gestartet am " + fmtDate(S.cfg.gestartet.am) : "")]; const l = einrCheck().filter(x => !x.opt), n = l.filter(x => x.ok).length; return [n === l.length, n === l.length ? "bereit zum Start" : n + " von " + l.length + " erledigt"]; }],
   ["files", "Dateien", () => { const a = (S.cfg.svFileIds || []).length, b = (S.cfg.idsFileIds || []).length; return [!!(S.cfg.planFileId && S.cfg.sheet && S.cfg.dueCol), (S.plan ? PLUR(S.plan.items.length + " Einträge") + " im Modellplan" : "Modellplan wählen") + " · " + b + " IDS · " + PLUR(a + " Farbansicht-Datei(en)")]; }],
   ["prozess", "Prüfstufen & Prüfende", () => { const l = PROC.zuwLists(S.cfg); return [!!(S.cfg.stufen && S.cfg.stufen.length && S.cfg.stufen.every(x => String(x.name).trim())), PLUR((S.cfg.stufen || []).length + " Stufen") + " · Prüfende je Dokumentart" + (l.length ? " · " + PLUR(l.length + " Zusatzliste(n)") : "")]; }],
   ["abgaben", "Abgaben", () => { const l = S.cfg.abgaben || [], e = S.cfg.empfaenger || []; return [!l.some(a => !a.col || !String(a.name || "").trim()) && !e.some(empfUnvollst), (l.length ? l.map(a => a.name || "?").join(" · ") : "keine – alles läuft wie bisher") + (e.length ? " · " + PLUR(e.length + " Empfänger") : "")]; }],
@@ -1200,7 +1209,14 @@ const SETCH = [
   ["test", "Testmodus", () => [true, "Testmodus " + ((S.cfg.test || {}).an ? "an" : "aus")]]
 ];
 /* Der Testmodus steht nur Super Admins zur Verfügung */
-const setChapters = () => SETCH.filter(c => (c[0] !== "test" || (S.can && S.can.superadmin)) && (!S.can || S.can.einstellungen || c[0] === "kollision")); // nur mit dem Recht «Kollisionsregeln bearbeiten»: nur dieses Kapitel
+const setChapters = () => SETCH.filter(c => (c[0] !== "test" || (S.can && S.can.superadmin)) && (c[0] !== "einf" || einfZeigen()) && (!S.can || S.can.einstellungen || c[0] === "kollision"));
+/* Kapitel in drei Gruppen; «Start» steht in der Einrichtung zuoberst, danach unter «Mehr» als «Zustand» */
+const SETGR = [["1 · Projekt einrichten", ["files", "ordner", "abgaben", "prozess"]], ["2 · Personen", ["kuerzel", "rechte"]], ["3 · Mehr", ["kollision", "allg", "einf", "test", "start"]]];
+/* Kapitel mit einer Prüfung auf Vollständigkeit (✓ in der Navigation) */
+const SETCHK = new Set(["start", "files", "ordner", "abgaben", "prozess", "kuerzel"]);
+const chName = c => typeof c[1] === "function" ? c[1]() : c[1];
+/* «Einführung im laufenden Projekt»: in der Einrichtung, wenn schon Bestand übernommen ist, oder nach Klick auf den Link unter «Mehr» */
+const einfZeigen = () => PROC.einrichtung || !!S.einfOffen || S.setCh === "einf" || (() => { try { return bestStand().n > 0; } catch (e) { return false; } })(); // nur mit dem Recht «Kollisionsregeln bearbeiten»: nur dieses Kapitel
 /* ---- Karten der Einstellungen: auf- und zuklappbar; beim ersten Zeigen sind nur Karten mit offenen Punkten offen ---- */
 S.cardOpen = {};
 function setCards() { return [...document.querySelectorAll("#setBody .scard[data-k]")].filter(c => window.SET_ALL || (c.closest(".sc") || c).dataset.c === S.setCh); }
@@ -1228,6 +1244,7 @@ $("cOpenAll").onclick = () => { for (const c of setCards()) S.cardOpen[c.dataset
 $("cCloseAll").onclick = () => { for (const c of setCards()) S.cardOpen[c.dataset.k] = false; applyCards(); };
 /* Fehlende Aufgaben (ToDos) nachführen: wenige sofort, viele erst nach Rückfrage (die Personen werden von Trimble Connect benachrichtigt) */
 async function fillTodos(manual) {
+  if (PROC.einrichtung) { if (manual) toast("Aufgaben werden erst erstellt, wenn die Extension gestartet ist (Einstellungen › Start)."); return; }
   if (fillTodos.busy) return; fillTodos.busy = true;
   try {
     const list = await PROC.missingTodos(S.cfg, S.rows), n = list.reduce((a, x) => a + x.users.length, 0);
@@ -1247,15 +1264,136 @@ $("bTodos").onclick = () => fillTodos(true).catch(e => toast("Fehler: " + e.mess
 function renderSetNav() {
   try { cardStatus(); } catch (e) { console.warn(e); }
   try { renderEinfSet(); } catch (e) { console.warn(e); }
-  if (!setChapters().some(c => c[0] === S.setCh)) S.setCh = setChapters()[0][0];
-  const i = setChapters().findIndex(c => c[0] === S.setCh);
-  $("setNav").innerHTML = setChapters().map((c, n) => { let st = [false, ""]; try { st = c[2](); } catch (e) { /* Kapitel noch nicht bereit */ }
-    return '<button class="card' + (n === i ? " on" : "") + '" data-ch="' + c[0] + '" aria-current="' + (n === i) + '"><span class="num' + (st[0] ? " ok" : n === i ? " cur" : "") + '">' + (st[0] ? "✓" : n + 1) + '</span><span><b>' + esc(c[1]) + '</b><br><span class="mut small">' + esc(st[1]) + '</span></span><span class="mut">›</span></button>'; }).join("");
+  try { renderStart(); } catch (e) { console.warn(e); }
+  const chs = setChapters();
+  if (!chs.some(c => c[0] === S.setCh)) S.setCh = chs[0][0];
+  const btn = (c, n) => { let st = [false, ""]; try { st = c[2](); } catch (e) { /* Kapitel noch nicht bereit */ } const on = c[0] === S.setCh, ok = st[0] && SETCHK.has(c[0]);
+    return '<button class="card' + (on ? " on" : "") + '" data-ch="' + c[0] + '" aria-current="' + on + '"><span class="num' + (ok ? " ok" : on ? " cur" : "") + '">' + (ok ? "✓" : n) + '</span><span><b>' + esc(chName(c)) + '</b><br><span class="mut small">' + esc(st[1]) + '</span></span><span class="mut">›</span></button>'; };
+  let h = "", n = 0;
+  if (PROC.einrichtung && chs.some(c => c[0] === "start")) { const l = einrCheck().filter(x => !x.opt), k = l.filter(x => x.ok).length;
+    h += '<div class="snprog" role="status"><b>Einrichtung: ' + k + ' von ' + l.length + ' erledigt</b><span class="snbar"><i style="width:' + Math.round(100 * k / Math.max(1, l.length)) + '%"></i></span></div>' + btn(SETCH[0], "▶"); }
+  for (const [titel, keys] of SETGR) {
+    const l = keys.map(k => chs.find(c => c[0] === k)).filter(c => c && !(c[0] === "start" && PROC.einrichtung)); let lk = "";
+    if (titel.startsWith("3") && !l.some(c => c[0] === "einf") && S.can.einstellungen) lk = '<button class="lk navlk" data-ch="einf">Einführung im laufenden Projekt …</button>';
+    if (!l.length && !lk) continue;
+    h += '<div class="sngr">' + esc(titel) + '</div>' + l.map(c => btn(c, ++n)).join("") + lk;
+  }
+  $("setNav").innerHTML = h;
   for (const d of document.querySelectorAll("#setBody .sc")) d.hidden = !window.SET_ALL && d.dataset.c !== S.setCh; // SET_ALL: nur für automatische Tests
   $("bSave").disabled = !S.can.einstellungen; updDirty(); applyCards();
 }
+/* ---- Einrichtungsmodus (cfg.zustand): Einrichten im echten Projekt, ohne dass etwas nach aussen wirkt; danach «Extension starten» ----
+   Die Sperre selbst sitzt in PROC (aussen, einrMelden) und in TC.rest/BCF.call. Hier: gelber Balken, Kapitel «Start» mit Checkliste, Starten und Pausieren. */
+const stAnwendbar = (r, st) => !st.arten || !st.arten.length || st.arten.includes(r.art || "Modell");
+/* Checkliste aus den Einstellungen: k, t (Text), ok, info, opt (zählt nicht), ch (Kapitel) */
+function einrCheck() {
+  const out = [], cfg = S.cfg, rows = (S.rows || []).filter(r => !r.mit);
+  out.push({ k: "plan", ch: "files", t: "Modellplan gewählt", ok: !!(cfg.planFileId && S.plan && cfg.sheet && cfg.dueCol), info: S.plan ? PLUR(S.plan.items.length + " Dokument(e)") + " im Modellplan" : "noch kein Modellplan" });
+  { let o = [true, ""]; try { o = ordKapitel(); } catch (e) { /* noch nicht bereit */ } out.push({ k: "ordner", ch: "ordner", t: "Ordner festgelegt", ok: !!o[0], info: o[1] }); }
+  { const leer = new Map(); let n = 0;
+    for (const r of rows) { let fehlt = false; for (const st of PROC.stages(cfg, r)) if (stAnwendbar(r, st) && !PROC.persons(cfg, r, st).length) { fehlt = true; leer.set(st.name, (leer.get(st.name) || 0) + 1); } if (fehlt) n++; }
+    out.push({ k: "pers", ch: "prozess", t: "Prüfstufen mit Personen besetzt", ok: !!S.plan && rows.length > 0 && !n, info: !S.plan ? "zuerst den Modellplan wählen" : n ? PLUR(n + " Dokument(e)") + " ohne Prüfende in " + [...leer.keys()].map(x => "«" + x + "»").join(", ") : "alle Stufen haben Prüfende" }); }
+  { const ab = PROC.abgaben(cfg), ohne = ab.filter(a => !a.zielOrdnerId); out.push({ k: "abg", ch: "abgaben", t: "Abgaben mit Zielordner", ok: !ohne.length, info: !ab.length ? "keine Abgaben – nicht nötig" : ohne.length ? "ohne Zielordner: " + ohne.map(a => "«" + a.name + "»").join(", ") : PLUR(ab.length + " Abgabe(n)") + " mit Zielordner" }); }
+  { const b = bestStand(); out.push({ k: "best", ch: "einf", opt: true, t: "Bestand übernommen", ok: b.n > 0, info: b.n ? PLUR(b.n + " Dokument(e)") + " übernommen" : "nur nötig, wenn das Projekt schon läuft" }); }
+  out.push({ k: "rechte", ch: "rechte", tick: true, t: "Berechtigungen angesehen", ok: !!(cfg.startListe || {}).rechte, info: "von Hand abhaken" });
+  return out;
+}
+/* Wer bekommt beim Start eine Aufgabe? Gerechnet ohne die Probe-Einträge der Testpersonen (sie zählen ab dem Start nicht mehr) */
+async function startVorschau() {
+  const alt = PROC.events; PROC.events = alt.filter(e => !PROC.isTest(e.user));
+  try {
+    const rows = S.rows.filter(r => r.file), st = new Map(rows.map(r => [r, r.proc])); for (const r of rows) if (!r.mit) r.proc = PROC.state(S.cfg, r);
+    const list = await PROC.missingTodos(S.cfg, rows), aufg = list.reduce((a, x) => a + x.users.length, 0), pers = new Set(list.flatMap(x => x.users));
+    const kenn = S.cfg.tags ? rows.filter(r => { try { return !!PROC.tagText(S.cfg, r); } catch (e) { return false; } }).length : 0;
+    const alle = new Set(); for (const r of S.rows) if (!r.mit) for (const u of PROC.docPersons(S.cfg, r)) if (!PROC.isTest(u)) alle.add(u);
+    for (const [r, p] of st) r.proc = p;
+    return { aufg, docs: list.length, pers: pers.size, kenn, alle: [...alle], probe: alt.filter(e => PROC.isTest(e.user) && /^(vote|close|ovr|undo)$/.test(e.type)).length };
+  } finally { PROC.events = alt; }
+}
+function renderStart() {
+  const box = $("startBox"); if (!box) return; const ein = PROC.einrichtung, sa = !!S.can.superadmin, can = !!S.can.einstellungen, g = S.cfg.gestartet;
+  if (!ein) {
+    box.innerHTML = '<section class="scard"><header><span class="num">1</span><b>Zustand der Extension</b><span class="st ok">✓ läuft</span></header><div class="sbody">' +
+      '<p class="small" style="margin:0 0 6px">Die Extension läuft: Prüfaufgaben, Kennungen, Kopien und BCF-Themen werden erstellt, alle mit Zugriff sehen sie.' + (g && g.am ? ' Gestartet am ' + fmtDate(g.am) + (g.name || g.von ? ' von ' + esc(g.name || g.von) : '') + '.' : '') + '</p>' +
+      (sa ? '<p class="small mut" style="margin:0 0 6px">Pausieren: zurück in die Einrichtung. Danach entstehen keine neuen Aufgaben, Kennungen, Kopien oder BCF-Themen; Melden und Abgeben sind gesperrt, nur Administratoren sehen die Extension. Bestehende Aufgaben bleiben.</p><div class="btns"><button id="bPause">Extension pausieren …</button></div>' : '<p class="small mut" style="margin:0">Pausieren kann nur, wer «Super Admin» ist.</p>') + '</div></section>';
+    return;
+  }
+  const l = einrCheck(), req = l.filter(x => !x.opt), k = req.filter(x => x.ok).length, dis = can ? "" : " disabled";
+  box.innerHTML = '<section class="scard"><header><span class="num">1</span><b>In Einrichtung</b><span class="st ' + (k === req.length ? "ok" : "miss") + '">' + (k === req.length ? "✓ bereit zum Start" : k + " von " + req.length + " erledigt") + '</span></header><div class="sbody">' +
+    '<p class="small" style="margin:0 0 8px">Nur Administratoren' + ((S.cfg.einrichtende || []).length ? ' und die Einrichtenden' : '') + ' sehen die Extension. Es werden keine Aufgaben, BCF-Themen, Kennungen oder Kopien erstellt; Melden und Abgeben sind ' + PROC.EINR_AB + '. Alles andere lässt sich einrichten und ausprobieren.</p>' +
+    '<ul class="startl">' + l.map(x => '<li class="' + (x.ok ? "ok" : x.opt ? "opt" : "miss") + '"><span class="ic" aria-hidden="true">' + (x.ok ? "✓" : x.opt ? "–" : "!") + '</span><span>' +
+      (x.tick ? '<label><input type="checkbox" id="stRechte"' + (x.ok ? " checked" : "") + dis + '> <b>' + esc(x.t) + '</b></label>' : '<b>' + esc(x.t) + '</b>') + (x.opt ? ' <span class="art">freiwillig</span>' : '') +
+      '<br><span class="mut small">' + esc(x.info) + '</span></span><button class="lk" data-stgo="' + x.ch + '">öffnen ›</button></li>').join("") + '</ul>' +
+    '<div class="btns" style="margin-top:10px"><button class="pri" id="bStart"' + (can && S.plan ? "" : " disabled") + '>Extension starten …</button><span class="small mut" id="startMsg">' + (!S.plan ? "Zuerst den Modellplan wählen und speichern." : k < req.length ? "Offene Punkte sind kein Hindernis – sie lassen sich auch nach dem Start erledigen." : "") + '</span></div></div></section>' +
+    '<section class="scard"><header><span class="num">2</span><b>Einrichtende <span class="art">freiwillig</span></b><span class="st mut2">' + PLUR(((S.cfg.einrichtende || []).length) + " Person(en)") + '</span></header><div class="sbody">' +
+    '<p class="small" style="margin:0 0 6px">Diese Personen sehen die Extension schon in der Einrichtung (z. B. um ihre Dokumente oder Kürzel zu kontrollieren). Melden können auch sie erst ab Start.</p>' +
+    '<span class="chips">' + ((S.cfg.einrichtende || []).map(u => '<span class="chip">' + esc(nameOf(u)) + '</span>').join("") || '<span class="mut small">niemand</span>') + '</span> <button class="sm" id="bEinrP"' + dis + '>Personen wählen …</button></div></section>';
+}
+document.addEventListener("click", async e => {
+  const t = e.target.closest && e.target.closest("#bStart, #bPause, #bEinrP, [data-stgo], #einrGo"); if (!t) return;
+  try {
+    if (t.dataset.stgo) { if (t.dataset.stgo === "einf") S.einfOffen = true; S.setCh = t.dataset.stgo; renderSetNav(); window.scrollTo(0, 0); return; }
+    if (t.id === "einrGo") { S.setCh = "start"; showTab("set"); renderSetNav(); return; }
+    if (t.id === "bEinrP") { const sel = await pickPersons("Einrichtende (sehen die Extension schon in der Einrichtung)", S.cfg.einrichtende || []); if (sel) { S.cfg.einrichtende = sel; renderSetNav(); } return; }
+    if (t.id === "bStart") await einrStartDlg();
+    if (t.id === "bPause") await einrPause();
+  } catch (x) { fail(x); }
+});
+document.addEventListener("change", e => { if (e.target.id !== "stRechte") return; S.cfg.startListe = Object.assign({}, S.cfg.startListe, { rechte: e.target.checked }); renderSetNav(); });
+async function einrStartDlg() {
+  if (S.dirty) return toast("Bitte zuerst die Änderungen speichern – dann starten.");
+  const v = await startVorschau(), offen = einrCheck().filter(x => !x.opt && !x.ok);
+  const ok = await new Promise(res => {
+    const d = document.createElement("dialog"); d.className = "startdlg";
+    d.innerHTML = '<h2 style="margin-top:0">Extension starten?</h2><p>Beim Start geschieht Folgendes:</p><ul>' +
+      '<li>Alle mit Zugriff sehen die Extension. Melden und Abgeben sind möglich.</li>' +
+      '<li>' + (v.aufg ? '<b>' + PLUR(v.aufg + " Prüfaufgabe(n)") + '</b> in Trimble Connect für <b>' + PLUR(v.pers + " Person(en)") + '</b> (' + PLUR(v.docs + " Dokument(e)") + ' warten auf eine Prüfung).' : 'Zurzeit wartet kein Dokument auf eine Prüfung – es entsteht keine Aufgabe.') + ' Trimble Connect benachrichtigt die Personen.</li>' +
+      '<li>' + (S.cfg.tags ? (v.kenn ? '<b>' + PLUR(v.kenn + " Datei(en)") + '</b> erhalten den Prüfstand als Kennung.' : 'Keine Datei erhält jetzt eine Kennung.') : 'Kennungen sind ausgeschaltet (Einstellungen › Allgemein).') + '</li>' +
+      '<li><b>Fristen laufen ab heute.</b> Wer schon wartet, hat ab heute die volle Frist der Stufe.</li>' +
+      (v.probe ? '<li>' + (v.probe === 1 ? 'Die Probe-Meldung von Testpersonen zählt' : v.probe + ' Probe-Meldungen von Testpersonen zählen') + ' nicht mehr (sie bleiben im Protokoll).</li>' : '') + '</ul>' +
+      (offen.length ? '<p class="abw small">Noch offen: ' + offen.map(x => esc(x.t)).join(", ") + '. Das lässt sich auch nach dem Start erledigen.</p>' : '') +
+      '<label class="chk1"><input type="checkbox" id="stInfo"> Personen per Aufgabe informieren, dass die Extension startet' + (v.alle.length ? ' (' + PLUR(v.alle.length + " Person(en)") + ')' : '') + '</label>' +
+      '<div class="btns"><button class="pri" id="stOk">Jetzt starten</button><button id="stNo">Abbrechen</button><span class="mut small">Der Start steht im Protokoll.</span></div>';
+    document.body.appendChild(d);
+    const fin = x => { d.close(); d.remove(); res(x); };
+    d.querySelector("#stOk").onclick = () => fin({ info: d.querySelector("#stInfo").checked }); d.querySelector("#stNo").onclick = () => fin(null);
+    d.addEventListener("cancel", x => { x.preventDefault(); fin(null); }); d.showModal(); d.querySelector("#stNo").focus();
+  });
+  if (!ok) return;
+  await einrStart(ok.info, v);
+}
+async function einrStart(info, v) {
+  $("startMsg").textContent = "Starte…"; $("bStart").disabled = true; PROC.actAs(null);
+  const vorher = { zustand: S.cfg.zustand, gestartet: S.cfg.gestartet };
+  S.cfg.zustand = "aktiv"; S.cfg.gestartet = { am: new Date().toISOString(), von: (TC.user || {}).email || "", name: nameOf(PROC.realId || myId()) };
+  try { await saveCfg(); } catch (e) { Object.assign(S.cfg, vorher); renderSetNav(); throw e; }
+  PROC.setZustand(S.cfg);
+  try { await PROC.write({ fileId: "projekt", versionId: "x", stage: "zustand", type: "start" }, { grund: "Extension gestartet", gestartet: S.cfg.gestartet, aufgaben: v.aufg, personen: v.pers, kennungen: v.kenn, probeMeldungen: v.probe, informiert: !!info }, { wait: true }); } catch (e) { console.warn("Start im Protokoll", e); }
+  S.startLauf = true; const ch = "start";
+  try { await refresh(); } finally { S.startLauf = false; }
+  S.setCh = ch; showTab("set"); renderSetNav();
+  $("sub").textContent = "Erstelle Aufgaben…"; let txt = "Die Extension ist gestartet.";
+  try { const r = await PROC.createTodos(S.cfg, await PROC.missingTodos(S.cfg, S.rows)); if (r.sent) txt += " " + PLUR(r.sent + " Prüfaufgabe(n)") + " erstellt."; if (r.errors.length) { txt += " " + r.errors.length + " Aufgabe(n) nicht erstellt – sie werden beim nächsten Öffnen nachgeholt."; console.warn("Start: Aufgaben", r.errors); } } catch (e) { console.warn("Start: Aufgaben", e); }
+  if (S.cfg.tags) PROC.bg("Kennungen nach dem Start", async () => { const t = await PROC.syncTags(S.cfg, S.rows); if (t) throw new Error(t.trim()); });
+  if (info) { let n = 0; for (const u of v.alle) { try { await PROC.todo("Prüfung & Freigabe ist gestartet", "In diesem Projekt läuft ab heute die Extension «Prüfung & Freigabe». Deine Prüfaufgaben findest du in Trimble Connect unter «Prüfung & Freigabe» im Reiter «Meine Aufgaben». Diese Aufgabe dient nur der Information; du kannst sie schliessen.", u, 7); n++; } catch (e) { console.warn("Info zum Start", e); } } if (n) txt += " " + PLUR(n + " Person(en)") + " informiert."; }
+  subStd(); renderPlan(); renderMine(); meldung(txt);
+}
+async function einrPause() {
+  if (!S.can.superadmin) return;
+  if (S.dirty) return toast("Bitte zuerst die Änderungen speichern.");
+  if (!await confirmDlg("Extension pausieren?", "<p>Die Extension geht zurück in die Einrichtung:</p><ul><li>Nur Administratoren" + ((S.cfg.einrichtende || []).length ? " und die Einrichtenden" : "") + " sehen sie.</li><li>Es entstehen keine neuen Aufgaben, Kennungen, Kopien oder BCF-Themen. Melden und Abgeben sind gesperrt.</li><li>Bestehende Aufgaben in Trimble Connect bleiben bestehen.</li></ul><p class=\"small mut\">Später wieder starten unter «Einstellungen › Start».</p>", "Pausieren")) return;
+  const vorher = S.cfg.zustand; S.cfg.zustand = "einrichtung";
+  try { await saveCfg(); } catch (e) { S.cfg.zustand = vorher; throw e; }
+  PROC.setZustand(S.cfg);
+  try { await PROC.write({ fileId: "projekt", versionId: "x", stage: "zustand", type: "pause" }, { grund: "Extension pausiert" }, { wait: true }); } catch (e) { console.warn("Pause im Protokoll", e); }
+  renderEinrBar(); renderPlan(); renderMine(); S.setCh = "start"; renderSetNav(); meldung("Die Extension ist pausiert. Nur Administratoren sehen sie; nach aussen wirkt nichts mehr.");
+}
+function renderEinrBar() {
+  const b = $("einrBar"); if (!b) return; b.hidden = !PROC.einrichtung;
+  b.innerHTML = PROC.einrichtung ? '<b>In Einrichtung</b> – nur Administratoren sehen die Extension. Es werden keine Aufgaben, BCF-Themen, Kennungen oder Kopien erstellt. ' + (S.can.einstellungen ? '<button class="lk" id="einrGo">Zur Einrichtung ›</button>' : '') : "";
+}
 $("kFilt").onclick = e => { const b = e.target.closest("button[data-kall]"); if (!b || b.disabled) return; S.kAll = b.dataset.kall === "1"; renderProcSettings(); };
-$("setNav").addEventListener("click", e => { const b = e.target.closest("button[data-ch]"); if (b) { S.setCh = b.dataset.ch; renderSetNav(); } });
+$("setNav").addEventListener("click", e => { const b = e.target.closest("button[data-ch]"); if (b) { if (b.dataset.ch === "einf") S.einfOffen = true; S.setCh = b.dataset.ch; renderSetNav(); } });
 $("bSave").onclick = () => saveSettings();
 $("bDiscard").onclick = async () => { $("bDiscard").disabled = true; await refresh(); showTab("set"); $("bDiscard").disabled = false; toast("Änderungen verworfen."); };
 $("tab-set").addEventListener("input", () => setTimeout(updDirty, 0));
@@ -1292,6 +1430,7 @@ function mapDlg(Z) {
 $("bTags").onclick = async () => {
   const m = $("tagMsg"), n = S.rows.filter(r => r.file).length;
   if (!n) { m.textContent = "Es ist noch kein Modell aus dem Modellplan geliefert."; return; }
+  if (PROC.einrichtung) { m.textContent = "Kennungen werden beim Start gesetzt (die Extension ist in der Einrichtung)."; return; }
   $("bTags").disabled = true; m.textContent = "Gleiche Tags ab…";
   await PROC.syncTags(Object.assign({}, S.cfg, { tags: true }), S.rows);
   m.textContent = PROC.tagError ? "Fehler von Trimble Connect: " + PROC.tagError : PLUR(n + " gelieferte Dokumente") + " geprüft, " + (PROC.tagChanges === 1 ? "1 Kennung geändert." : PROC.tagChanges + " Kennungen geändert.") + " Im Explorer steht der Status in der Spalte «Kennungen» (Seite neu laden).";
@@ -1440,7 +1579,7 @@ $("bRemind").onclick = async e => {
     const w = x.w.slice(); w[x.i] = x.na; w[x.i + 1] = x.nb; const tot = w.reduce((n, v) => n + v, 0), sum = x.cols.reduce((n, c) => n + colWt(c), 0);
     x.cols.forEach((c, k) => { S.colW[c.id] = +(w[k] / tot * sum).toFixed(3); }); saveW(); renderHead(); renderBody(); });
   tp.addEventListener("click", e => { if (e.target.closest && e.target.closest("i.rz")) e.stopPropagation(); }, true);
-  if (window.ResizeObserver) new ResizeObserver(() => { const e = engNow(); if (e !== S.eng && $("tPlan").tHead) { S.eng = e; renderHead(); renderBody(); } else { S.eng = e; fitCols(); } }).observe($("tPlan").parentNode);
+  if (window.ResizeObserver) new ResizeObserver(() => { if (S.noAccess || !$("tPlan")) return; /* Seite ohne Zugang (Berechtigung, Einrichtung): keine Tabelle */ const e = engNow(); if (e !== S.eng && $("tPlan").tHead) { S.eng = e; renderHead(); renderBody(); } else { S.eng = e; fitCols(); } }).observe($("tPlan").parentNode);
   $("bFit").onclick = () => { S.colW = {}; saveW(); renderHead(); renderBody(); toast("Spalten sind wieder automatisch eingepasst."); }; }
 $("bCols").onclick = async () => {
   const cols = planCols().filter(c => !c.fix);
@@ -1600,7 +1739,7 @@ function renderAbBar() {
     S.abBarSah = true;
     const nv = abSicht(abBereit()), teil = nv < nb;
     bar.hidden = false; bar.innerHTML = '<b>Bereit zum Abgeben</b><span>' + (nb ? nb + (nb === 1 ? " Dokument" : " Dokumente") + ' mit vorgemerkter Version' : '') + (nb && nf ? ' · ' : '') + (nf ? nf + ' ohne Termin (einzeln über «Abgeben für …»)' : '') + '</span>' + (busy ? abBusyTxt : '') + '<span class="sp"></span>' +
-      '<label title="Nur die Dokumente zeigen, die jetzt abgegeben werden können"><input type="checkbox" id="abNurBer"' + (S.abgF === "bereit" ? " checked" : "") + '> nur bereite zeigen</label>' + (can && nb ? '<button class="pri" id="abGoBereit"' + (busy ? abDis() : teil ? ' title="Abgegeben wird alles, was bereit ist (' + nb + ') – auch was Suche oder Filter gerade ausblenden (' + (nb - nv) + '). Im nächsten Fenster steht alles in einer Liste."' : '') + '>Alle abgeben (' + (teil ? nb + ' bereit, ' + nv + ' davon sichtbar' : nb) + ') …</button>' : !can ? '<span>Abgeben kann, wer die Berechtigung «Abgaben» hat.</span>' : ''); return; }
+      '<label title="Nur die Dokumente zeigen, die jetzt abgegeben werden können"><input type="checkbox" id="abNurBer"' + (S.abgF === "bereit" ? " checked" : "") + '> nur bereite zeigen</label>' + (can && nb ? '<button class="pri" id="abGoBereit"' + (busy || PROC.einrichtung ? abDis() : teil ? ' title="Abgegeben wird alles, was bereit ist (' + nb + ') – auch was Suche oder Filter gerade ausblenden (' + (nb - nv) + '). Im nächsten Fenster steht alles in einer Liste."' : '') + '>Alle abgeben (' + (teil ? nb + ' bereit, ' + nv + ' davon sichtbar' : nb) + ') …</button>' : !can ? '<span>Abgeben kann, wer die Berechtigung «Abgaben» hat.</span>' : ''); return; }
   const today = abToday(), days = Math.round((p.ts - today) / DAY), rest = p.ready.length + p.miss.length, fin = p.closed && !rest, fo = ((TC.folders || []).find(f => f.id === p.zielOrdnerId) || {}).path;
   const when = fin ? "" : days < 0 ? 'Stichtag vor ' + (-days) + (days === -1 ? " Tag" : " Tagen") : days === 0 ? 'heute' : 'in ' + days + (days === 1 ? " Tag" : " Tagen");
   const pVis = abSicht(p.ready), pTeil = pVis < p.ready.length;
@@ -1610,8 +1749,8 @@ function renderAbBar() {
     '<span class="abprog">' + (fin ? '✓ abgegeben · ' + p.done.length + (p.done.length === 1 ? " Dokument" : " Dokumente") + ' · zuletzt ' + fmtDate(last.a.done.ts) + ' von ' + esc(shortName(last.a.done.user)) : '<span class="abbar" aria-hidden="true"><i style="width:' + pct(p.ready.length, rest) + '%"></i></span>' + p.ready.length + ' von ' + rest + ' bereit' + (p.done.length ? ' · ✓ ' + p.done.length + ' abgegeben' : '')) + '</span><span class="sp"></span>' +
     (!can ? '<span>Abgeben kann, wer die Berechtigung «Abgaben» hat.</span>' : fin ? '' :
       '<label><input type="checkbox" id="abAll"' + (p.ready.length ? (nSel === p.ready.length ? " checked" : "") : " disabled") + '> alle bereiten ankreuzen</label><label title="Nur die Dokumente zeigen, die jetzt abgegeben werden können"><input type="checkbox" id="abOnly"' + (S.abOnly ? " checked" : "") + '> nur bereite zeigen</label>' + (busy ? abBusyTxt : '') +
-      (nSel ? '<button class="pri" id="abGoSel"' + (busy ? abDis() : '') + '>Auswahl abgeben (' + nSel + ') …</button>' : '') +
-      '<button class="' + (p.ready.length && !nSel ? "pri" : "sm") + '" id="abGoAll"' + (busy ? abDis() : p.ready.length ? (pTeil ? ' title="Abgegeben wird alles, was im Paket bereit ist (' + p.ready.length + ') – auch was Suche oder Filter gerade ausblenden (' + (p.ready.length - pVis) + ')."' : '') : ' disabled title="Noch keine Version vorgemerkt"') + '>' + (p.closed ? "Rest abgeben" : "Paket abgeben") + (pTeil ? ' (' + p.ready.length + ' bereit, ' + pVis + ' davon sichtbar)' : '') + ' …</button>');
+      (nSel ? '<button class="pri" id="abGoSel"' + (busy || PROC.einrichtung ? abDis() : '') + '>Auswahl abgeben (' + nSel + ') …</button>' : '') +
+      '<button class="' + (p.ready.length && !nSel ? "pri" : "sm") + '" id="abGoAll"' + (busy || PROC.einrichtung ? abDis() : p.ready.length ? (pTeil ? ' title="Abgegeben wird alles, was im Paket bereit ist (' + p.ready.length + ') – auch was Suche oder Filter gerade ausblenden (' + (p.ready.length - pVis) + ')."' : '') : ' disabled title="Noch keine Version vorgemerkt"') + '>' + (p.closed ? "Rest abgeben" : "Paket abgeben") + (pTeil ? ' (' + p.ready.length + ' bereit, ' + pVis + ' davon sichtbar)' : '') + ' …</button>');
   bar.insertAdjacentHTML("beforeend", '<button class="sm" id="abPackZu" title="Paket-Ansicht schliessen: wieder die ganze Liste zeigen" aria-label="Paket-Ansicht schliessen">✕</button>');
 }
 /* Zeile in «Alle Dokumente», solange nach einem Paket gefiltert ist: Ankreuzfeld und Knopf «Abgeben» */
@@ -2213,11 +2352,11 @@ function show() {
   renderAbg(); renderFilters(); renderPlan(); renderLists(); applyTabs(); renderTestBar(); S.revsP = loadRevs();
   CLASHSTATE.laden(S.rows).then(n => { if (n) renderPlan(); }).catch(e => console.warn(e)); // geprüfte Versionen der letzten Kollisionsprüfungen (für «veraltet»)
   if (abgOn() && !TC.isPopout) PROC.syncReleases(S.cfg, S.rows).then(n => { if (n) { renderAbg(); renderPlan(); } }).catch(e => console.warn(e));
-  if (!S.started) { S.started = true; if (S.mineN) showTab("mine"); }
+  if (!S.started) { S.started = true; if (PROC.einrichtung && S.can.einstellungen) { S.setCh = "start"; showTab("set"); renderSetNav(); } else if (S.mineN) showTab("mine"); }
   $("bCopy").hidden = true; // Bereitstellung abgelöst: kopiert wird nur noch beim Abgeben (Reiter «Abgaben»)
   if (S.cfg.tags && S.can.verwalten && !TC.isPopout) PROC.syncTags(S.cfg, S.rows).then(t => { if (t) fail(new Error(t.trim())); });
-  { const open = S.rows.filter(r => (openPersons(r) || []).some(u => u !== myId())), late = open.filter(r => PROC.isLate(r)).length; $("bRemind").hidden = !(S.can.verwalten && open.length); $("bRemind").textContent = "Prüfende erinnern" + (late ? " (" + late + " überfällig)" : "") + " …"; $("bRemind").classList.toggle("warnb", late > 0); }
-  if (!TC.isPopout) fillTodos(false).catch(e => console.warn(e));
+  { const open = S.rows.filter(r => (openPersons(r) || []).some(u => u !== myId())), late = open.filter(r => PROC.isLate(r)).length; $("bRemind").hidden = !(S.can.verwalten && open.length) || PROC.einrichtung; $("bRemind").textContent = "Prüfende erinnern" + (late ? " (" + late + " überfällig)" : "") + " …"; $("bRemind").classList.toggle("warnb", late > 0); }
+  if (!TC.isPopout && !S.startLauf) fillTodos(false).catch(e => console.warn(e));
   viewLoad(); linkNachScan();
   if (!TC.isPopout && abgOn()) PROC.wahlTodos(S.cfg, S.rows).then(r => { if (r.sent) toast(r.sent + " Aufgabe(n) «Abgabe wählen» in Trimble Connect erstellt."); if (r.errors.length) console.warn("ToDo «Abgabe wählen»", r.errors); }).catch(e => console.warn(e));
   if (!TC.isPopout) PROC.closeOldTodos(S.rows, S.can.verwalten).then(r => { if (r.errors.length) console.warn("ToDos nicht geschlossen", r.errors); }).catch(e => console.warn(e));
@@ -2243,11 +2382,15 @@ async function refresh() {
     TC.onDatenSuche = n => { $("sub").textContent = "Suche den Datenordner der Extension… " + n + " Ordner"; };
     /* Zuerst die Einstellungen: Sie sagen, welche Ordner gelesen werden (Einstellungen › Ordner) */
     const cfg = await TC.readJson("config.json"); await ignProjektLaden(); if (cfg) S.cfg = cfg; if (S.cfg.tags === undefined) S.cfg.tags = true; /* Vorgabe: Prüfstand als Kennung setzen */ TC.applyLogo(S.cfg);
+    if (!cfg && !S.cfg.zustand) S.cfg.zustand = "einrichtung"; /* neues Projekt (noch keine config.json): beginnt in der Einrichtung; ohne Angabe gilt sonst «aktiv» */
+    PROC.setZustand(S.cfg);
     $("sub").textContent = "Lese Dateien im Projekt…";
     S.files = await TC.listAllFiles((folders, files) => { $("sub").textContent = "Lese Dateien im Projekt… " + folders + " Ordner, " + files + " Dateien"; }, S.cfg);
     ordPfadeNachfuehren();
     await PROC.loadMembers(); S.members = PROC.members; S.isAdmin = PROC.isAdmin; await PROC.loadGroups(); await PROC.loadRights(S.cfg);
     if (!S.can.nutzen) { S.noAccess = true; document.querySelector("main").innerHTML = '<h1>Prüfung &amp; Freigabe</h1><div class="warn">Du hast keine Berechtigung für diese Extension. Bitte wende dich an die Projektadministration.</div>'; return; }
+    if (PROC.einrichtung && !PROC.einrZugang(S.cfg)) { S.noAccess = true; document.querySelector("main").innerHTML = PROC.einrSeite("Prüfung &amp; Freigabe"); return; }
+    renderEinrBar();
     await PROC.load();
     if (S.cfg.planFileId && !S.files.some(f => f.id === S.cfg.planFileId)) throw new Error("Der gespeicherte Modellplan wurde im Projekt nicht mehr gefunden. Bitte unter «Einstellungen» neu wählen.");
     await loadWorkbook(); planUnlesbar();
@@ -2556,7 +2699,7 @@ async function renderDetail(msg, forRow) {
   if (iAm) {
     ov += '<div class="form" id="dForm"><b>Meine Prüfung · ' + esc(cur.name) + '</b>' + (mineV ? ' <span class="mut small">(bereits gemeldet, änderbar bis alle geprüft haben)</span>' : '') + '<div style="margin-top:6px">' +
       PROC.voteWahlHtml(mineV, "d") +
-      '</div><p class="small" id="dWhat" style="margin:6px 0 0">' + esc(PROC.voteHint(p, mineV && mineV.value)) + '</p><textarea id="dComment" placeholder="' + esc(PROC.BEM_PLATZ) + '">' + esc(mineV && mineV.content && mineV.content.kommentar || "") + '</textarea><div class="btns"><button class="pri" id="dVote">Prüfung melden</button><span class="mut small" id="dMsg"></span></div></div>';
+      '</div><p class="small" id="dWhat" style="margin:6px 0 0">' + esc(PROC.voteHint(p, mineV && mineV.value)) + '</p><textarea id="dComment" placeholder="' + esc(PROC.BEM_PLATZ) + '">' + esc(mineV && mineV.content && mineV.content.kommentar || "") + '</textarea><div class="btns"><button class="pri" id="dVote"' + (PROC.einrMelden() ? '' : ' disabled') + '>Prüfung melden</button><span class="mut small" id="dMsg">' + (PROC.einrMelden() ? '' : 'Melden ist ' + PROC.EINR_AB + '.' + (PROC.testBar(S.cfg) ? ' Zum Ausprobieren oben als Testperson handeln.' : '')) + '</span></div></div>';
   }
   /* Kompakte Zeilen: Jetzt zu tun · Prüfung · BCF · Kollisionen */
   let pz = stufenHtml(row, p, checksAlle, true);
@@ -2920,7 +3063,7 @@ function lateList() {
     const p = r.proc;
     if (!r.file) { if (r.status === "ueberfaellig") out.push({ r, was: "Lieferung überfällig", cls: "p-bad", t: r.due, wait: r.z || r.buero || "" }); continue; }
     const cur = p.stages[p.index];
-    if (PROC.isLate(r)) { const begin = p.index > 0 ? p.stages[p.index - 1].doneTs : Date.parse(r.file.modifiedOn); out.push({ r, was: cur.name + " verspätet", cls: "p-bad", t: begin + (cur.frist || 7) * DAY, wait: cur.persons.filter(u => !cur.votes[u]).map(shortName).join(", ") }); }
+    if (PROC.isLate(r)) { out.push({ r, was: cur.name + " verspätet", cls: "p-bad", t: PROC.stageDue(r), wait: cur.persons.filter(u => !cur.votes[u]).map(shortName).join(", ") }); }
     else if (p.status === "rejected") out.push({ r, was: "zurückgewiesen, keine neue Version", cls: "p-bad", t: cur.doneTs, wait: r.z || r.buero || "" });
     else if (p.status === "unassigned") out.push({ r, was: cur.name + ": niemand zugewiesen", cls: "p-wait", t: p.index > 0 ? p.stages[p.index - 1].doneTs : Date.parse(r.file.modifiedOn), wait: "Zuweisung" });
   }
@@ -3221,7 +3364,7 @@ function einfStep1() {
       '<label class="abopt"><input type="radio" name="eOhne" value="pruef"' + (W.ohneFund === "pruef" ? " checked" : "") + '> <span><b>normal prüfen</b> – läuft ab der ersten Stufe durch die Prüfung</span></label><div class="h">Das ist nur die Vorgabe. Im nächsten Schritt lässt sie sich je Dokument ändern.</div></div></div>' +
     '<div class="srow"><div class="l">Spalte im Modellplan<small>freiwillig</small></div><div><select id="eSpalte" aria-label="Spalte im Modellplan mit dem Stand bei Einführung"><option value="">– keine Spalte –</option>' + cols.map(c => '<option value="' + esc(c) + '"' + (c === W.spalte ? " selected" : "") + '>' + esc(c) + '</option>').join("") + '</select>' +
       '<div class="h">Steht in dieser Spalte der Name einer Abgabe (z. B. «' + esc((PROC.abgaben(S.cfg)[0] || {}).name || "Ausführung") + '»), gilt das Dokument dafür als abgegeben (Bestand). «freigegeben» = freigegeben (Bestand), «prüfen» = normal prüfen, «nicht» oder «-» = aus der Prüfung nehmen. Ist die Zelle leer, sucht der Assistent im Zielordner. Vorgeschlagen wird eine Spalte, deren Titel «Stand bei Einführung» enthält.</div></div></div>' +
-    '<div class="srow"><div class="l">Kennungen im Explorer</div><div><div class="chk"><input type="checkbox" id="eKenn"' + (W.kennung ? " checked" : "") + (S.cfg.tags ? "" : " disabled") + '><label for="eKenn">Kennungen für den Bestand setzen («Freigegeben», «abgegeben: …»)</label></div><div class="h">' + (S.cfg.tags ? "Bei vielen Dateien dauert das einige Minuten; es läuft nach dem Übernehmen im Hintergrund. Ohne Haken bleiben die Dateien des Bestands, wie sie sind." : "Kennungen sind unter «Allgemein» ausgeschaltet.") + '</div></div></div>' +
+    '<div class="srow"><div class="l">Kennungen im Explorer</div><div><div class="chk"><input type="checkbox" id="eKenn"' + (W.kennung ? " checked" : "") + (S.cfg.tags ? "" : " disabled") + '><label for="eKenn">Kennungen für den Bestand setzen («Freigegeben», «abgegeben: …»)</label>' + (PROC.einrichtung ? '<span class="small mut"> – in der Einrichtung vorgemerkt, gesetzt werden sie beim Start</span>' : '') + '</div><div class="h">' + (S.cfg.tags ? "Bei vielen Dateien dauert das einige Minuten; es läuft nach dem Übernehmen im Hintergrund. Ohne Haken bleiben die Dateien des Bestands, wie sie sind." : "Kennungen sind unter «Allgemein» ausgeschaltet.") + '</div></div></div>' +
     '<div class="srow"><div class="l">Projektübernahme<small>freiwillig</small></div><div><div id="eImpBox"></div><div class="h">Ergebnis des Werkzeugs «Projektübernahme» (JSON-Datei vom Computer). Was als Vorabzug abgegeben wurde, wird als «abgegeben (Bestand)» vorgeschlagen – mit dem Datum des Vorabzugs. Hat unsere Datei in Trimble Connect einen anderen Inhalt, gilt der Bestand für die frühere Fassung und unsere Version läuft normal durch die Prüfung.</div></div></div>' +
     '<div class="hint small"><b>Was sonst geschieht:</b> Für den Bestand entstehen keine Aufgaben, es wird nichts kopiert und nichts am Zielordner verändert.' + (W.wieder ? ' <b>Schon einmal übernommen:</b> Im nächsten Schritt ist darum nichts vorgewählt – alles steht auf «normal prüfen», ausser Dokumenten, deren Übernahme beim letzten Mal scheiterte oder abgebrochen wurde. Der Vorschlag steht als Text daneben und lässt sich mit einem Klick setzen.' : '') + (PROC.abgaben(S.cfg).length ? '' : ' Es sind keine Abgaben eingerichtet: «abgegeben (Bestand)» steht darum nicht zur Wahl.') + '</div></div>';
   $("eFoot").innerHTML = '<span class="mut small" id="eMsg"></span><span class="sp"></span><button class="pri" id="eNext1">Weiter: Vorschlag erstellen</button>';
@@ -3673,7 +3816,7 @@ function rmMineRender(l) {
    Nur ausgeführt von Personen mit dem Recht «verwalten» oder von den Personen der ersten Stufe selbst. Neu heisst: erstellt nach dem Erfassen des Empfängers
    (ohne dieses Datum: in den letzten 14 Tagen). Vor dem Anlegen wird das Protokoll neu gelesen; der Eintrag folgt erst nach dem Anlegen. ---- */
 function rmAbgleich() {
-  if (TC.isPopout || rmAbgleich.busy || !bcfBereit() || !S.can.nutzen) return; const emps = BCFSTAND.empfAktiv(S.cfg); if (!emps.length) return;
+  if (TC.isPopout || rmAbgleich.busy || !bcfBereit() || !S.can.nutzen || !PROC.aussen("Abgleich der Rückmeldungen")) return; const emps = BCFSTAND.empfAktiv(S.cfg); if (!emps.length) return;
   const kand = [], hat = (r, vid) => PROC.eventsOf(r).some(v => v.type === "bcfneu" && v.versionId === vid);
   for (const r of S.rows) { if (r.mit || !r.file) continue; const first = PROC.wahlPersons(S.cfg, r); if (!first.length || !(S.can.verwalten || first.includes(myId()))) continue;
     for (const e of emps) { const ab = rmSeit(e);

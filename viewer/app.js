@@ -213,7 +213,7 @@ async function renderJob(msg) {
       st(3, mine ? "g" : allDone ? "c" : "", '<b>Ergebnis melden</b>' + (mine ? ' <span class="mut">(bereits gemeldet, änderbar bis alle gemeldet haben)</span>' : '') + '<div class="form" style="margin:6px 0 0"><div>' +
         PROC.voteWahlHtml(mine, "j") +
         '</div><p id="jWhat" style="margin:6px 0 0">' + esc(PROC.voteHint(p, mine && mine.value)) + '</p><textarea id="jComment" placeholder="' + esc(PROC.BEM_PLATZ) + '">' + esc(mine && mine.content && mine.content.kommentar || "") + '</textarea>' +
-        '<div class="btns"><button class="pri" id="jVote">Prüfung melden</button><span class="mut" id="jMsg"></span></div></div>');
+        '<div class="btns"><button class="pri" id="jVote"' + (PROC.einrMelden() ? '' : ' disabled') + '>Prüfung melden</button><span class="mut" id="jMsg">' + (PROC.einrMelden() ? '' : 'Melden ist ' + PROC.EINR_AB + '.') + '</span></div></div>');
   } else {
     const erl = PROC.erledigtDurch(p, me);
     if (erl) h += '<div class="hint">' + esc(PROC.erledigtText(erl)) + '</div>';
@@ -1142,6 +1142,8 @@ async function start() {
     for (const k of Object.keys(PROC.VIEWER)) { const b = document.querySelector('.tabs button[data-tab="' + k + '"]'); if (b) b.hidden = !PROC.viewerOn(V.ctx.cfg, k); }
     await PROC.loadRights(V.ctx.cfg);
     if (!PROC.can.nutzen) { document.querySelector("main").innerHTML = '<h1>Prüfung</h1><div class="warn">Du hast keine Berechtigung für diese Extension. Bitte wende dich an die Projektadministration.</div>'; return; }
+    if (PROC.einrichtung && !PROC.einrZugang(V.ctx.cfg)) { document.querySelector("main").innerHTML = PROC.einrSeite("Prüfung"); return; }
+    if (PROC.einrichtung) { const b = document.createElement("div"); b.className = "einrbar"; b.id = "einrBar"; b.innerHTML = '<b>In Einrichtung</b> – nur Administratoren sehen die Extension. Prüfen geht; Melden und BCF-Themen sind ab Start möglich.'; const t = document.querySelector("main .phead"); if (t) t.after(b); else document.querySelector("main").prepend(b); }
     matchRow(); await renderJob(); renderSrc("sv"); renderSrc("ids");
     await defs; if (V.res) { V.sum = null; idsRender(); }
     updateButtons(); pendingView(); await checkDraft();
