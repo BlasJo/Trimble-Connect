@@ -97,12 +97,39 @@ function procPill(p, row) {
   return dots + '<span class="pill p-n">' + esc(cur.name) + ' ' + Object.keys(cur.votes).length + '/' + cur.persons.length + '</span>' +
     (open.length ? ' <span class="mut small" title="' + esc(open.join(", ")) + '">offen: ' + esc(open.slice(0, 3).join(", ")) + (open.length > 3 ? " +" + (open.length - 3) : "") + '</span>' : '');
 }
-/* Spaltenfilter «Laufende Prüfung»: der Stand als kurzes Wort wie in der Marke, ohne Zähler (laufend: «Stufe: in Prüfung»); dazu «bei mir offen» */
-function freiVals(r) {
-  if (r.mit) return ["Begleitdatei"]; const p = r.proc; if (!r.file || !p) return [];
-  if (p.choose) return ["Abgabe wählen"]; if (p.nicht) return ["aus der Prüfung genommen"]; if (p.status === "none") return []; if (p.bestand) return ["Bestand"];
+/* Spalte «Stand»: Lieferung und Prüfung in einer Marke je Dokument. Werte für den Spaltenfilter: das Wort der Marke (laufend: «Stufe: in Prüfung»); dazu «bei mir offen» und Fristen */
+const LIEF_TXT = { ueberfaellig: "Lieferung überfällig", bald: "Lieferung bald fällig" };
+function standVals(r) {
+  if (r.mit) return ["Begleitdatei"]; const p = r.proc; if (!r.file) return ["nicht geliefert"].concat(LIEF_TXT[r.status] ? [LIEF_TXT[r.status]] : []); if (!p || p.status === "none") return ["geliefert"];
+  if (p.choose) return ["Abgabe wählen"]; if (p.nicht) return ["aus der Prüfung genommen"]; if (p.bestand) return ["Bestand"];
   if (p.status === "released") return ["freigegeben"]; if (p.status === "rejected") return ["zurückgewiesen"];
-  const cur = p.stages[p.index] || {}; return [(cur.name || "Stufe") + (p.status === "unassigned" ? ": niemand zugewiesen" : ": in Prüfung")].concat(waitsForMe(r) ? ["bei mir offen"] : []);
+  const cur = p.stages[p.index] || {}; return [(cur.name || "Stufe") + (p.status === "unassigned" ? ": niemand zugewiesen" : ": in Prüfung")].concat(waitsForMe(r) ? ["bei mir offen"] : [], PROC.isLate(r) ? ["Prüfung überfällig"] : []);
+}
+/* Marke «Stand»: eine Marke, darunter klein die Stufe bzw. wer noch offen ist */
+function standPill(r) {
+  if (!r.file) { const s = STATUS[r.status] || STATUS.offen; return '<span class="pill ' + s[1] + '"' + (LIEF_TXT[r.status] ? ' title="' + esc(LIEF_TXT[r.status]) + (r.due ? " (Termin " + fmtDate(r.due) + ")" : "") + '"' : '') + '>' + (r.status === "offen" ? "nicht geliefert" : "nicht geliefert · " + s[0]) + '</span>' + aehnHtml(r); }
+  const p = r.proc; if (!p || p.status === "none") return '<span class="pill p-ok">geliefert</span>';
+  if (p.choose || p.nicht) return procPill(p, r);
+  if (p.bestand) return bestPill(p.bestand) + ' <span class="mut small">' + (PROC.bestArt(p.bestand) === "abg" ? "abgegeben" : "freigegeben") + '</span>';
+  if (p.status === "released") return '<span class="pill p-ok">freigegeben</span>';
+  const cur = p.stages[p.index] || {}, stufe = esc(cur.name || "Stufe") + ' · Stufe ' + (p.index + 1) + '/' + p.stages.length, late = PROC.isLate(r) ? ' · <span class="lt">überfällig</span>' : '';
+  if (p.status === "rejected") return '<span class="pill p-bad">zurückgewiesen</span> <span class="sts">in ' + stufe + '</span>';
+  if (p.status === "unassigned") return '<span class="pill p-wait">niemand zugewiesen</span> <span class="sts">' + stufe + late + '</span>';
+  const open = (cur.persons || []).filter(u => !cur.votes[u]).map(u => u === myId() ? "du" : shortName(u));
+  return '<span class="pill p-n" title="' + esc(Object.keys(cur.votes).length + " von " + (cur.persons || []).length + " haben gemeldet") + '">in Prüfung</span> <span class="sts">' + stufe + late + (open.length ? ' · <span title="' + esc(open.join(", ")) + '">offen: ' + esc(open.slice(0, 3).join(", ")) + (open.length > 3 ? " +" + (open.length - 3) : "") + '</span>' : '') + '</span>';
+}
+/* Die Abgabe, für die die Prüfung läuft, steht vorne – nur wenn keine Spalte «Abgaben» sichtbar ist (dort steht sie schon) */
+const standAbg = r => S.abgSicht ? '' : abPre(r);
+function standCell(r) {
+  if (r.mit) return '<div class="stc">' + (r.file ? standAbg(r) + standPill(r) + ' ' : '') + '<span class="mut small" title="Gleicher Plan in anderem Format. Geprüft wird «' + esc(r.mit.datei) + '»; diese Datei übernimmt den Stand und wird mitkopiert.">Begleitdatei zu ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span></div>';
+  return '<div class="stc">' + (r.file ? standAbg(r) : '') + standPill(r) + '</div>';
+}
+/* Unter dem Dateinamen: Version und Datum des Hochladens, Kopien, Begleitdateien (klein) */
+function dverHtml(r) {
+  if (!r.file) return ''; const tc = typeof r.file.revision === "number";
+  const l = ['<span title="' + (tc ? "Version " + VNR(r.rev) + " in Trimble Connect" : "Trimble Connect liefert für diese Datei keine Versionsnummer. Die Extension zählt selbst (Versionen, die in die Prüfung gingen); die Zahl kann vom Explorer abweichen.") + ' Hochgeladen am ' + fmtDate(r.file.modifiedOn) + '.">' + esc(verLbl(r, r.fassungen, r.rev)) + (tc ? "" : " ⓘ") + ' · ' + fmtDate(r.file.modifiedOn).slice(0, 6) + '</span>'];
+  if (!r.mit && r.begleit && r.begleit.length) l.push('<span title="' + esc("Begleitdateien: " + r.begleit.map(f => f.name).join(", ")) + '">+ ' + esc([...new Set(r.begleit.map(f => PLAN.ext(f.name).toUpperCase()))].join(", ")) + '</span>');
+  return '<div class="dver">' + l.join(" · ") + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Version vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : '') + '</div>';
 }
 
 /* ---- Anzeige ---- */
@@ -112,9 +139,20 @@ function fillSelect(el, label, values, keep) {
   if (cur && [...el.options].some(o => o.value === cur)) el.value = cur;
 }
 function renderFilters() {
-  const dc = dueCols(); $("fDue").hidden = dc.length < 2;
-  $("fDue").innerHTML = dc.map(c => '<option value="' + esc(c) + '"' + (c === S.cfg.dueCol ? " selected" : "") + '>Termin: ' + esc(c) + '</option>').join("");
+  const dc = dueCols(); $("fDue").hidden = $("lDue").hidden = dc.length < 2;
+  $("fDue").innerHTML = dc.map(c => '<option value="' + esc(c) + '"' + (c === S.cfg.dueCol ? " selected" : "") + '>' + esc(c) + '</option>').join("");
 }
+/* Menü «Darstellung ▾»: frühere Versionen, Abgaben in einer Spalte oder je Spalte, massgebender Termin, Spalten wählen. Esc oder Klick daneben schliesst. */
+function darZu(fokus) { const p = $("darPop"); if (p.hidden) return; p.hidden = true; $("bDar").setAttribute("aria-expanded", "false"); if (fokus) $("bDar").focus(); }
+function darAuf() { const p = $("darPop"), b = $("bDar"); p.hidden = false; b.setAttribute("aria-expanded", "true");
+  const rc = b.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight; p.style.left = Math.max(8, Math.min(rc.left, window.innerWidth - w - 8)) + "px";
+  p.style.top = (rc.bottom + 4 + h > window.innerHeight - 4 && rc.top - 4 - h > 4 ? rc.top - 4 - h : rc.bottom + 4) + "px";
+  const f = p.querySelector("label:not([hidden]) select, button"); if (f) f.focus(); }
+$("bDar").onclick = e => { e.stopPropagation(); $("darPop").hidden ? darAuf() : darZu(); };
+document.addEventListener("click", e => { if (!$("darPop").hidden && !(e.target.closest && e.target.closest("#darPop, #bDar"))) darZu(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("darPop").hidden) { e.stopPropagation(); darZu(true); } });
+window.addEventListener("resize", () => darZu());
+document.addEventListener("scroll", e => { if (!$("darPop").hidden && !(e.target.closest && e.target.closest("#darPop"))) darZu(); }, true);
 /* Phasen eines Modells für die Übersicht oben rechts */
 function phaseOf(r) {
   const p = r.proc, out = []; if (abTerminUeber(r)) out.push("ablate"); /* Abgabe-Termin überschritten: zählt auch, wenn noch nichts geliefert ist */
@@ -128,13 +166,17 @@ function phaseOf(r) {
 const strip = h => String(h).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
 S.cf = {}; S.hide = new Set();
 const colKey = () => "fgCols." + ((TC.project || {}).id || "") + "." + (PROC.realId || myId() || "");
-function loadCols() { ignLoad(); try { S.hide = new Set(JSON.parse(localStorage.getItem(colKey()) || "[]")); } catch (e) { S.hide = new Set(); } try { S.colW = JSON.parse(localStorage.getItem(colKey() + ".w") || "{}") || {}; } catch (e) { S.colW = {}; } try { localStorage.removeItem(colKey() + ".ord"); } catch (e) { /* egal */ } try { S.cf = JSON.parse(localStorage.getItem(colKey() + ".cf") || "{}") || {}; } catch (e) { S.cf = {}; } }
+function loadCols() { ignLoad(); try { S.hide = new Set(JSON.parse(localStorage.getItem(colKey()) || "[]")); } catch (e) { S.hide = new Set(); } try { S.colW = JSON.parse(localStorage.getItem(colKey() + ".w") || "{}") || {}; } catch (e) { S.colW = {}; } try { localStorage.removeItem(colKey() + ".ord"); } catch (e) { /* egal */ } try { S.cf = JSON.parse(localStorage.getItem(colKey() + ".cf") || "{}") || {}; } catch (e) { S.cf = {}; } colAlt(); }
+/* Frühere Spalten «Lieferung» und «Laufende Prüfung» sind in «Stand» aufgegangen: gemerkte Breiten, Filter und Ausblendungen dazu fallen weg */
+function colAlt() { for (const k of ["lief", "frei"]) { S.hide.delete(k); S.hide.delete("+" + k); delete S.colW[k]; delete S.cf[k]; } }
 /* Spaltenbreiten: die Tabelle ist immer so breit wie das Fenster; jede Spalte hat ein Gewicht (Standard oder von Hand gezogen, je Person im Browser gespeichert) */
 S.colW = {};
 /* Abgaben: «in einer Spalte» (Sammelspalte, Standard) oder «je Spalte» (eine Spalte je Abgabe); Wahl je Person im Browser und im Projekt gemerkt. ABGS_PT: Breite eines Punkts in px */
 S.abgSp = (() => { try { return localStorage.getItem("pf.abgSp") === "je" ? "je" : "eins"; } catch (e) { return "eins"; } })();
 const abgEins = () => abgOn() && S.abgSp !== "je", ABGS_PT = 70;
-const COLW = { datei: 20, fach: 6, modell: 11, bauteil: 6, z: 6, ing: 5, lief: 12, frei: 11, rel: 13 }, ACTW = 84;
+const COLW = { datei: 22, fach: 6, modell: 11, bauteil: 6, z: 6, ing: 5, stand: 18, rel: 13 };
+/* Spalte rechts mit dem Knopf «Prüfen»: nur so breit, wenn eine Zeile ihn hat */
+const actW = () => (S.planRows || []).some(r => r.file && r.proc && waitsForMe(r)) ? 84 : 14;
 const colWt = c => S.colW[c.id] || COLW[c.id] || (c.id.startsWith("due:") ? 8 : c.id.startsWith("abg:") ? 10 : c.id === "abgs" ? Math.min(30, 6 + 6 * PROC.abgaben(S.cfg).length) : 9);
 /* Spaltenwahl, Spaltenbreiten und Versionsfilter zusätzlich im Projekt ablegen (je Person), damit sie auf jedem Gerät gelten */
 let viewT = null;
@@ -143,7 +185,7 @@ async function viewLoad() {
   if (S.viewLoaded) return; S.viewLoaded = true;
   try { const f = await TC.dataSub(["Ansichten"], false); if (!f) return; const it = (await TC.items(f.id) || []).find(i => i.name === "spalten_" + (PROC.realId || myId()) + ".json"); if (!it) return;
     const r = await fetch(await TC.downloadUrl(it.id)); if (!r.ok) return; const d = await r.json();
-    S.hide = new Set(d.hide || []); S.colW = d.w || {}; if (d.verF) { S.verF = d.verF; $("fVer").value = d.verF; } if (d.abgSp === "je" || d.abgSp === "eins") { S.abgSp = d.abgSp; $("fAbgSp").value = d.abgSp; }
+    S.hide = new Set(d.hide || []); S.colW = d.w || {}; colAlt(); if (d.verF) { S.verF = d.verF; $("fVer").value = d.verF; } if (d.abgSp === "je" || d.abgSp === "eins") { S.abgSp = d.abgSp; $("fAbgSp").value = d.abgSp; }
     if (Array.isArray(d.ign)) for (const id of d.ign) S.ignAlt.add(id); /* frühere persönliche Liste: wird ins Projekt übernommen */
     try { localStorage.setItem(colKey(), JSON.stringify([...S.hide])); localStorage.setItem(colKey() + ".w", JSON.stringify(S.colW)); localStorage.setItem("pf.verF", S.verF); localStorage.setItem("pf.abgSp", S.abgSp); } catch (e) { /* gilt dann nur für diese Sitzung */ }
     $("bFit").hidden = !Object.keys(S.colW).length; renderPlan(); renderLists(); applyTabs(); ignUebernehmen();
@@ -159,12 +201,12 @@ S.eng = engNow();
 const txtW = (() => { const mem = new Map(); let cx = null; return (t, fett, px) => { const k = (fett ? "b" : "n") + px + t; if (mem.has(k)) return mem.get(k); if (!cx) { cx = document.createElement("canvas").getContext("2d"); } cx.font = (fett ? "600 " : "") + px + "px " + (getComputedStyle(document.body).fontFamily || "sans-serif"); const w = cx.measureText(t).width; mem.set(k, w); return w; }; })();
 const wortW = (l, fett, px) => Math.max(0, ...l.flatMap(t => String(t || "").split(/[\s\/]+/)).filter(Boolean).map(t => txtW(t, fett, px)));
 /* Längste Wörter, die in der Spalte vorkommen können (Marken sind fett, 12 px, mit 18 px Rand; die Zelle hat 12 px Rand) */
-const COLWORT = { bcf: ["zugewiesen", "überfällig", "erledigt", "früherer"], rm: ["erledigt", "Vorabzug", "Ausführung"], lief: ["geliefert", "überfällig", "identische", "vorhanden"], frei: ["freigegeben", "zurückgewiesen", "zugewiesen", "Begleitdatei"], rel: ["freigegeben", "Version"], clash: ["veraltet", "akzeptiert", "beurteilt", "Fehlalarm"], abg: ["abgegeben", "Empfänger", "übersteuert", "nachlieferbar", "überschritten", "vorgemerkt", "ausgelassen", "freigegeben", "zurückgewiesen", "28.12.2026", "Modellplan"] };
+const COLWORT = { bcf: ["zugewiesen", "überfällig", "erledigt", "früherer"], rm: ["erledigt", "Vorabzug", "Ausführung"], stand: ["geliefert", "überfällig", "freigegeben", "zurückgewiesen", "zugewiesen", "Begleitdatei"], rel: ["freigegeben", "Version"], clash: ["veraltet", "akzeptiert", "beurteilt", "Fehlalarm"], abg: ["abgegeben", "Empfänger", "übersteuert", "nachlieferbar", "überschritten", "vorgemerkt", "ausgelassen", "freigegeben", "zurückgewiesen", "28.12.2026", "Modellplan"] };
 function colMin(c) {
   if (S.colW[c.id]) return 44;
   const kopf = wortW([c.title], true, 13) + 16 + 24 /* ▾ Filter */, art = c.id.split(":")[0], feld = { objekt: "objekt", art: "art", fach: "fach", modell: "modell", bauteil: "bauteil", z: "z", ing: "ing" }[c.id];
   let inh = c.id === "datei" ? 178 : art === "due" ? txtW("28.12.2026", false, 13) + 14 : feld ? wortW(S.rows.map(r => r[feld]), false, 13) + 14 : 0;
-  if (COLWORT[art]) inh = wortW(COLWORT[art].concat(art === "frei" ? PROC.stages(S.cfg).map(s => s.name) : [], art === "frei" || art === "abg" ? PROC.abgaben(S.cfg).map(a => "«" + a.name + "»") : []), true, 12) + 32;
+  if (COLWORT[art]) inh = wortW(COLWORT[art].concat(art === "stand" ? PROC.stages(S.cfg).map(s => s.name) : [], art === "stand" || art === "abg" ? PROC.abgaben(S.cfg).map(a => "«" + a.name + "»") : []), true, 12) + 32;
   if (art === "ziel") inh = wortW(COLWORT.abg, true, 12) + 32;
   /* Sammelspalte «Abgaben»: Platz für so viele Punkte, wie ein Dokument höchstens hat (bis vier); mehr rollen in der Zelle seitlich */
   if (c.id === "abgs") inh = Math.min(4, Math.max(1, ...S.rows.map(r => r.mit ? 0 : (abgOn() && PROC.abgInfo(S.cfg, r) || { list: [] }).list.length))) * ABGS_PT + 16;
@@ -172,7 +214,7 @@ function colMin(c) {
 }
 /* Breiten in Pixel: der Platz wird nach Gewicht verteilt; wer dabei unter seine Mindestbreite fiele, bekommt diese, der Rest teilt sich den übrigen Platz */
 function colPx(cols) {
-  const wrap = ($("tPlan").parentNode || {}).clientWidth || 1250, avail = wrap - ACTW - 2, w = new Map(); let frei = cols.slice(), rest = avail;
+  const wrap = ($("tPlan").parentNode || {}).clientWidth || 1250, ACTW = actW(), avail = wrap - ACTW - 2, w = new Map(); let frei = cols.slice(), rest = avail;
   for (let again = true; again && frei.length;) { again = false; const s = frei.reduce((n, c) => n + colWt(c), 0); for (const c of frei.slice()) if (colWt(c) / s * rest < colMin(c)) { w.set(c.id, colMin(c)); rest -= colMin(c); frei = frei.filter(x => x !== c); again = true; } }
   if (frei.length) { const s = frei.reduce((n, c) => n + colWt(c), 0); for (const c of frei) w.set(c.id, Math.max(colMin(c), colWt(c) / s * rest)); }
   const tot = cols.reduce((n, c) => n + w.get(c.id), 0) + ACTW;
@@ -190,18 +232,17 @@ function dcolPad(px) { const w = $("tPlan").parentNode; if (w && px > 0) w.style
 function fitCols() { const cols = visCols(), x = colPx(cols); $("tPlan").style.minWidth = Math.round(x.tot) + "px"; dcolPad(x.w.get("datei")); { const a = $("tPlan").querySelector('col[data-col="_act"]'); if (a) a.style.width = x.act.toFixed(1) + "px"; } cols.forEach(c => { const e = [...$("tPlan").querySelectorAll("col[data-col]")].find(y => y.dataset.col === c.id); if (e) e.style.width = x.w.get(c.id).toFixed(1) + "px"; }); engMsg(); }
 function colGroup(cols) { const x = colPx(cols); $("tPlan").style.minWidth = Math.round(x.tot) + "px"; dcolPad(x.w.get("datei")); return '<colgroup>' + cols.map(c => '<col data-col="' + esc(c.id) + '" style="width:' + x.w.get(c.id).toFixed(1) + 'px">').join("") + '<col data-col="_act" style="width:' + x.act.toFixed(1) + 'px"></colgroup>'; }
 /* Hinweis unter der Tabelle, solange Spalten wegen der Fensterbreite ausgeblendet sind */
-function engMsg() { const e = $("engMsg"); if (!e) return; const l = S.eng ? planCols().filter(c => ENG_AUS.includes(c.id) && !S.hide.has(c.id) && !S.hide.has("+" + c.id)) : []; e.hidden = !l.length; if (l.length) e.textContent = " Schmales Fenster: " + l.map(c => "«" + c.title + "»").join(", ") + (l.length === 1 ? " ist" : " sind") + " ausgeblendet («Spalten wählen …» blendet " + (l.length === 1 ? "sie" : "sie alle") + " wieder ein)."; }
+function engMsg() { const e = $("engMsg"); if (!e) return; const l = S.eng ? planCols().filter(c => ENG_AUS.includes(c.id) && !S.hide.has(c.id) && !S.hide.has("+" + c.id)) : []; e.hidden = !l.length; if (l.length) e.textContent = " Schmales Fenster: " + l.map(c => "«" + c.title + "»").join(", ") + (l.length === 1 ? " ist" : " sind") + " ausgeblendet («Darstellung › Spalten wählen …» blendet " + (l.length === 1 ? "sie" : "sie alle") + " wieder ein)."; }
 const wbr = t => esc(t).replace(/([_\/])/g, "$1<wbr>");
 function planCols() {
   const dc = dueCols(), multi = dc.length > 1, ziele = [], G = "Freigegebener Stand";
   const cols = [
-    { id: "datei", title: "Dokument", tip: "Dateiname gemäss Modellplan", fix: true, fv: r => [r.dateiText || r.datei], html: r => (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="' + (r.art === "Modell" ? "Im 3D-Viewer öffnen" : r.file && PLAN.ext(r.file.name) === "pdf" ? "Planvergleich und Prüfung öffnen (eigenes Fenster)" : "Datei öffnen (neues Fenster)") + '">' + wbr(r.dateiText || r.datei) + '</a>' : wbr(r.dateiText || r.datei)) + (r.art !== "Modell" ? ' <span class="pill p-none">' + esc(r.art) + '</span>' : '') },
+    { id: "datei", title: "Dokument", tip: "Dateiname gemäss Modellplan", fix: true, fv: r => [r.dateiText || r.datei], html: r => (r.file ? '<a href="#" class="open3d" data-n="' + r.n + '" title="' + (r.art === "Modell" ? "Im 3D-Viewer öffnen" : r.file && PLAN.ext(r.file.name) === "pdf" ? "Planvergleich und Prüfung öffnen (eigenes Fenster)" : "Datei öffnen (neues Fenster)") + '">' + wbr(r.dateiText || r.datei) + '</a>' : wbr(r.dateiText || r.datei)) + (r.art !== "Modell" ? ' <span class="pill p-none">' + esc(r.art) + '</span>' : '') + dverHtml(r) },
     /* Objekt und Dokumentart: anfangs ausgeblendet (Objekt steht als Gruppenzeile, die Art als Marke beim Dokument); einblenden, um danach zu filtern */
     { id: "objekt", title: "Objekt", aus: true, html: r => esc(r.objekt) }, { id: "art", title: "Dokumentart", aus: true, html: r => esc(r.art || "Modell") },
     { id: "fach", title: "Fachbereich", html: r => esc(r.fach) }, { id: "modell", title: "Fachmodell", html: r => esc(r.modell) }, { id: "bauteil", title: "Bauteil", html: r => esc(r.bauteil) }, { id: "z", title: S.cfg.colZ || (S.cfg.colTitles || {}).z || "Z", fv: r => PROC.kuerzel(r.z), html: r => esc(r.z) }, { id: "ing", title: S.cfg.colIng || (S.cfg.colTitles || {}).ing || "ING", fv: r => PROC.kuerzel(r.ing), html: r => esc(r.ing) }
   ].concat(dc.map(c => ({ id: "due:" + c, title: (c || "Termin") + (c === S.cfg.dueCol && multi ? " ●" : ""), tip: c === S.cfg.dueCol && multi ? "massgebend für «überfällig» und «bald fällig»" : "", nw: true, date: r => c === S.cfg.dueCol ? r.due : (r.dates || {})[c], html: r => c === S.cfg.dueCol ? fmtDate(r.due) : '<span class="mut">' + fmtDate((r.dates || {})[c]) + '</span>' })), [
-    { id: "lief", title: "Lieferung", nw: true, fv: r => [STATUS[r.status][0]], html: r => { const s = STATUS[r.status]; return '<span class="pill ' + s[1] + '">' + s[0] + '</span>' + (r.file ? '' : aehnHtml(r)) + (r.file ? ' <span class="pill p-n" title="' + (typeof r.file.revision === "number" ? "Version " + VNR(r.rev) + " in Trimble Connect" : "Trimble Connect liefert für diese Datei keine Versionsnummer. Die Extension zählt selbst (Versionen, die in die Prüfung gingen); die Zahl kann vom Explorer abweichen.") + ' Hochgeladen am ' + fmtDate(r.file.modifiedOn) + '.">' + esc(verLbl(r, r.fassungen, r.rev)) + (typeof r.file.revision === "number" ? "" : " ⓘ") + ' · ' + fmtDate(r.file.modifiedOn).slice(0, 6) + '</span>' : '') + (r.others ? ' <span class="pill p-wait" title="Gleicher Name, anderer Inhalt in einem anderen Ordner. Massgebend ist die neueste Datei.">andere Version vorhanden</span>' : '') + (r.identical ? ' <span class="pill p-n" title="Inhaltlich identische Datei in einem anderen Ordner. Der Freigabestand gilt für beide.">' + r.identical + ' identische Kopie' + (r.identical > 1 ? "n" : "") + '</span>' : ''); } },
-    { id: "frei", title: abgOn() ? "Laufende Prüfung" : "Stand der Prüfung", nw: true, fv: freiVals, html: r => r.mit ? (r.file ? abPre(r) + procPill(r.proc, r) + ' ' : '') + '<span class="mut small" title="Gleicher Plan in anderem Format. Geprüft wird «' + esc(r.mit.datei) + '»; diese Datei übernimmt den Stand und wird mitkopiert.">Begleitdatei zu ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : abPre(r) + procPill(r.proc, r) + (r.begleit && r.begleit.length ? ' <span class="mut small" title="' + esc("Begleitdateien: " + r.begleit.map(f => f.name).join(", ")) + '">+ ' + esc([...new Set(r.begleit.map(f => PLAN.ext(f.name).toUpperCase()))].join(", ")) + '</span>' : '') },
+    { id: "stand", title: "Stand", tip: "Lieferung und Prüfung in einem: nicht geliefert, in Prüfung (Stufe), zurückgewiesen, freigegeben …", nw: true, fv: standVals, html: standCell },
   ], abgEins() ? [{ id: "abgs", title: "Abgaben", tip: "Alle Abgaben des Dokuments als kleiner Zeitstrahl, in der eingestellten Reihenfolge. Zeigen auf einen Punkt nennt den Stand; Klick zeigt den Eintrag im Zeitstrahl des Detailfensters.", fv: abgsVals, fvOrd: abgsOrd, html: r => abgsCell(r, { cur: true, whole: !(r.mit || r).file }) }] : abgOn() ? PROC.abgaben(S.cfg).map(abgColDef) : [{ id: "rel", title: G, tip: "Welche Version ist freigegeben und seit wann?", nw: true, html: r => r.mit ? '<span class="mut small">siehe ' + esc(PLAN.ext(r.mit.datei).toUpperCase()) + '</span>' : relCell(r) }
   ], ziele.map(z => ({ id: "ziel:" + z.key, title: "Bereitgestellt: " + (z.name || "Empfänger"), tip: "Bereitstellung für «" + (z.name || "") + "»: liegt die freigegebene Version im Zielordner?", nw: true, html: r => zielCell(r, z) })));
   /* Kollisionen: Stand der letzten abgeschlossenen Kollisionsprüfung der aktuellen Version (shared/clashstate.js) */
@@ -221,7 +262,7 @@ const abgColDef = a => ({ id: "abg:" + a.key, title: a.name || "Abgabe", fv: r =
 /* Spalten mit «aus» sind ausgeblendet, bis sie über «Spalten wählen …» zugeschaltet werden (Merker «+id») */
 const colHidden = c => S.hide.has(c.id) || ((!!c.aus || (S.eng && ENG_AUS.includes(c.id))) && !S.hide.has("+" + c.id));
 /* ---- Je Dokument eine Hauptzeile (aktuelle Version, alle Abgaben) und darunter eine dünne Zeile «Früher:» mit den früheren Versionen ---- */
-const VCOLS = ["lief", "frei", "rel"];
+const VCOLS = ["stand", "rel"];
 S.verF = (() => { try { return localStorage.getItem("pf.verF") || "all"; } catch (e) { return "all"; } })();
 /* Versionen eines Dokuments: aktuelle Version, dann frühere Versionen (neuste zuerst; sie stehen in der Zeile «Früher:»). Filter S.verF: all | rel (nur frühere, die vorgemerkt oder abgegeben sind) | cur (keine früheren) */
 function verLines(r) {
@@ -395,7 +436,7 @@ function frStrip(r, olds) {
 function verCell(c, r, l) {
   if (c.id.startsWith("abg:")) return abgCell(c, r, l);
   if (c.id === "abgs") return abgsCell(r, l);
-  return c.html(r) + (c.id === "lief" && l.same && l.same.length ? ' <span class="pill p-n" title="Der Inhalt der Datei ist Bit für Bit gleich wie bei Version ' + l.same.map(VNR).join(", ") + '. Darum gilt deren Prüfung weiter; die Prüfung beginnt nicht neu.">gleicher Inhalt wie Version ' + l.same.map(VNR).join(", ") + '</span>' : "");
+  return c.html(r) + (c.id === "stand" && l.same && l.same.length ? ' <span class="pill p-n" title="Der Inhalt der Datei ist Bit für Bit gleich wie bei Version ' + l.same.map(VNR).join(", ") + '. Darum gilt deren Prüfung weiter; die Prüfung beginnt nicht neu.">gleicher Inhalt wie Version ' + l.same.map(VNR).join(", ") + '</span>' : "");
 }
 const visCols = () => planCols().filter(c => c.fix || !colHidden(c));
 /* ---- Spaltenfilter wie in Excel: ▾ im Spaltentitel öffnet eine Liste aller Werte der Spalte (aus den Zeilen, die die übrigen Filter zeigen) zum Ankreuzen ----
@@ -425,6 +466,7 @@ function renderBody() {
   const cols = visCols(), act = cols.filter(c => cfOn(c.id));
   const rows = (S.planRows || []).filter(r => act.every(c => cfPass(c, r)));
   $("count").textContent = rows.length + " von " + S.rows.length + " angezeigt";
+  S.abgSicht = cols.some(c => c.id === "abgs" || c.id.startsWith("abg:"));
   S.shown = new Set(rows.map(r => (r.mit || r).n)); if (abgOn()) renderAbBar();
   let html = "", last = null; const vIdx = cols.map((c, i) => VCOLS.includes(c.id) || c.id.startsWith("abg:") || c.id === "abgs" ? i : -1).filter(i => i >= 0);
   let blk = null;
@@ -432,10 +474,10 @@ function renderBody() {
     if (r._blk !== null && r._blk !== undefined && r._blk !== blk) { blk = r._blk; last = null; const n = rows.filter(x => x._blk === blk).length; html += '<tr class="grp blk"><td colspan="' + (cols.length + 1) + '"><span class="gl">' + (blk === 2 ? "Abgegeben" : blk ? "Noch nicht bereit" : "Bereit zum Abgeben") + ' (' + n + ')</span></td></tr>'; }
     if (r.objekt !== last) { last = r.objekt; html += '<tr class="grp"><td colspan="' + (cols.length + 1) + '"><span class="gl">' + esc(r.objekt) + '</span></td></tr>'; }
     const has = (r.mit ? r.mit.file : r.file), dn = (r.mit || r).n;
-    /* Hauptzeile mit der aktuellen Version und allen Abgaben; frühere Versionen darunter in einer dünnen Zeile «Früher:» über die Spalten ab «Lieferung» (alles davor und die Knöpfe reichen über beide Zeilen) */
+    /* Hauptzeile mit der aktuellen Version und allen Abgaben; frühere Versionen darunter in einer dünnen Zeile «Früher:» über die Spalten ab «Stand» (alles davor und die Knöpfe reichen über beide Zeilen) */
     const ctl = S.abgF && abgOn() ? abRowCtl(r) : null;
-    const lines = vIdx.length ? verLines(r) : [{ cur: true }], fr = lines.length > 1 ? frStrip(r, lines.slice(1)) : "", s0 = vIdx.length ? vIdx[0] : cols.length, zb = i => (i % 2 ? " zb" : ""), rs = fr ? ' rowspan="2"' : '', clk = has ? ' data-row="' + dn + '" title="Details öffnen"' : '';
-    html += '<tr class="' + (has ? "clk" : "") + (fr ? " vhas" : "") + (ctl && ctl.skip ? " abskip" : "") + '"' + clk + '>' + cols.map((c, i) => vIdx.includes(i) ? '<td class="vc' + (c.nw ? " nw" : "") + zb(i) + '">' + verCell(c, r, lines[0]) + '</td>' : '<td' + (i < s0 ? rs : '') + ' class="' + (c.id === "datei" ? "dcol" : c.id.startsWith("due:") ? "nw dt" : c.nw ? "nw" : "") + zb(i) + '">' + (ctl && ctl.cb && c.id === "datei" ? ctl.cb : "") + c.html(r) + '</td>').join("") + '<td' + rs + ' class="nw act' + zb(cols.length) + '">' + (has ? '<button class="sm det' + (waitsForMe(r) ? " pri" : "") + '" data-n="' + dn + '">' + (waitsForMe(r) ? "Prüfen" : "Öffnen") + '</button>' : "") + (ctl && ctl.btn ? ctl.btn : "") + '</td></tr>';
+    const lines = vIdx.length ? verLines(r) : [{ cur: true }], fr = lines.length > 1 ? frStrip(r, lines.slice(1)) : "", s0 = vIdx.length ? vIdx[0] : cols.length, zb = i => (i % 2 ? " zb" : ""), rs = fr ? ' rowspan="2"' : '', clk = has ? ' data-row="' + dn + '" tabindex="0" title="Details öffnen (Klick oder Eingabetaste)"' : '';
+    html += '<tr class="' + (has ? "clk" : "") + (fr ? " vhas" : "") + (ctl && ctl.skip ? " abskip" : "") + '"' + clk + '>' + cols.map((c, i) => vIdx.includes(i) ? '<td class="vc' + (c.nw ? " nw" : "") + zb(i) + '">' + verCell(c, r, lines[0]) + '</td>' : '<td' + (i < s0 ? rs : '') + ' class="' + (c.id === "datei" ? "dcol" : c.id.startsWith("due:") ? "nw dt" : c.nw ? "nw" : "") + zb(i) + '">' + (ctl && ctl.cb && c.id === "datei" ? ctl.cb : "") + c.html(r) + '</td>').join("") + '<td' + rs + ' class="nw act' + zb(cols.length) + '">' + (has && waitsForMe(r) ? '<button class="sm det pri" data-n="' + dn + '" title="Du bist mit der Prüfung an der Reihe">Prüfen</button>' : "") + (ctl && ctl.btn ? ctl.btn : "") + '</td></tr>';
     if (fr) html += '<tr class="vfr' + (ctl && ctl.skip ? " abskip" : "") + '"' + (has ? ' data-row="' + dn + '"' : '') + '><td class="vfr" colspan="' + (cols.length - s0) + '">' + fr + '</td></tr>';
   }
   if (!rows.length) html += '<tr><td colspan="' + (cols.length + 1) + '" class="mut">Keine Einträge für diese Auswahl.</td></tr>';
@@ -449,19 +491,22 @@ function renderPlan() {
   const q = $("fQ").value.trim().toLowerCase();
   const rows = S.rows.filter(r => (!S.phase || phaseOf(r).includes(S.phase)) && (!S.lief || r.status === S.lief) && (!S.pick || S.pick.ns.has(r.n)) && abgMatch(r) &&
     (!q || [r.datei, r.modell, r.bauteil, r.z, r.ing, r.buero, r.objekt, r.art].join(" ").toLowerCase().includes(q)));
-  const cnt = k => S.rows.filter(r => r.status === k).length;
-  $("kpis").innerHTML = '<span class="phl">Lieferung</span>' + [["alle", S.rows.length, "", ""], ["nicht geliefert", cnt("offen"), "offen", ""], ["geliefert", cnt("geliefert"), "geliefert", "ok"], ["überfällig", cnt("ueberfaellig"), "ueberfaellig", "bad"], ["bald fällig", cnt("bald"), "bald", "wait"]]
-    .map(k => { const on = k[2] ? S.lief === k[2] : !S.lief && !S.phase; return '<button class="kpi kb' + (on ? " on" : "") + '" data-lief="' + k[2] + '" aria-pressed="' + on + '"' + (k[1] ? "" : " data-zero") + ' title="' + (k[2] ? "Liste nach «" + esc(k[0]) + "» filtern" + (k[2] === "bald" ? " (Termin in den nächsten " + SOON_DAYS + " Tagen)" : "") : "Alle Dokumente anzeigen (Filter aufheben)") + '"><b' + (k[3] && k[1] ? ' style="color:var(--' + k[3] + ')"' : '') + '>' + k[1] + '</b><span>' + esc(k[0]) + '</span></button>'; }).join("");
-  /* Rechts: Modelle je Phase der Freigabe; Klick filtert die Liste, erneuter Klick hebt den Filter auf */
-  const stages = PROC.stages(S.cfg), pc = k => S.rows.filter(r => phaseOf(r).includes(k)).length;
-  /* Oben der Ablauf als Kette (Stufen in ihrer Reihenfolge bis «freigegeben»), darunter was aus dem Ablauf herausfällt */
-  const tile = (k, label, col, cls) => { const n = pc(k), on = S.phase === k; return '<button class="kpi kb' + (cls ? " " + cls : "") + (on ? " on" : "") + '" data-phase="' + esc(k) + '" aria-pressed="' + on + '"' + (n ? "" : " data-zero") + ' title="Liste nach «' + esc(label) + '» filtern"><b' + (col && n ? ' style="color:var(--' + col + ')"' : '') + '>' + n + '</b><span>' + esc(label) + '</span></button>'; };
-  $("phases").innerHTML = '<span class="phl">In Prüfung</span><div class="pipe">' + stages.map(s => tile("s:" + s.key, s.name, "")).join('<i aria-hidden="true">›</i>') + '<i aria-hidden="true">›</i>' + tile("released", "freigegeben", "ok", "end") + '</div>' +
-    '<span class="phl att1">Achtung</span><div class="att">' + (pc("choose") ? tile("choose", "Abgabe wählen", "wait") : "") + tile("unassigned", "niemand zugewiesen", "wait") + tile("rejected", "zurückgewiesen", "bad") + tile("late", "Prüfung überfällig", "bad") + (abgOn() ? tile("ablate", "Abgabe-Termin überschritten", "bad") : "") + '</div>' + (pc("bestand") ? '<span class="phl att1">Vor Einführung</span><div class="att">' + tile("bestand", "Bestand", "") + '</div>' : '');
+  /* Kennzahlen in einer Zeile: nur was Aufmerksamkeit braucht und nicht null ist (eine gewählte bleibt stehen, damit sie sich wieder abwählen lässt), dazu «x von n freigegeben».
+     Alle Zahlen stehen in der Ansicht «Auswertung». Klick filtert die Liste, erneuter Klick hebt den Filter auf. */
+  const cnt = k => S.rows.filter(r => r.status === k).length, pc = k => S.rows.filter(r => phaseOf(r).includes(k)).length;
+  const kTile = (typ, k, n, label, cls, tip) => { const on = typ === "lief" ? S.lief === k : S.phase === k; if (!n && !on) return "";
+    return '<button class="kpi kb' + (cls ? " " + cls : "") + (on ? " on" : "") + '" data-' + typ + '="' + esc(k) + '" aria-pressed="' + on + '"' + (n ? "" : " data-zero") + ' title="' + esc(tip || "Liste nach «" + label + "» filtern") + '"><b>' + n + '</b><span>' + esc(label) + '</span></button>'; };
+  const nRel = pc("released");
+  $("kpis").innerHTML = kTile("lief", "ueberfaellig", cnt("ueberfaellig"), "Lieferung überfällig", "att bad", "Noch nicht geliefert, Termin überschritten – Liste danach filtern") +
+    kTile("lief", "bald", cnt("bald"), "bald fällig", "att", "Noch nicht geliefert, Termin in den nächsten " + SOON_DAYS + " Tagen – Liste danach filtern") +
+    kTile("phase", "unassigned", pc("unassigned"), "niemand zugewiesen", "att") + kTile("phase", "rejected", pc("rejected"), "zurückgewiesen", "att bad") +
+    kTile("phase", "late", pc("late"), "Prüfung überfällig", "att bad") + (abgOn() ? kTile("phase", "ablate", pc("ablate"), "Abgabe-Termin überschritten", "att bad") : "") +
+    kTile("phase", "choose", pc("choose"), "Abgabe wählen", "att") + kTile("phase", "bestand", pc("bestand"), "Bestand", "", "Vor der Einführung übernommen (nicht in der Extension geprüft) – Liste danach filtern") +
+    (S.rows.length ? '<button class="kpi kb sum' + (S.phase === "released" ? " on" : "") + '" data-phase="released" aria-pressed="' + (S.phase === "released") + '" title="Liste nach «freigegeben» filtern. Alle Zahlen zeigt die Ansicht «Auswertung»."><b>' + nRel + '</b><span>von ' + S.rows.length + ' freigegeben</span></button>' : '');
   /* Paket gewählt: bereite Dokumente zuoberst; mit dem Schalter in der Leiste nur diese */
   const pk = abgOn() ? abPack() : null; let rows2 = rows;
   if (pk) { const rdy = new Set(pk.ready.map(x => x.r)), isR = r => rdy.has(r.mit || r); const dn = new Set(pk.done.map(x => x.r)); for (const r of rows) r._blk = isR(r) ? 0 : dn.has(r.mit || r) ? 2 : 1; rows2 = rows.filter(r => !r._blk).concat(S.abOnly ? [] : rows.filter(r => r._blk === 1), S.abOnly ? [] : rows.filter(r => r._blk === 2)); } else for (const r of rows) r._blk = null;
-  S.planRows = rows2; $("fAbgSp").hidden = !abgOn(); renderHead(); renderBody();
+  S.planRows = rows2; $("fAbgSp").hidden = $("lAbgSp").hidden = !abgOn(); renderHead(); renderBody();
   $("bPick").hidden = !S.pick; if (S.pick) $("bPick").textContent = "Auswahl: " + S.pick.label + "  ✕";
   renderModes();
 }
@@ -497,9 +542,14 @@ function renderMine() {
   { const bar = $("mineBar"), nS = S.mineSel.size; bar.hidden = sam.length < 2 && !nS;
     bar.innerHTML = '<label title="Kreuzt alle Pläne und Dokumente an. Modelle sind nicht dabei: Sie werden einzeln im 3D-Viewer geprüft."><input type="checkbox" id="mineAll"' + (nS && nS === sam.length ? " checked" : "") + '> alle ankreuzen</label><button class="' + (nS ? "pri" : "sm") + '" id="mineIO"' + (nS ? "" : " disabled") + '>Auswahl mit «i.O.» melden' + (nS ? " (" + nS + ")" : "") + ' …</button><span class="small mut">Für Pläne und Dokumente, die du schon angesehen hast. Modelle, Bemerkungen oder «nicht i.O.» meldest du einzeln.</span>'; }
   { const nb = S.can.kopieren && abgOn() ? abBereit().length : 0, e = $("mineAb"); e.hidden = !nb; e.innerHTML = nb ? '<b>' + nb + (nb === 1 ? " Dokument ist" : " Dokumente sind") + ' bereit zum Abgeben.</b> <button class="sm" id="mineAbGo">Zeigen und abgeben ›</button>' : ""; }
-  $("tMine").innerHTML = '<tr><th></th><th>Dokument</th><th>Deine Aufgabe</th><th>Fällig</th><th>Bereits geprüft von</th><th></th></tr>' + mine.map(r => { const p = r.proc, st = p.stages[p.index], done = Object.keys(st.votes).map(u => shortName(u) + " · " + PROC.VOTES[st.votes[u].value]);
-    return '<tr class="clk" data-row="' + r.n + '"><td>' + (sammelbar(r) ? '<input type="checkbox" class="minecb" data-msel="' + r.n + '"' + (S.mineSel.has(r.n) ? " checked" : "") + ' aria-label="' + esc(r.datei) + ' auswählen">' : '<span class="mut" title="Modelle werden einzeln im 3D-Viewer geprüft und gemeldet. Eine Sammel-Meldung «i.O.» gibt es für Modelle nicht.">–</span>') + '</td><td><b>' + esc(r.datei) + '</b><div class="small mut">' + esc([r.art, "Version " + VNR(r.rev), r.modell].filter(Boolean).join(" · ")) + (r.begleit && r.begleit.length ? " · mit Begleitdatei " + esc([...new Set(r.begleit.map(f => "." + PLAN.ext(f.name)))].join(", ")) : "") + '</div></td><td>' + esc(st.name) + ' <span class="small mut">(Stufe ' + (p.index + 1) + ' von ' + p.stages.length + ')</span></td><td class="nw">' + dueTxt(r) +
-      '</td><td class="small">' + (esc(done.join(", ")) || "–") + '</td><td class="nw act" style="text-align:right">' + (r.art === "Modell" || isPdf(r) ? '<button class="pri go" data-n="' + r.n + '">' + goLabel(r) + '</button> <button class="sm det" data-n="' + r.n + '">Details</button>' : '<button class="pri det" data-n="' + r.n + '">Prüfen</button>') + '</td></tr>'; }).join("");
+  /* Drei Spalten (dazu das Ankreuzfeld): Dokument mit Stufe, Art, Version und wer schon gemeldet hat · Fällig · ruhiger Knopf «Prüfen ›». Zeilenklick öffnet die Details. */
+  const tun = r => r.art === "Modell" || isPdf(r) ? "go" : "det", goTip = r => r.art === "Modell" ? "Im 3D-Viewer prüfen" : isPdf(r) ? "Plan prüfen (Planvergleich im eigenen Fenster)" : "Prüfen (Detailfenster)";
+  { const b = $("mineFirst"), r0 = mine[0]; b.hidden = !r0; if (r0) { b.className = "pri " + tun(r0); b.dataset.n = r0.n; b.textContent = "Erstes prüfen ›"; b.title = goTip(r0) + ": «" + r0.datei + "»" + (PROC.stageDue(r0) ? " (am dringendsten)" : ""); } }
+  const mcb = mine.some(sammelbar); /* Ankreuzfeld nur, wenn es Pläne oder Dokumente für die Sammel-Meldung gibt */
+  $("tMine").innerHTML = '<thead><tr>' + (mcb ? '<th class="mcb"><span class="sr-only">Auswahl</span></th>' : '') + '<th>Dokument</th><th>Fällig</th><th><span class="sr-only">Aktion</span></th></tr></thead><tbody>' + mine.map(r => { const p = r.proc, st = p.stages[p.index], wer = Object.keys(st.votes).map(shortName);
+    const z1 = esc(st.name) + ' · Stufe ' + (p.index + 1) + '/' + p.stages.length, z2 = esc([r.art, "Version " + VNR(r.rev)].filter(Boolean).join(" · ")) + (r.begleit && r.begleit.length ? " · mit " + esc([...new Set(r.begleit.map(f => "." + PLAN.ext(f.name)))].join(", ")) : ""), z3 = wer.length ? esc(wer.join(", ")) + (wer.length === 1 ? " hat gemeldet" : " haben gemeldet") : "";
+    return '<tr class="clk" data-row="' + r.n + '" tabindex="0" title="Details öffnen (Klick oder Eingabetaste)">' + (!mcb ? '' : '<td class="mcb">' + (sammelbar(r) ? '<input type="checkbox" class="minecb" data-msel="' + r.n + '"' + (S.mineSel.has(r.n) ? " checked" : "") + ' aria-label="' + esc(r.datei) + ' auswählen">' : '<span class="mut" title="Modelle werden einzeln im 3D-Viewer geprüft und gemeldet. Eine Sammel-Meldung «i.O.» gibt es für Modelle nicht.">–</span>') + '</td>') + '<td class="mdok"><b>' + wbr(r.datei) + '</b><div class="msub">' + z1 + ' · ' + z2 + (z3 ? ' · ' + z3 : '') + '</div></td><td class="nw">' + (dueTxt(r) || '<span class="mut">–</span>') +
+      '</td><td class="act"><button class="sm ' + tun(r) + '" data-n="' + r.n + '" title="' + esc(goTip(r)) + '">Prüfen ›</button></td></tr>'; }).join("") + '</tbody>';
 }
 document.addEventListener("change", e => { const t = e.target; if (t.dataset && t.dataset.msel) { t.checked ? S.mineSel.add(+t.dataset.msel) : S.mineSel.delete(+t.dataset.msel); renderMine(); } else if (t.id === "mineAll") { S.mineSel = new Set(t.checked ? S.rows.filter(r => waitsForMe(r) && sammelbar(r)).map(r => r.n) : []); renderMine(); } });
 /* Sammel-Meldung «i.O.» gibt es nur für Pläne, Listen und Dokumente – nie für Modelle */
@@ -638,12 +688,12 @@ function applyTabs() {
      auch wenn alle ignoriert sind (dort lassen sie sich wieder zeigen) */
   const v = hinSicht(), ok = { extra: v.extra || v.dup || v.bcf, set: S.can.einstellungen || S.can.kollision };
   hinTabsZeigen();
-  for (const b of document.querySelectorAll(".tabs button")) if (b.dataset.tab in ok) { b.hidden = !ok[b.dataset.tab]; if (b.hidden && b.classList.contains("on")) showTab("plan"); }
+  for (const b of document.querySelectorAll(".tabs button[data-tab]")) if (b.dataset.tab in ok) { b.hidden = !ok[b.dataset.tab]; if (b.hidden && b.classList.contains("on")) showTab("plan"); }
   if (!S.can.ansichten && S.mode !== "list") S.mode = "list"; renderModes(); /* blendet auch die Wahl der Ansicht ein oder aus */
 }
 function showTab(name) {
   if (name === "dup") { S.hTab = "dup"; name = "extra"; hinTabsZeigen(); }
-  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  document.querySelectorAll(".tabs button[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
   ["plan", "mine", "abg", "extra", "set"].forEach(t => $("tab-" + t).hidden = t !== name);
 }
 
@@ -1297,7 +1347,7 @@ $("bTags").onclick = async () => {
 };
 
 /* ---- Übersicht: Klick auf eine Phase filtert die Liste ---- */
-$("kpis").addEventListener("click", e => { const b = e.target.closest("button[data-lief]"); if (!b) return; const k = b.dataset.lief; if (!k) { S.lief = ""; S.phase = ""; S.pick = null; } else S.lief = S.lief === k ? "" : k; renderPlan(); });
+$("kpis").addEventListener("click", e => { const ph = e.target.closest("button[data-phase]"); if (ph) { S.phase = S.phase === ph.dataset.phase ? "" : ph.dataset.phase; renderPlan(); return; } const b = e.target.closest("button[data-lief]"); if (!b) return; const k = b.dataset.lief; if (!k) { S.lief = ""; S.phase = ""; S.pick = null; } else S.lief = S.lief === k ? "" : k; renderPlan(); });
 $("phases").addEventListener("click", e => { const b = e.target.closest("button[data-phase]"); if (!b) return; S.phase = S.phase === b.dataset.phase ? "" : b.dataset.phase; renderPlan(); });
 
 /* ---- Doppelablagen löschen (nur mit Berechtigung, immer mit Rückfrage) ---- */
@@ -1440,7 +1490,7 @@ $("bRemind").onclick = async e => {
   tp.addEventListener("click", e => { if (e.target.closest && e.target.closest("i.rz")) e.stopPropagation(); }, true);
   if (window.ResizeObserver) new ResizeObserver(() => { const e = engNow(); if (e !== S.eng && $("tPlan").tHead) { S.eng = e; renderHead(); renderBody(); } else { S.eng = e; fitCols(); } }).observe($("tPlan").parentNode);
   $("bFit").onclick = () => { S.colW = {}; saveW(); renderHead(); renderBody(); toast("Spalten sind wieder automatisch eingepasst."); }; }
-$("bCols").onclick = async () => {
+$("bCols").onclick = async () => { darZu();
   const cols = planCols().filter(c => !c.fix);
   const sel = await pickItems("Spalten wählen", cols.map(c => ({ id: c.id, label: (c.grp ? c.grp + " › " : "") + c.title.replace(" ●", "") })), cols.filter(c => !colHidden(c)).map(c => c.id));
   if (!sel) return;
@@ -2223,7 +2273,7 @@ function show() {
   if (!TC.isPopout && !show.aufg) { show.aufg = true; const rows = S.rows.slice();
     (async () => { try { await PROC.bgIdle(); const c = await PROC.closeDoneTodos(S.cfg, rows, S.can.verwalten); if (c.errors.length) console.warn("Aufgaben erledigter Stufen", c.errors);
       if (S.can.verwalten) { const n = await PROC.rejNachholen(S.cfg, rows); if (n.sent) toast(n.sent + " fehlende Aufgabe(n) «Zurückgewiesen» in Trimble Connect nachgeholt."); if (n.errors.length) console.warn("Aufgaben «Zurückgewiesen»", n.errors); } } catch (e) { console.warn("Aufgaben nachführen", e); } finally { show.aufg = false; } })(); }
-  S.subStd = "Modellplan abgeglichen: " + fmtTime(Date.now()); subStd(); ordHint();
+  S.subStdTs = Date.now(); S.subStd = "Modellplan abgeglichen: " + fmtTime(S.subStdTs); subStd(); ordHint();
   if (!TC.isPopout) setTimeout(() => lueckenPruefen(false).catch(e => console.warn("Ordner prüfen", e)), 0); /* einmal täglich: Dateien aus dem Modellplan ausserhalb der gewählten Ordner? */
   if (!TC.isPopout && !show.verGeprueft) { show.verGeprueft = true; verStand().catch(e => console.warn("Versionsstand", e)); }
 }
@@ -2264,7 +2314,7 @@ async function start() {
     await refresh();
   } catch (e) { fail(e); $("sub").textContent = "Keine Verbindung"; }
 }
-document.querySelectorAll(".tabs button").forEach(b => b.onclick = async () => {
+document.querySelectorAll(".tabs button[data-tab]").forEach(b => b.onclick = async () => {
   /* Einstellungen mit ungespeicherten Änderungen verlassen: nachfragen, sonst gälten sie bis zum Neuladen nur auf diesem Bildschirm */
   if (S.dirty && !$("tab-set").hidden && b.dataset.tab !== "set") { if (!await confirmDlg("Ungespeicherte Änderungen", "<p>Du hast Einstellungen geändert, aber noch nicht gespeichert. Ohne Speichern gehen sie verloren.</p>", "Ohne Speichern verlassen")) return; await refresh(); }
   showTab(b.dataset.tab);
@@ -2819,6 +2869,9 @@ document.addEventListener("click", e => {
   const tr = e.target.closest("tr.clk"); if (tr && !e.target.closest("button, a, input, select, label") && !String(getSelection()).trim()) { const row = S.rows.find(x => String(x.n) === tr.dataset.row); if (row) openDetail(row); }
 });
 
+/* Tastatur: Zeilen der Übersicht und von «Meine Aufgaben» sind fokussierbar; Eingabetaste oder Leertaste öffnet die Details */
+document.addEventListener("keydown", e => { if (e.key !== "Enter" && e.key !== " ") return; const tr = e.target; if (!tr.matches || !tr.matches("#tPlan tr.clk[data-row], #tMine tr.clk[data-row]")) return;
+  const row = S.rows.find(x => String(x.n) === tr.dataset.row); if (row) { e.preventDefault(); openDetail(row); } });
 /* Bleibende Meldung an fester Stelle oben: steht, bis man sie schliesst (z. B. nach einer Abgabe). Kurze Hinweise bleiben flüchtig (toast). */
 /* art: "" = gelungen (grün) · "warn" = teilweise gelungen (orange) · "err" = nicht gelungen (rot) */
 function meldung(text, art) {
@@ -2834,7 +2887,10 @@ function okOrt() { const b = $("okBar"), slot = document.querySelector(".okslot"
 $("dlg").addEventListener("close", okOrt);
 document.addEventListener("click", e => { if (e.target.closest && e.target.closest("#okX")) { const b = $("okBar"); b.hidden = true; b.innerHTML = ""; okOrt(); } });
 /* Zeile unter dem Titel: nach einer Aktion wieder den normalen Text zeigen (die Höhe über der Tabelle bleibt so gleich) */
-function subStd() { $("sub").textContent = S.subStd || ""; if (S.subStd && TC.scope) { const n = TC.ordnerCfg(S.cfg).docs.length, m = document.createElement("span"); m.className = "omark"; m.title = "Gelesen werden nur die gewählten Ordner (Einstellungen › Ordner)"; m.textContent = " · sucht in " + n + (n === 1 ? " Ordner" : " Ordnern"); $("sub").appendChild(m); } }
+/* Kopfzeile: nach dem Laden ist die Zeile unter den Reitern leer (ausgeblendet); Zeit des letzten Abgleichs steht im Knopf «↻», Einzelheiten in dessen Tooltip */
+function subStd() { $("sub").textContent = ""; const t = S.subStd, b = $("bRefresh"); if (!t) { $("syncT").textContent = ""; b.title = "Dateien, Modellplan und Prüfstand neu einlesen"; return; }
+  const n = TC.scope ? TC.ordnerCfg(S.cfg).docs.length : 0; $("syncT").textContent = " " + new Date(S.subStdTs).toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" });
+  b.title = t + (n ? " · sucht in " + n + (n === 1 ? " Ordner (Einstellungen › Ordner)" : " Ordnern (Einstellungen › Ordner)") : "") + ". Klicken zum Aktualisieren."; b.setAttribute("aria-label", "Aktualisieren (" + t + ")"); }
 function toast(text) {
   let t = document.getElementById("toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
   t.textContent = PLUR(text); t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 6000);
@@ -2950,8 +3006,15 @@ function renderRep() {
   /* Bestand getrennt ausweisen */
   const nBest = c("best").length, nNic = c("nic").length;
   if (nBest) kp.push(["Bestand (vor Einführung)", nBest, "", c("best")]);
+  /* Was die Übersicht nur zeigt, wenn es nicht null ist: hier immer mit Zahl */
+  const n0 = kp.length, ph = k => R.filter(r => phaseOf(r).includes(k)), st0 = k => R.filter(r => r.status === k);
+  kp.push(["nicht geliefert", R.length - del.length, "", R.filter(r => !r.file)], ["Lieferung überfällig", st0("ueberfaellig").length, "bad", st0("ueberfaellig")], ["bald fällig (Lieferung in " + SOON_DAYS + " Tagen)", st0("bald").length, "wait", st0("bald")],
+    ["niemand zugewiesen", ph("unassigned").length, "wait", ph("unassigned")], ["Prüfung überfällig", ph("late").length, "bad", ph("late")]);
+  if (abgOn()) kp.push(["Abgabe-Termin überschritten", ph("ablate").length, "bad", ph("ablate")]);
+  if (ph("choose").length) kp.push(["Abgabe wählen", ph("choose").length, "wait", ph("choose")]);
   S.repPick = { kpi: kp.map(k => [k[0], k[3]]) };
-  let h = (nBest || nNic ? '<p class="small" id="repBest" style="margin:0 0 8px"><b>' + R.length + ' Dokumente</b>, davon <b>' + nBest + ' Bestand</b> (vor der Einführung freigegeben oder abgegeben)' + (nNic ? ' und ' + nNic + ' aus der Prüfung genommen' : '') + '. «freigegeben», «in Prüfung» und die Übersteuerungen zeigen nur die Arbeit in der Extension.</p>' : '') + '<div class="repk">' + kp.map((k, i) => '<button class="kpi kb" data-rk="' + i + '" title="Diese Dokumente in der Liste zeigen"><b' + (k[2] && k[1] ? ' style="color:var(--' + k[2] + ')"' : '') + '>' + k[1] + '</b><span class="small mut">' + esc(k[0]) + '</span></button>').join("") + '</div>';
+  let h = (nBest || nNic ? '<p class="small" id="repBest" style="margin:0 0 8px"><b>' + R.length + ' Dokumente</b>, davon <b>' + nBest + ' Bestand</b> (vor der Einführung freigegeben oder abgegeben)' + (nNic ? ' und ' + nNic + ' aus der Prüfung genommen' : '') + '. «freigegeben», «in Prüfung» und die Übersteuerungen zeigen nur die Arbeit in der Extension.</p>' : '') + (() => { const kb = (k, i) => '<button class="kpi kb" data-rk="' + i + '" title="Diese Dokumente in der Liste zeigen"><b' + (k[2] && k[1] ? ' style="color:var(--' + k[2] + ')"' : '') + '>' + k[1] + '</b><span class="small mut">' + esc(k[0]) + '</span></button>';
+    return '<div class="repk">' + kp.slice(0, n0).map(kb).join("") + '</div><p class="phl" style="margin:0 0 4px">Lieferung und Fristen</p><div class="repk s" id="repFrist">' + kp.slice(n0).map((k, i) => kb(k, n0 + i)).join("") + '</div>'; })();
   /* Stand je Gruppe: gestapelter Balken */
   const SEG = [["rel", "freigegeben", "var(--ok)"], ["run", "in Prüfung", "#CC8400"], ["rej", "zurückgewiesen", "var(--bad)"], ["no", "noch nicht geliefert", "#C7C7CC"]].concat(nBest || nNic ? [["best", "Bestand", "#8E8E93"]] : []);
   const segOf = r => { const k = catOf(r)[0]; return k === "rel" ? "rel" : k === "rej" ? "rej" : (k === "run" || k === "una") ? "run" : (k === "best" || k === "nic") ? "best" : "no"; };
