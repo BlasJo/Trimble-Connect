@@ -28,7 +28,8 @@ const rtOf = els => els.map(e => V.runtime[typeof e === "number" ? e : e.i]).fil
 /* ---------- Reiter ---------- */
 document.querySelector(".tabs").addEventListener("click", e => {
   const b = e.target.closest("button[data-tab]"); if (!b) return;
-  for (const x of document.querySelectorAll(".tabs button")) x.classList.toggle("on", x === b);
+  for (const x of document.querySelectorAll(".tabs button[data-tab]")) { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", String(x === b)); }
+  tabMoreMark();
   for (const t of ["job", "sv", "ids", "rev", "docs", "clash"]) $("tab-" + t).hidden = t !== b.dataset.tab;
   if (b.dataset.tab === "docs") DOCSUI.show().catch(fail); // Dokumente: viewer/docsui.js
   if (b.dataset.tab === "rev") revVersions().catch(fail);
@@ -36,10 +37,48 @@ document.querySelector(".tabs").addEventListener("click", e => {
   layoutSv();
 });
 
+/* Mehr als 4 Reiter im schmalen Panel: die selten gebrauchten (Vergleich, Dokumente) kommen ins Menü «…» */
+const TAB_SELTEN = ["rev", "docs"], TAB_SCHMAL = 560;
+function tabsLayout() {
+  const all = [...document.querySelectorAll(".tabs button[data-tab]")], sicht = all.filter(b => !b.hidden);
+  const mehr = document.documentElement.clientWidth < TAB_SCHMAL && sicht.length > 4 ? sicht.filter(b => TAB_SELTEN.includes(b.dataset.tab)) : [];
+  for (const b of all) b.classList.toggle("ovf", mehr.includes(b));
+  $("tabMore").hidden = !mehr.length; if (!mehr.length) tabMenu(false);
+  $("tabMoreM").innerHTML = mehr.map(b => '<button type="button" role="menuitem" tabindex="-1" data-mtab="' + b.dataset.tab + '" title="' + esc(b.title) + '">' + esc(b.textContent) + '</button>').join("");
+  tabMoreMark();
+}
+/* Knopf «…» zeigt den gewählten Reiter aus dem Menü */
+function tabMoreMark() {
+  const a = document.querySelector(".tabs button.ovf.on"), mb = $("tabMoreB"); if (!mb) return;
+  mb.classList.toggle("on", !!a); mb.textContent = a ? a.textContent + " ▾" : "…"; mb.setAttribute("aria-label", a ? "Weitere Reiter (gewählt: " + a.textContent + ")" : "Weitere Reiter");
+  for (const x of $("tabMoreM").querySelectorAll("button")) x.setAttribute("aria-current", String(!!a && x.dataset.mtab === a.dataset.tab));
+}
+function tabMenu(auf) {
+  const m = $("tabMoreM"), b = $("tabMoreB"); if (!m) return;
+  m.hidden = !auf; b.setAttribute("aria-expanded", String(!!auf));
+  if (auf) { const x = m.querySelector('[aria-current="true"]') || m.querySelector("button"); if (x) x.focus(); }
+}
+$("tabMoreB").onclick = () => tabMenu($("tabMoreM").hidden);
+$("tabMoreB").addEventListener("keydown", e => { if (e.key === "ArrowDown") { e.preventDefault(); tabMenu(true); } });
+$("tabMoreM").addEventListener("click", e => {
+  const x = e.target.closest("button[data-mtab]"); if (!x) return;
+  tabMenu(false); const tb = document.querySelector('.tabs button[data-tab="' + x.dataset.mtab + '"]'); if (tb) tb.click(); $("tabMoreB").focus();
+});
+$("tabMoreM").addEventListener("keydown", e => {
+  const l = [...$("tabMoreM").querySelectorAll("button")], i = l.indexOf(document.activeElement);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const n = l[(i + (e.key === "ArrowDown" ? 1 : -1) + l.length) % l.length]; if (n) n.focus(); }
+  else if (e.key === "Home" || e.key === "End") { e.preventDefault(); const n = e.key === "Home" ? l[0] : l[l.length - 1]; if (n) n.focus(); }
+  else if (e.key === "Tab") tabMenu(false);
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("tabMoreM").hidden) { e.preventDefault(); tabMenu(false); $("tabMoreB").focus(); } });
+document.addEventListener("click", e => { if (!$("tabMoreM").hidden && !e.target.closest("#tabMore")) tabMenu(false); });
+window.addEventListener("resize", () => tabsLayout());
+tabsLayout();
+
 /* ---------- Modelle im Viewer ---------- */
 /* Sicherung (Testbericht Runde 2, F56): Der Viewer zeigt von einer Datei nur EINE Version – toggleModelVersion ersetzt die geladene Version.
    Das Panel lädt darum nie eine andere Version der geöffneten Datei. Sollte der Viewer kurz nach einem eigenen Ladebefehl (Partnermodell der
-   Kollisionsprüfung) die geöffnete Version trotzdem austauschen oder entladen, wird sie wieder geladen; «Meine Prüfung» bleibt stehen.
+   Kollisionsprüfung) die geöffnete Version trotzdem austauschen oder entladen, wird sie wieder geladen; der Reiter «Prüfung» bleibt stehen.
    Wechselt jemand die Version von Hand, gilt das als neu gewähltes Modell (pickModel). */
 const EIGEN_MS = 20000;
 function eigenerEingriff() { V.eigen = Date.now(); }
@@ -49,7 +88,7 @@ async function versionRetten() {
   status("Der Viewer hat die geöffnete Version ausgetauscht. Sie wird wieder geladen …");
   try { await v.toggleModelVersion({ id: m.id, versionId: m.versionId }, true, false); for (let t = 0; t < 12 && !(ok = await da()); t++) await new Promise(r => setTimeout(r, 500)); } catch (e) { console.warn("Version nicht wiederhergestellt", e); }
   if (ok) { V.read = null; status("Der Viewer hatte die geöffnete Version ausgetauscht. Sie ist wieder geladen."); } // Viewer-IDs der Bauteile neu zuordnen
-  else status("Im Viewer ist nicht mehr die Version geladen, mit der du gestartet bist (siehe «Meine Prüfung»).");
+  else status("Im Viewer ist nicht mehr die Version geladen, mit der du gestartet bist (siehe Reiter «Prüfung»).");
   return ok;
 }
 async function loadModels() {
@@ -77,6 +116,7 @@ async function pickModel() {
   const m = V.models.find(x => x.id === $("model").value) || null;
   /* gleiches Modell – ausser der Viewer zeigt inzwischen eine andere Version derselben Datei (von Hand gewechselt): Dann beginnt das Panel neu */
   if ((m && m.id) === (V.model && V.model.id) && (!m || !m.versionId || !V.model.versionId || m.versionId === V.model.versionId)) return;
+  if (V.auto && V.auto.laeuft) { V.auto.stopp = true; CLASHUI.stopp(); } // «Alles Offene prüfen» gilt dem bisherigen Modell
   V.model = m; V.versWeg = false; V.read = null; V.res = null; V.ro = null; V.sum = null; V.svRes = null; V.failIndex = null; V.fileId = null; V.versionId = null;
   $("idsOut").hidden = true; $("svLegend").innerHTML = ""; markView(null); V.svAll = null; $("svBcfAll").hidden = true;
   V.rev = null; V.revList = null; V.revFor = null; $("revOut").hidden = true; $("revMsg").textContent = ""; $("revRun").disabled = true; if (!$("tab-rev").hidden) setTimeout(() => revVersions().catch(fail), 0);
@@ -208,12 +248,12 @@ async function renderJob(msg) {
     const mine = cur.votes[me], nSv = svOn ? (V.svViews || []).length : 0, nIds = idsOn && V.ids ? V.ids.specs.length : 0, locked = !!myCheck() && !(PROC.can && PROC.can.superadmin);
     const st = (n, cls, body) => '<div class="dst"><span class="ci ' + cls + '">' + (cls === "g" ? "✓" : n) + '</span><div>' + body + '</div></div>';
     h += '<h2 style="margin:10px 0 0">So gehst du vor</h2>' + auftrag +
-      st(1, allDone ? "g" : "c", '<b>Automatisch prüfen</b><div class="mut">' + (nSv || nIds ? [nSv ? PLUR(nSv + " Farbansichten") : "", nIds ? nIds + (nIds === 1 ? " IDS-Regel" : " IDS-Regeln") : ""].filter(Boolean).join(" und ") + " in einem Durchgang" : svOn || idsOn ? "Es sind noch keine Prüfdateien geladen (unten «Prüfdateien»)." : "Farbansichten und IDS-Prüfung sind in diesem Projekt ausgeschaltet.") + '</div><div class="btns" style="margin:6px 0 0"><button class="' + (allDone ? "sm" : "pri") + '" id="jAll"' + (!(nSv || nIds) || (locked && !nSv) ? " disabled" : "") + '>' + (allDone ? "Erneut prüfen" : "Alles prüfen") + '</button><span class="mut" id="jAllMsg"></span></div>') +
+      st(1, allDone ? "g" : "c", '<b>Automatisch prüfen</b><div class="mut">' + (nSv || nIds ? [nSv ? PLUR(nSv + " Farbansichten") : "", nIds ? nIds + (nIds === 1 ? " IDS-Regel" : " IDS-Regeln") : ""].filter(Boolean).join(" und ") + " in einem Durchgang" : svOn || idsOn ? "Es sind noch keine Prüfdateien geladen" + ($("srcBox").hidden ? "." : " (unten «Prüfdateien»).") : "Farbansichten und IDS-Prüfung sind in diesem Projekt ausgeschaltet.") + '</div>' + (!allDone && /id="jAuto"/.test(auftrag) ? '<div class="mut">Startet mit «Alles Offene prüfen» oben.</div>' : '<div class="btns" style="margin:6px 0 0"><button class="' + (allDone ? "sm" : "pri") + '" id="jAll"' + (!(nSv || nIds) || (locked && !nSv) ? " disabled" : "") + '>' + (allDone ? "Erneut prüfen" : "Alles prüfen") + '</button><span class="mut" id="jAllMsg"></span></div>')) +
       st(2, allDone ? "g" : "", '<b>Auffälliges ansehen</b>' + (stand || '<div class="mut">Ergebnisse erscheinen hier.</div>')) +
-      st(3, mine ? "g" : allDone ? "c" : "", '<b>Ergebnis melden</b>' + (mine ? ' <span class="mut">(bereits gemeldet, änderbar bis alle gemeldet haben)</span>' : '') + '<div class="form" style="margin:6px 0 0"><div>' +
+      st(3, mine ? "g" : allDone ? "c" : "", '<b>Ergebnis melden</b>' + (mine ? ' <span class="mut">(bereits gemeldet, änderbar bis alle gemeldet haben)</span>' : '') + '<div class="form" style="margin:6px 0 0"><div class="vwahl" role="radiogroup" aria-label="Ergebnis">' +
         PROC.voteWahlHtml(mine, "j") +
         '</div><p id="jWhat" style="margin:6px 0 0">' + esc(PROC.voteHint(p, mine && mine.value)) + '</p><textarea id="jComment" placeholder="' + esc(PROC.BEM_PLATZ) + '">' + esc(mine && mine.content && mine.content.kommentar || "") + '</textarea>' +
-        '<div class="btns"><button class="pri" id="jVote">Prüfung melden</button><span class="mut" id="jMsg"></span></div></div>');
+        '<div class="btns"><button class="pri" id="jVote">Melden</button><span class="mut" id="jMsg"></span></div></div>');
   } else {
     const erl = PROC.erledigtDurch(p, me);
     if (erl) h += '<div class="hint">' + esc(PROC.erledigtText(erl)) + '</div>';
@@ -238,18 +278,53 @@ function auftragHtml(mc, os, svOn, idsOn) {
   if (svOn) { /* wie im Prüfstand: nur, wenn Farbansichten hinterlegt oder geladen sind */
     const f = SRC.sv.files.map(x => x.name), nv = (V.svViews || []).length;
     items.push({ tab: "sv", titel: "Farbansichten", was: f.length ? namen(f) + " · " + n(nv, "Ansicht", "Ansichten") : "Dateien werden geladen …",
-      stand: mc.sv ? "erledigt: " + mc.sv.ok + " vollständig, " + mc.sv.bad + " mit fehlenden Werten" : "offen", fertig: !!mc.sv, warn: !!(mc.sv && mc.sv.bad) });
+      stand: mc.sv ? "erledigt: " + mc.sv.ok + " vollständig, " + mc.sv.bad + " mit fehlenden Werten" : "offen", fertig: !!mc.sv, warn: !!(mc.sv && mc.sv.bad), auto: !mc.sv && nv > 0 && !$("svAll").disabled });
   }
   if (idsOn) {
     const f = SRC.ids.files.map(x => x.name), nr = V.ids ? V.ids.specs.length : 0;
     items.push({ tab: "ids", titel: "IDS", was: f.length ? namen(f) + " · " + n(nr, "Regel", "Regeln") : "Keine Datei geladen",
-      stand: mc.ids ? "erledigt: " + mc.ids.pass + " erfüllt, " + mc.ids.fail + " nicht erfüllt" : os ? "geprüft: " + os.fail + " nicht erfüllt (wird mit der Meldung gespeichert)" : "offen", fertig: !!(mc.ids || os), warn: !!((mc.ids || os || {}).fail) });
+      stand: mc.ids ? "erledigt: " + mc.ids.pass + " erfüllt, " + mc.ids.fail + " nicht erfüllt" : os ? "geprüft: " + os.fail + " nicht erfüllt (wird mit der Meldung gespeichert)" : "offen", fertig: !!(mc.ids || os), warn: !!((mc.ids || os || {}).fail), auto: !(mc.ids || os) && nr > 0 && !$("idsRun").disabled });
   }
   if (PROC.viewerOn(cfg, "clash")) { const a = CLASHUI.auftrag(); if (a) items.push(Object.assign({ tab: "clash", titel: "Kollisionsprüfung" }, a)); }
   if (PROC.viewerOn(cfg, "docs")) { const a = DOCSUI.auftrag(); if (a) items.push(Object.assign({ tab: "docs", titel: "Dokumente" }, a)); }
   if (!items.length) return "";
-  return '<div class="stand auftrag" id="jAuftrag"><b>Zu prüfen</b><ul>' + items.map(x => '<li class="' + (x.fertig ? "y" : "n") + '" data-auf="' + x.tab + '"><b>' + esc(x.titel) + '</b> <span class="mut">' + esc(x.was) + '</span><br>' +
-    '<span class="pill ' + (x.warn ? "p-wait" : x.fertig ? "p-ok" : "p-n") + '">' + esc(x.stand) + '</span> <button class="lk" data-go="' + x.tab + '">öffnen ›</button></li>').join("") + '</ul></div>';
+  /* «Alles Offene prüfen»: was noch offen ist und automatisch läuft; während eines Laufs zeigt jede Zeile ihren Stand */
+  const A = V.auto && V.auto.fuer === autoSig() ? V.auto : null, laeuft = !!(A && A.laeuft);
+  if (!laeuft) V.autoListe = items.filter(x => x.auto).map(x => x.tab);
+  const AT = { warte: "wartet", lauft: "läuft …", ok: "✓ geprüft", fehler: "Fehler", weg: "übersprungen", stopp: "abgebrochen" };
+  const zeile = x => { const z = A && A.zeilen[x.tab]; return z ? '<div class="jauto ja-' + z.s + '" role="status">' + esc(z.t || AT[z.s]) + '</div>' : ""; };
+  const knopf = laeuft ? '<div class="btns jautob"><button class="pri sm" id="jAuto" disabled>Prüft …</button><button class="sm" id="jAutoStop"' + (A.stopp ? " disabled" : "") + '>' + (A.stopp ? "Wird abgebrochen …" : "Abbrechen") + '</button></div>'
+    : V.autoListe.length ? '<div class="btns jautob"><button class="pri sm" id="jAuto" title="Prüft nacheinander: ' + esc(items.filter(x => x.auto).map(x => x.titel).join(", ")) + '">Alles Offene prüfen</button></div>' : "";
+  return '<div class="stand auftrag" id="jAuftrag"><b>Zu prüfen</b><ul>' + items.map(x => { const z = A && A.zeilen[x.tab];
+    return '<li class="' + (x.fertig || (z && z.s === "ok") ? "y" : z && z.s === "lauft" ? "l" : "n") + '" data-auf="' + x.tab + '"><b>' + esc(x.titel) + '</b> <span class="mut">' + esc(x.was) + '</span><br>' +
+    '<span class="pill ' + (x.warn ? "p-wait" : x.fertig ? "p-ok" : "p-n") + '">' + esc(x.stand) + '</span> <button class="lk" data-go="' + x.tab + '">öffnen ›</button>' + zeile(x) + '</li>'; }).join("") + '</ul>' + knopf + '</div>';
+}
+/* «Alles Offene prüfen»: die offenen automatischen Prüfungen nacheinander – Farbansichten und IDS wie «Alles prüfen», danach die Kollisionsprüfung nach Regeln.
+   Jede Zeile hakt sich ab, sobald ihr Schritt fertig ist; Fehler stehen auf der Zeile. «Abbrechen» stoppt die laufende Kollisionsprüfung sofort,
+   Farbansichten und IDS nach dem laufenden Schritt. Braucht die Kollisionsprüfung eine Wahl (Partnermodelle), wird sie übersprungen. */
+const autoSig = () => [V.model && V.model.id, V.key, V.fassung].join("|");
+async function autoPruefen() {
+  if (V.auto && V.auto.laeuft) return;
+  const liste = (V.autoListe || []).slice(); if (!liste.length) return;
+  const A = V.auto = { fuer: autoSig(), laeuft: true, stopp: false, zeilen: {} };
+  for (const k of liste) A.zeilen[k] = { s: "warte" };
+  clearErr(); await renderJob();
+  const schritt = {
+    sv: async () => { const r = await svRun(); if (/nicht festgehalten/.test(r || "")) throw new Error(String(r).trim()); },
+    ids: () => idsRunNow(),
+    clash: async () => { const b = await CLASHUI.autoBereit(); if (!b.ok) return "Kollisionen: " + b.grund; await CLASHUI.run(true); }
+  };
+  let nOk = 0, nF = 0;
+  for (const k of liste) {
+    const z = A.zeilen[k]; if (V.auto !== A) return; // anderes Modell gewählt
+    if (A.stopp) { z.s = "stopp"; continue; }
+    z.s = "lauft"; renderJob();
+    try { const weg = await schritt[k](); if (weg) { z.s = "weg"; z.t = weg; } else { z.s = "ok"; nOk++; } }
+    catch (e) { if (e && e.name === "AbortError") z.s = "stopp"; else { z.s = "fehler"; z.t = "Fehler: " + PLUR((e && e.message) || e); nF++; } }
+  }
+  A.laeuft = false;
+  status("Alles Offene geprüft: " + nOk + " erledigt" + (nF ? ", " + nF + " mit Fehler" : "") + (A.stopp ? ", abgebrochen" : "") + ".");
+  await renderJob();
 }
 /* Entwurf der eigenen Meldung je Modellversion und Person (bleibt im Browser, bis gemeldet ist) */
 const draftKey = () => "bs-pf-draft|" + TC.project.id + "|" + V.key + "|" + V.fassung + "|" + TC.user.id;
@@ -289,6 +364,8 @@ $("job").addEventListener("click", async e => {
   }
   if (lk && lk.dataset.go) { const tb = document.querySelector('.tabs [data-tab="' + lk.dataset.go + '"]'); if (tb && !tb.hidden) tb.click(); return; } // nie in einen ausgeschalteten Reiter (F59)
   const t = e.target.closest("button"); if (!t) return;
+  if (t.id === "jAuto") return autoPruefen().catch(fail);
+  if (t.id === "jAutoStop") { if (V.auto && V.auto.laeuft) { V.auto.stopp = true; CLASHUI.stopp(); renderJob(); } return; }
   if (t.id === "jAll") { // Farbansichten und IDS in einem Durchgang
     t.disabled = true; clearErr();
     try { const c = V.ctx.cfg; if (PROC.viewerOn(c, "sv") && !$("svAll").disabled) await $("svAll").onclick(); if (PROC.viewerOn(c, "ids") && !$("idsRun").disabled) await $("idsRun").onclick(); } catch (x) { fail(x); }
@@ -368,6 +445,8 @@ function renderSrc(kind) {
   $("srcSum").textContent = "· " + SRC.sv.files.length + " Farbansicht-Datei" + (SRC.sv.files.length === 1 ? "" : "en") + ", " + SRC.ids.files.length + " IDS-Datei" + (SRC.ids.files.length === 1 ? "" : "en");
   $("srcNote").textContent = lock ? "Vorgabe des Projekts für die Reiter «Farben» und «IDS». Ändern kann sie, wer Prüfende zuweisen darf." : "Diese Dateien gelten für die Reiter «Farben» und «IDS».";
   $(c.sel).hidden = lock; for (const b of $(c.box).querySelectorAll("button")) b.hidden = lock;
+  /* Vorgabe des Projekts und keine Berechtigung zum Ändern: Abschnitt ganz ausblenden (es gibt nichts zu tun). Sonst eingeklappt mit Zusammenfassung. */
+  $("srcBox").hidden = lock;
 }
 async function addSrc(kind, name, text, id) {
   const c = SRC[kind];
@@ -596,28 +675,29 @@ $("svBcfAll").onclick = async e => {
   } catch (err) { fail(err); }
   b.disabled = false;
 };
-$("svAll").onclick = async () => {
-  try {
-    await ensureModel(); const set = { views: V.svViews.map(x => x.view) }; let bad = 0;
-    V.svAll = [];
-    for (let i = 0; i < set.views.length; i++) { const r = SV.evaluate(set.views[i], MODEL.elements); svCount(i, r, true); if (r.missing) { bad++; V.svAll.push({ title: set.views[i].title, set: (V.svViews[i].set || {}).title || "", els: svMissing(r) }); } if (i % 3 === 2) await new Promise(x => setTimeout(x, 0)); }
-    $("svBcfAll").hidden = !bad; svMarks();
-    const st = Object.values(V.svStat), cnt = { ok: st.filter(x => x === "ok").length, bad: st.filter(x => x === "bad").length, none: st.filter(x => x === "none").length };
-    let saved = "";
-    if (V.key && V.ctx && V.ctx.files.length) { // Zwischenstand der Prüfung festhalten (nur wenn neu oder verändert)
-      try {
-        const keys = V.row ? V.row.keys : [V.key], fs = V.row ? V.row.fassungen.concat(V.fassung) : [V.fassung], last = PROC.myChecks(keys, fs, TC.user.id).sv;
-        if (!last || last.ok !== cnt.ok || last.bad !== cnt.bad || last.none !== cnt.none) {
-          await PROC.saveSv(V.key, V.fassung, cnt, { datei: V.model.name, dateien: SRC.sv.files.map(f => f.name).join(", "), ansichten: set.views.length, vollstaendig: cnt.ok, mitFehlendenWerten: cnt.bad, ohneBauteile: cnt.none,
-            fehlend: V.svAll.slice().sort((x, y) => y.els.length - x.els.length).slice(0, 60).map(v => ({ satz: v.set, ansicht: v.title, bauteile: v.els.length })) });
-          saved = " Ergebnis zu dieser Modellversion festgehalten.";
-        } else saved = " Das Ergebnis ist bereits festgehalten (gleiches Ergebnis).";
-        renderJob();
-      } catch (x) { saved = " Das Ergebnis konnte nicht festgehalten werden (" + x.message + ")."; }
-    }
-    status(set.views.length + " Farbansichten ausgewertet: " + cnt.ok + " vollständig, " + cnt.bad + " mit fehlenden Werten, " + cnt.none + " ohne Bauteile." + saved);
-  } catch (e) { fail(e); }
-};
+/* Alle Farbansichten auswerten; Fehler gehen an den Aufrufer («Alles Offene prüfen» zeigt sie auf der Zeile) */
+async function svRun() {
+  await ensureModel(); const set = { views: V.svViews.map(x => x.view) }; let bad = 0;
+  V.svAll = [];
+  for (let i = 0; i < set.views.length; i++) { const r = SV.evaluate(set.views[i], MODEL.elements); svCount(i, r, true); if (r.missing) { bad++; V.svAll.push({ title: set.views[i].title, set: (V.svViews[i].set || {}).title || "", els: svMissing(r) }); } if (i % 3 === 2) await new Promise(x => setTimeout(x, 0)); }
+  $("svBcfAll").hidden = !bad; svMarks();
+  const st = Object.values(V.svStat), cnt = { ok: st.filter(x => x === "ok").length, bad: st.filter(x => x === "bad").length, none: st.filter(x => x === "none").length };
+  let saved = "";
+  if (V.key && V.ctx && V.ctx.files.length) { // Zwischenstand der Prüfung festhalten (nur wenn neu oder verändert)
+    try {
+      const keys = V.row ? V.row.keys : [V.key], fs = V.row ? V.row.fassungen.concat(V.fassung) : [V.fassung], last = PROC.myChecks(keys, fs, TC.user.id).sv;
+      if (!last || last.ok !== cnt.ok || last.bad !== cnt.bad || last.none !== cnt.none) {
+        await PROC.saveSv(V.key, V.fassung, cnt, { datei: V.model.name, dateien: SRC.sv.files.map(f => f.name).join(", "), ansichten: set.views.length, vollstaendig: cnt.ok, mitFehlendenWerten: cnt.bad, ohneBauteile: cnt.none,
+          fehlend: V.svAll.slice().sort((x, y) => y.els.length - x.els.length).slice(0, 60).map(v => ({ satz: v.set, ansicht: v.title, bauteile: v.els.length })) });
+        saved = " Ergebnis zu dieser Modellversion festgehalten.";
+      } else saved = " Das Ergebnis ist bereits festgehalten (gleiches Ergebnis).";
+      renderJob();
+    } catch (x) { saved = " Das Ergebnis konnte nicht festgehalten werden (" + x.message + ")."; }
+  }
+  status(set.views.length + " Farbansichten ausgewertet: " + cnt.ok + " vollständig, " + cnt.bad + " mit fehlenden Werten, " + cnt.none + " ohne Bauteile." + saved);
+  return saved;
+}
+$("svAll").onclick = () => svRun().catch(fail);
 
 /* ---------- Revisionsvergleich: geöffnetes Modell gegen eine ältere Version (Vergleich über die GlobalId, dazu über die Geometrie – shared/geocmp.js) ---------- */
 const VIOLET = { r: 123, g: 79, b: 214, a: 255 };
@@ -760,7 +840,7 @@ function updateButtons() {
   const box = $("idsLock"); box.hidden = !mine || ro;
   const open = !!V.res && !ro && !mine, d = V.draft, ob = $("idsOpen");
   ob.hidden = !(open || (d && !V.res && !locked));
-  if (open) { ob.className = "hint small"; ob.innerHTML = (V.canVote ? '<b>Wird mit deiner Meldung gespeichert.</b> Sobald du unter «Meine Prüfung» meldest, wird dieses Ergebnis verbindlich zum Modell abgelegt. ' : '<b>Noch nicht gespeichert.</b> Für andere sichtbar wird das Ergebnis mit «Ergebnis zum Modell speichern». ') + (V.saved ? 'Bis dahin ist es auf diesem Computer zwischengespeichert.' : 'Es konnte nicht zwischengespeichert werden: Wenn du das Panel schliesst, geht es verloren.'); }
+  if (open) { ob.className = "hint small"; ob.innerHTML = (V.canVote ? '<b>Wird mit deiner Meldung gespeichert.</b> Sobald du im Reiter «Prüfung» meldest, wird dieses Ergebnis verbindlich zum Modell abgelegt. ' : '<b>Noch nicht gespeichert.</b> Für andere sichtbar wird das Ergebnis mit «Ergebnis zum Modell speichern». ') + (V.saved ? 'Bis dahin ist es auf diesem Computer zwischengespeichert.' : 'Es konnte nicht zwischengespeichert werden: Wenn du das Panel schliesst, geht es verloren.'); }
   else if (!ob.hidden) { const z = d.zusammenfassung || {}; ob.className = "hint small"; ob.innerHTML = '<b>Zwischenstand der IDS-Prüfung vom ' + fmtTime(d.zeit) + '</b> (' + (z.bestanden || 0) + ' erfüllt, ' + (z.nichtBestanden || 0) + ' nicht erfüllt). <button class="lk" id="idsDraftGo">Wiederherstellen</button> · <button class="lk" id="idsDraftNo">Verwerfen</button>'; }
   if (mine) box.innerHTML = '<b>IDS-Ergebnis gespeichert.</b> Du hast die IDS-Prüfung dieser Modellversion am ' + fmtTime(mine.ts) + ' gespeichert (' + mine.pass + ' erfüllt, ' + mine.fail + ' nicht erfüllt). ' +
     (locked ? 'Eine weitere Prüfung ist erst mit einer neuen Modellversion möglich. ' : 'Als Super Admin kannst du trotzdem erneut prüfen. ') + '<button class="lk" data-ids="' + mine.ts + '|' + esc(mine.user) + '">Gespeichertes Ergebnis ansehen</button>';
@@ -778,7 +858,8 @@ function sum() {
 function idsSummary() { if (!V.res || (V.ro && V.ro.user !== TC.user.id)) return null; const s = sum(); return { datei: V.idsName, bestanden: s.pass, nichtBestanden: s.fail, zugelassen: s.acc, ohneBauteil: s.na, bauteile: V.res.elements, bauteileMitFehlern: s.failedElements }; }
 /* Räumliche Struktur des Modells: wird mit dem Haken «Strukturelemente nicht prüfen» ausgelassen (Räume bleiben Bauteile) */
 const STRUCT = /^IFC(SITE|BUILDING|BUILDINGSTOREY|FACILITY|FACILITYPART|FACILITYPARTCOMMON|BRIDGE|BRIDGEPART|ROAD|ROADPART|RAILWAY|RAILWAYPART|MARINEFACILITY|MARINEPART|SPATIALZONE)$/;
-$("idsRun").onclick = async () => {
+/* IDS-Prüfung starten; Fehler gehen an den Aufrufer */
+async function idsRunNow() {
   const b = $("idsRun"); b.disabled = true; clearErr();
   try {
     await ensureModel();
@@ -803,9 +884,10 @@ $("idsRun").onclick = async () => {
     $("idsFilter").value = sum().fail ? "fail" : "";
     idsRender(); renderJob();
     if (!myCheck()) { V.draft = null; V.saved = await idsDraft("save"); }
-  } catch (e) { bar(null); fail(e); }
-  updateButtons();
-};
+  } catch (e) { bar(null); throw e; }
+  finally { updateButtons(); }
+}
+$("idsRun").onclick = () => idsRunNow().catch(fail);
 /* Titel einer Regel in Klartext: hat sie genau einen Befund, steht dieser zuerst – der technische Regelname klein darunter */
 function plainTitle(r) {
   if (r.status === "fail" && r.reasons && r.reasons.length === 1 && String(r.reasons[0]).length <= 90 && !String(r.reasons[0]).includes(" · ")) return '<b>' + esc(String(r.reasons[0]).replace(/^Merkmal\s+\S+?\.(\S+)\s+fehlt$/, "$1 fehlt")) + '</b><small>' + esc(r.spec.name) + '</small>';
@@ -1140,6 +1222,7 @@ async function start() {
     await ctxReady;
     /* In den Einstellungen ausgeschaltete Prüfmöglichkeiten: Reiter ausblenden */
     for (const k of Object.keys(PROC.VIEWER)) { const b = document.querySelector('.tabs button[data-tab="' + k + '"]'); if (b) b.hidden = !PROC.viewerOn(V.ctx.cfg, k); }
+    tabsLayout();
     await PROC.loadRights(V.ctx.cfg);
     if (!PROC.can.nutzen) { document.querySelector("main").innerHTML = '<h1>Prüfung</h1><div class="warn">Du hast keine Berechtigung für diese Extension. Bitte wende dich an die Projektadministration.</div>'; return; }
     matchRow(); await renderJob(); renderSrc("sv"); renderSrc("ids");

@@ -233,7 +233,7 @@ const CLASHUI = {
   /* Zustand der gespeicherten Kollisionsprüfung (nur wenn die geöffnete Version die aktuelle des Modellplans ist) */
   zustand() { const V = this.P.V; return V.row && V.ctx && V.row.fassungen.includes(V.fassung) ? CLASHSTATE.zustand(this.cfg, V.row, V.ctx.rows) : null; },
 
-  /* ---- Zwischenstand im Browser dieses Computers: je Projekt, Modell, Version und Person (wie der Entwurf unter «Meine Prüfung») ----
+  /* ---- Zwischenstand im Browser dieses Computers: je Projekt, Modell, Version und Person (wie der Entwurf im Reiter «Prüfung») ----
      Gesichert werden die noch nicht abgeschlossenen Beurteilungen und BCF-Vermerke; der letzte Lauf nur, wenn er klein genug ist. */
   ENTWURF_MAX: 1500000,
   entwurfKey() { const V = this.P.V; return "bs-pf-clash-entwurf|" + TC.project.id + "|" + V.key + "|" + V.fassung + "|" + TC.user.id + (this.frei ? "|frei" : ""); },
@@ -534,13 +534,14 @@ const CLASHUI = {
     if (last) { try { const c = await PROC.content(last.event); if (c.ergebnisId) C.prev = JSON.parse(new TextDecoder().decode(await TC.downloadBytes(c.ergebnisId))); } catch (e) { console.warn("Kollisionen: letzter Lauf nicht lesbar", e); } }
     return C.prev;
   },
-  async run() {
+  /* auto: Aufruf aus «Alles Offene prüfen» – Fehler gehen an den Aufrufer, ein Abbruch ebenfalls (als AbortError) */
+  async run(auto) {
     await this.sync();
-    if (this.frei) return this.runFrei();
+    if (this.frei && !auto) return this.runFrei();
     const C = this.C, V = this.P.V, P = this.P, regeln = this.regeln(); if (!V.model || !regeln.length || C.running) return;
     if (C.dirty && !await P.askOk("Erneut prüfen?", "Deine noch nicht gespeicherten Beurteilungen bleiben erhalten, soweit die Kollisionen wieder gefunden werden.", "Erneut prüfen")) return;
     C.running = true; C.abort = new AbortController(); C.note = ""; P.clearErr(); this.renderSetup();
-    const wahl = C.partner.filter(p => p.on), n = wahl.length + 1, t0 = performance.now();
+    const wahl = C.partner.filter(p => p.on), n = wahl.length + 1, t0 = performance.now(); let weiter = null;
     try {
       const fort = i => (p, t) => { P.bar(0.6 * (i + p) / n); P.status(t); };
       const own = await this.modell({ key: V.key, name: V.model.name, fach: this.fach(), versionId: V.versionId, cands: V.cand }, null, fort(0));
@@ -564,9 +565,25 @@ const CLASHUI = {
       const z = this.zahlen();
       P.status("Kollisionsprüfung: " + koll.length + (koll.length === 1 ? " Kollision" : " Kollisionen") + " in " + ((performance.now() - t0) / 1000).toFixed(1) + " s · " + erg.statistik.geprueft + " Bauteilpaare geprüft" + (z.behoben ? " · " + z.behoben + " behoben" : "") + ".");
     } catch (e) {
-      if (e && e.name === "AbortError") { C.note = "Die Kollisionsprüfung wurde abgebrochen."; P.status("Abgebrochen."); } else P.fail(e);
+      if (e && e.name === "AbortError") { C.note = "Die Kollisionsprüfung wurde abgebrochen."; P.status("Abgebrochen."); if (auto) weiter = e; } else if (auto) weiter = e; else P.fail(e);
     } finally { C.running = false; C.abort = null; P.bar(null); this.render(); P.renderJob(); }
+    if (weiter) throw weiter;
   },
+  /* Für «Alles Offene prüfen»: Lässt sich die Prüfung nach Regeln ohne weitere Wahl starten?
+     Ergebnis: { ok: true } oder { ok: false, grund } (grund: kurzer Text für die Zeile). Wechselt bei Bedarf auf «Nach Regeln». */
+  async autoBereit() {
+    await this.sync();
+    const C = this.C, V = this.P.V;
+    if (C.running) return { ok: false, grund: "läuft schon im Reiter" };
+    if (!V.model || !V.ctx || !V.key) return { ok: false, grund: "Kein Modell gewählt" };
+    if (!this.regelnAlle.some(r => r.active !== false) || !this.regeln().length) return { ok: false, grund: "keine Regel für dieses Modell" };
+    if (!V.row || (C.partner.length && !C.partner.some(p => p.on))) return { ok: false, grund: "bitte im Reiter wählen" };
+    if (this.frei) { this.tausch("regeln"); this.render(); }
+    if (C.res && C.dirty) return { ok: false, grund: "Lauf liegt vor – im Reiter beurteilen" };
+    return { ok: true };
+  },
+  /* Laufende Kollisionsprüfung abbrechen (für «Alles Offene prüfen») */
+  stopp() { if (this.C.abort) this.C.abort.abort(); },
   /* ---- Freie Prüfung: Lauf ----
      Je Modellpaar eine erzeugte Regel «alle gegen alle» (CLASHRULES.alleRegel), bei einem Modell oder mit «auch innerhalb» je Modell eine Regel innerhalb.
      Vor dem Lauf: Grösse schätzen; über FREI_GRENZE warnen und anbieten, auf sichtbare oder gewählte Bauteile einzuschränken. */
@@ -1001,7 +1018,7 @@ const CLASHUI = {
     this.P.status(n + " von " + l.length + " BCF-Themen erstellt.");
   },
 
-  /* ---- Anbindung an «Meine Prüfung» ---- */
+  /* ---- Anbindung an den Reiter «Prüfung» ---- */
   /* Inhalt der letzten gespeicherten Läufe nachladen (für «Zwischenstand» in den Texten) */
   async standLaden() {
     const V = this.P.V; if (!V.ctx || !V.key) return;
@@ -1018,8 +1035,8 @@ const CLASHUI = {
     const rs = this.regelSlot(), live = rs.res && rs.dirty ? this.mitSlot("regeln", () => this.zahlen()) : null, zu = this.zustand(), alt = zu && zu.art === "veraltet" && zu.last ? zu : null;
     return '<li class="' + (mine || live ? "y" : "n") + '">Kollisionen: ' + (live ? txt(live) + ' <span class="mut">(noch nicht abgeschlossen)</span>' : mine ? txt(mine) + ' <span class="mut">(' + (this.istZwischenstand(mine) ? "Zwischenstand, gespeichert " : "gespeichert ") + this.P.fmtTime(mine.ts) + ')</span>' + (alt ? ' <span class="pill p-wait" title="' + this.esc(CLASHSTATE.veraltetText(alt)) + '">veraltet</span>' : '') : 'noch nicht geprüft' + (P ? ' <span class="mut">(Pflicht in «' + this.esc(P.name) + '»)</span>' : '')) + ' <button class="lk" data-go="clash">ansehen</button></li>';
   },
-  /* Kurzangabe für «Zu prüfen» in «Meine Prüfung»: was die Kollisionsprüfung für dieses Modell umfasst und wie weit sie ist.
-     Ergebnis: null (ausgeschaltet) oder { was, stand, fertig, warn } – Texte ohne HTML. */
+  /* Kurzangabe für «Zu prüfen» im Reiter «Prüfung»: was die Kollisionsprüfung für dieses Modell umfasst und wie weit sie ist.
+     Ergebnis: null (ausgeschaltet) oder { was, stand, fertig, warn, auto } – Texte ohne HTML; auto: für «Alles Offene prüfen». */
   auftrag() {
     const V = this.P.V; if (!V.ctx || !V.key || !PROC.viewerOn(this.cfg, "clash")) return null;
     const C = this.C, R = this.regeln(), aktiv = this.regelnAlle.some(r => r.active !== false), P = V.row ? CLASHSTATE.pflicht(this.cfg, V.row) : null;
@@ -1035,8 +1052,10 @@ const CLASHUI = {
     const mine = CLASHSTATE.checksOf(this.keys(), this.fassungen()).filter(c => c.user === TC.user.id).pop(), rs = this.regelSlot(), live = rs.res && rs.dirty ? this.mitSlot("regeln", () => this.zahlen()) : null;
     const zu = this.zustand(), alt = !!(zu && zu.art === "veraltet" && zu.last);
     if (live) return { was, stand: "läuft: " + this.zahlenText(live) + " (noch nicht abgeschlossen)", fertig: false, warn: live.offen + live.unbeurteilt > 0 };
-    if (mine) { const zw = this.istZwischenstand(mine); return { was, stand: (zw ? "Zwischenstand: " : "erledigt: ") + this.zahlenText(mine) + (alt ? " (veraltet)" : ""), fertig: !zw && !alt, warn: alt || mine.offen + mine.unbeurteilt > 0 }; }
-    return { was, stand: "offen", fertig: false, warn: false };
+    /* auto: kann «Alles Offene prüfen» den Lauf übernehmen? (Regeln für dieses Modell; noch kein Lauf oder nur ein veralteter) */
+    const auto = aktiv && R.length > 0;
+    if (mine) { const zw = this.istZwischenstand(mine); return { was, stand: (zw ? "Zwischenstand: " : "erledigt: ") + this.zahlenText(mine) + (alt ? " (veraltet)" : ""), fertig: !zw && !alt, warn: alt || mine.offen + mine.unbeurteilt > 0, auto: auto && alt }; }
+    return { was, stand: "offen", fertig: false, warn: false, auto };
   },
   /* Was hat diese Person noch zu beurteilen? Kollisionen ohne Entscheid und ohne eigene Einschätzung.
      Solange es welche gibt, ist ein gespeicherter Lauf ein «Zwischenstand», keine abgeschlossene Kollisionsprüfung (Testbericht Runde 2, U58). */

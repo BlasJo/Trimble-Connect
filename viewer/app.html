@@ -9,12 +9,13 @@
 <div class="warn small" id="err" hidden></div>
 
 <div class="tabs" role="tablist">
-  <button role="tab" data-tab="job" class="on" title="Dein Auftrag, Prüfablauf und Meldung">Meine Prüfung</button>
+  <button role="tab" data-tab="job" class="on" title="Dein Auftrag, Prüfablauf und Meldung">Prüfung</button>
   <button role="tab" data-tab="sv" title="Farbansichten: Merkmale farbig im Modell zeigen">Farben</button>
   <button role="tab" data-tab="ids" title="IDS-Prüfung: Regeln automatisch prüfen">IDS</button>
   <button role="tab" data-tab="rev" title="Mit einer älteren Version vergleichen">Vergleich</button>
   <button role="tab" data-tab="docs" title="Dokumente: Welche Pläne und Listen nennt das Modell, und stehen sie im Modellplan?">Dokumente</button>
   <button role="tab" data-tab="clash" title="Kollisionsprüfung: Modell gegen die anderen Fachmodelle prüfen">Kollisionen</button>
+  <span class="tabmore" id="tabMore" hidden><button type="button" id="tabMoreB" aria-haspopup="menu" aria-expanded="false" aria-controls="tabMoreM" title="Weitere Reiter">…</button><span class="tabmenu" id="tabMoreM" role="menu" aria-label="Weitere Reiter" hidden></span></span>
 </div>
 
 <section id="tab-job"><div id="job" class="small mut">Lade Freigabestand…</div>
@@ -31,7 +32,7 @@
 
 <section id="tab-sv" class="split" hidden>
   <div class="btns"><button id="svReset" class="sm">Farben zurücksetzen</button><button id="svAll" class="sm" disabled>Alle Farbansichten prüfen</button><button id="svBcfAll" class="sm" hidden title="Ein gemeinsames BCF-Thema für alle Farbansichten mit fehlenden Werten">BCF-Thema für alle fehlenden Werte …</button></div>
-  <div id="svMsg" class="small mut">Noch keine Farbansicht-Datei geladen. Dateien unter «Meine Prüfung» › «Prüfdateien» hinzufügen.</div>
+  <div id="svMsg" class="small mut">Noch keine Farbansicht-Datei geladen. Dateien unter «Prüfung» › «Prüfdateien» hinzufügen.</div>
   <input id="svFind" type="search" placeholder="Farbansicht suchen…" aria-label="Farbansicht suchen" hidden>
   <div class="chk small" id="svOnlyBox" hidden><input type="checkbox" id="svOnly"><label for="svOnly">Nur Farbansichten zeigen, die in diesem Modell Werte gefunden haben</label></div>
   <div id="svHead" hidden><span>Farbansicht</span><span class="v" title="Ja: mindestens ein Bauteil dieses Modells hat einen Wert. Beim Satz: mindestens eine Farbansicht darunter.">Werte gefunden</span></div>
@@ -50,7 +51,7 @@
   </details>
   <div id="idsLock" class="hint small" hidden></div>
   <div id="idsOpen" class="warn small" hidden></div>
-  <div id="idsMsg" class="small mut">Noch keine IDS-Datei geladen. Dateien unter «Meine Prüfung» › «Prüfdateien» hinzufügen.</div>
+  <div id="idsMsg" class="small mut">Noch keine IDS-Datei geladen. Dateien unter «Prüfung» › «Prüfdateien» hinzufügen.</div>
   <div id="idsOut" hidden>
     <div id="idsRo" class="warn small" hidden></div>
     <div class="kpis s" id="idsKpi"></div>

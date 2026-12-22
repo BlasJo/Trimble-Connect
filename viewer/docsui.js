@@ -29,7 +29,7 @@ const DOCSUI = {
   },
   async show() {
     const P = this.P, V = P.V, out = document.getElementById("dcOut");
-    if (!V.model) { out.innerHTML = '<p class="mut small">Zuerst ein Modell wählen (Reiter «Meine Prüfung»).</p>'; return; }
+    if (!V.model) { out.innerHTML = '<p class="mut small">Zuerst ein Modell wählen (Reiter «Prüfung»).</p>'; return; }
     if (!V.read) { out.innerHTML = '<p class="mut small">Das Modell wird gelesen …</p>'; try { await P.ensureModel(); } catch (e) { out.innerHTML = ""; P.fail(e); return; } }
     if (!this.list || this.forModel !== V.read) { const s = this.scan(); this.list = s.list; this.mitSet = s.mitSet; this.L = s.L; this.forModel = V.read; }
     const l = this.list, x = l.filter(d => d.art === "x"), w = l.filter(d => d.art === "w"), sym = { x: "✕", w: "!", o: "✓" };
@@ -39,7 +39,7 @@ const DOCSUI = {
       '<div class="btns">' + (x.length ? '<button id="dcBcf">BCF-Thema zu den fehlenden Namen …</button>' : '') + '<button id="dcRe" class="sm">Neu lesen</button><span class="small" id="dcMsg" role="status" style="color:var(--ok)"></span></div>' +
       '<p class="small mut">Ein Name muss dem Dateinamen im Modellplan genau entsprechen (mit Endung). Fehlt er dort, kann beim Abgeben kein Link eingetragen werden. Ein fehlender Link ist kein Fehler: Er wird beim Abgeben eingetragen.</p>';
   },
-  /* Kurzangabe für «Zu prüfen» in «Meine Prüfung»: { was, stand, fertig, warn }. Liest das Modell nicht selbst – ist es noch nicht gelesen, steht «offen». */
+  /* Kurzangabe für «Zu prüfen» im Reiter «Prüfung»: { was, stand, fertig, warn }. Liest das Modell nicht selbst – ist es noch nicht gelesen, steht «offen». */
   auftrag() {
     const V = this.P.V, was = "Stehen die im Modell genannten Pläne und Dokumente im Modellplan?";
     if (!V.model || !V.read || typeof MODEL === "undefined" || !MODEL.elements.length) return { was, stand: "offen", fertig: false, warn: false };
