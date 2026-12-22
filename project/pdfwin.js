@@ -641,7 +641,7 @@ async function renderProc(text) {
   for (const st of p.stages.slice(0, p.status === "released" ? p.stages.length : p.index + 1)) {
     const isCur = st === cur && p.status !== "released", list = isCur ? st.persons : Object.keys(st.votes); if (!list.length && !isCur) continue;
     h += '<h2>' + esc(st.name) + (isCur ? ' <span class="mut small">· aktuelle Stufe</span>' : '') + '</h2>' + (list.map(u => { const v = st.votes[u], c = v && v.content && v.content.kommentar;
-      return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b>' + (v ? ' <span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + '</span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : st.complete ? "nicht geprüft" : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut" style="white-space:pre-wrap">' + esc(OHNE(v.content.ohne)) + '</span>' : '') + '</div>'; }).join("") || '<p class="mut">Niemand zugewiesen.</p>');
+      return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b>' + (v ? ' <span class="mut small">' + fmtTime(v.ts) + '</span>' : '') + '</span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : st.complete ? (st.durch ? "nicht nötig" : "nicht geprüft") : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut" style="white-space:pre-wrap">' + esc(OHNE(v.content.ohne)) + '</span>' : '') + '</div>'; }).join("") || '<p class="mut">Niemand zugewiesen.</p>');
   }
   const cm = new Map(); for (const x of PROC.cmpsOf(row.keys, row.fassungen)) cm.set(x.user, x);
   h += '<h2>Versionsvergleich</h2>' + ([...cm.values()].reverse().map(x => '<div class="vote"><span><b>' + esc(x.user === me ? "Du" : PROC.nameOf(x.user)) + '</b> <span class="mut small">' + fmtTime(x.ts) + '</span></span><span class="pill ' + (x.diff ? "p-wait" : "p-ok") + '">' + (x.diff ? PLUR(x.diff + ' von ' + x.pages + ' Seiten mit Unterschieden') : 'keine Unterschiede') + '</span></div>').join("") || '<p class="mut">Noch niemand hat diese Fassung mit einer älteren verglichen.</p>');
@@ -649,14 +649,15 @@ async function renderProc(text) {
   if (canVote) {
     const mine = cur.votes[me];
     h += '<div class="form"><b>Meine Prüfung · ' + esc(cur.name) + '</b>' + (mine ? ' <span class="mut">(bereits gemeldet, änderbar bis alle geprüft haben)</span>' : '') + '<div style="margin-top:6px">' +
-      Object.entries(PROC.VOTES).map(([k, t]) => '<label><input type="radio" name="vote" value="' + k + '"' + (mine && mine.value === k ? " checked" : "") + '> ' + t + '</label>').join("") +
-      '</div><textarea id="pComment" placeholder="Bemerkungen / Befunde (Pflicht bei «mit Bemerkungen» und «nicht i.O.»)">' + esc(mine && mine.content && mine.content.kommentar || "") + '</textarea>' +
+      PROC.voteWahlHtml(mine, "p") +
+      '</div><textarea id="pComment" placeholder="' + esc(PROC.BEM_PLATZ) + '">' + esc(mine && mine.content && mine.content.kommentar || "") + '</textarea>' +
       '<div class="pp-bem" id="pBemRow" hidden><button type="button" class="sm" id="pBem" title="Schreibt deine offenen Bemerkungen vom Plan als Zeilen in den Befund. Was schon dort steht, bleibt.">Offene Bemerkungen übernehmen</button><span class="mut" id="pBemMsg"></span></div>' +
       '<p id="pWhat" style="margin:6px 0 0">' + esc(PROC.voteHint(p, mine && mine.value)) + '</p>' +
       '<div class="btns"><button class="pri" id="pVote">Prüfung melden</button><span class="mut" id="pMsg"></span></div></div>';
-  } else if (p.status === "running" && !cur.persons.includes(me)) h += '<p class="mut">Du bist in dieser Stufe nicht als prüfende Person eingetragen.</p>';
+  } else if (PROC.erledigtDurch(p, me)) h += '<div class="hint">' + esc(PROC.erledigtText(PROC.erledigtDurch(p, me))) + '</div>';
+  else if (p.status === "running" && !cur.persons.includes(me)) h += '<p class="mut">Du bist in dieser Stufe nicht als prüfende Person eingetragen.</p>';
   box.innerHTML = h;
-  const w = $("pWhat"); if (w) box.querySelectorAll("input[name=vote]").forEach(r => r.onchange = () => { w.textContent = PROC.voteHint(p, r.value); befundVorschlag(r.value); });
+  const w = $("pWhat"); if (w) { PROC.voteWahlWire(box, p, "p", w); box.querySelectorAll("input[name=vote]").forEach(r => r.addEventListener("change", () => befundVorschlag(r.value))); }
   befundUi();
 }
 /* ---------- Bemerkungen im Befund und im BCF-Thema ---------- */
@@ -667,7 +668,7 @@ function befundUi() {
   const r = $("pBemRow"); if (!r) return; const n = eigeneOffen().length; r.hidden = !n;
   if (n && !/übernommen|stehen schon/.test($("pBemMsg").textContent)) $("pBemMsg").textContent = n === 1 ? "1 eigene offene Bemerkung auf dem Plan" : n + " eigene offene Bemerkungen auf dem Plan";
 }
-/* Bei «mit Bemerkungen» oder «nicht i.O.» und leerem Feld die eigenen offenen Bemerkungen vorschlagen; der unveränderte Vorschlag verschwindet bei «i.O.» wieder */
+/* Bei «abgelehnt» und leerem Feld die eigenen offenen Bemerkungen vorschlagen; der unveränderte Vorschlag verschwindet bei «akzeptiert» wieder */
 function befundVorschlag(val) {
   const t = $("pComment"); if (!t) return;
   if (val === "ok") { if (M.vorschlag && t.value === M.vorschlag) t.value = ""; M.vorschlag = ""; return; }
@@ -771,8 +772,8 @@ $("pp").addEventListener("click", async e => {
   if (!t || t.id !== "pVote") return;
   const row = W.row, val = ($("pp").querySelector("input[name=vote]:checked") || {}).value, com = $("pComment").value.trim(), m = $("pMsg");
   PFLICHT(m);
-  if (!val) return PFLICHT(m, "Bitte ein Ergebnis wählen.", $("pp").querySelector("input[name=vote]").closest("div"));
-  if (val !== "ok" && !com) return PFLICHT(m, "Bitte eine Bemerkung bzw. den Befund eintragen.", $("pComment"));
+  { const f = PROC.voteFehlt(val, com); if (f) return PFLICHT(m, f, !val ? $("pp").querySelector("input[name=vote]").closest("div") : $("pComment")); }
+  const mitBcf = val === "nok" && !!($("pVBcf") && $("pVBcf").checked);
   /* Ein Fenster «Vor dem Melden» mit allen offenen Punkten (statt mehrerer Rückfragen nacheinander); der Knopf ist dabei gesperrt (kein doppeltes Melden) */
   if (W.melden) return; W.melden = true; t.disabled = true;
   const ohne = [], punkte = [], extra = {};
@@ -782,14 +783,14 @@ $("pp").addEventListener("click", async e => {
   /* Eigene Bemerkungen auf dem Plan, die noch offen sind – die Person entscheidet */
   const offen = val === "ok" ? PLANMARK.anzahlOffen(M.data, TC.user.id) : 0;
   if (offen) {
-    punkte.push({ text: (offen === 1 ? "1 eigene Bemerkung ist" : offen + " eigene Bemerkungen sind") + " noch offen", detail: "Du meldest «i.O.», obwohl " + (offen === 1 ? "deine Bemerkung auf dem Plan noch nicht erledigt ist" : "deine Bemerkungen auf dem Plan noch nicht erledigt sind") + ". Sie " + (offen === 1 ? "bleibt" : "bleiben") + " offen, bis sie jemand als erledigt kennzeichnet." });
+    punkte.push({ text: (offen === 1 ? "1 eigene Bemerkung ist" : offen + " eigene Bemerkungen sind") + " noch offen", detail: "Du meldest «akzeptiert», obwohl " + (offen === 1 ? "deine Bemerkung auf dem Plan noch nicht erledigt ist" : "deine Bemerkungen auf dem Plan noch nicht erledigt sind") + ". Sie " + (offen === 1 ? "bleibt" : "bleiben") + " offen, bis sie jemand als erledigt kennzeichnet." });
     extra.offeneBemerkungen = offen;
   }
   if (!await VORMELDEN.frage({ titel: "Vor dem Melden", punkte })) { W.melden = false; t.disabled = false; m.textContent = "Nicht gemeldet."; return; }
   if (ohne.length) extra.ohne = ohne;
   t.disabled = true; m.textContent = "Speichere…";
   try {
-    const r = await PROC.vote(W.ctx.cfg, row, val, com, { extra: Object.keys(extra).length ? extra : null, askBcf: askBcfMitBemerkungen });
+    const r = await PROC.vote(W.ctx.cfg, row, val, com, { bcf: mitBcf, extra: Object.keys(extra).length ? extra : null, askBcf: askBcfMitBemerkungen });
     W.melden = false;
     if (r.cancelled) { t.disabled = false; m.textContent = r.message; return; }
     await renderProc(r.message); tellOpener();

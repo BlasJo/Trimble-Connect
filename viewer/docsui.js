@@ -39,6 +39,15 @@ const DOCSUI = {
       '<div class="btns">' + (x.length ? '<button id="dcBcf">BCF-Thema zu den fehlenden Namen …</button>' : '') + '<button id="dcRe" class="sm">Neu lesen</button><span class="small" id="dcMsg" role="status" style="color:var(--ok)"></span></div>' +
       '<p class="small mut">Ein Name muss dem Dateinamen im Modellplan genau entsprechen (mit Endung). Fehlt er dort, kann beim Abgeben kein Link eingetragen werden. Ein fehlender Link ist kein Fehler: Er wird beim Abgeben eingetragen.</p>';
   },
+  /* Kurzangabe für «Zu prüfen» in «Meine Prüfung»: { was, stand, fertig, warn }. Liest das Modell nicht selbst – ist es noch nicht gelesen, steht «offen». */
+  auftrag() {
+    const V = this.P.V, was = "Stehen die im Modell genannten Pläne und Dokumente im Modellplan?";
+    if (!V.model || !V.read || typeof MODEL === "undefined" || !MODEL.elements.length) return { was, stand: "offen", fertig: false, warn: false };
+    if (!this.list || this.forModel !== V.read) { try { const s = this.scan(); this.list = s.list; this.mitSet = s.mitSet; this.L = s.L; this.forModel = V.read; } catch (e) { return { was, stand: "offen", fertig: false, warn: false }; } }
+    const l = this.list, x = l.filter(d => d.art === "x").length;
+    if (!l.length) return { was, stand: "erledigt: keine Dokumentnamen im Modell", fertig: true, warn: false };
+    return { was, stand: "erledigt: " + l.length + (l.length === 1 ? " Dokument genannt" : " Dokumente genannt") + (x ? ", " + x + " nicht im Modellplan" : ", alle im Modellplan"), fertig: true, warn: x > 0 };
+  },
   esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); },
   async bcf() {
     const P = this.P, x = this.list.filter(d => d.art === "x"), els = x.flatMap(d => d.els);

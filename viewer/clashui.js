@@ -1018,6 +1018,26 @@ const CLASHUI = {
     const rs = this.regelSlot(), live = rs.res && rs.dirty ? this.mitSlot("regeln", () => this.zahlen()) : null, zu = this.zustand(), alt = zu && zu.art === "veraltet" && zu.last ? zu : null;
     return '<li class="' + (mine || live ? "y" : "n") + '">Kollisionen: ' + (live ? txt(live) + ' <span class="mut">(noch nicht abgeschlossen)</span>' : mine ? txt(mine) + ' <span class="mut">(' + (this.istZwischenstand(mine) ? "Zwischenstand, gespeichert " : "gespeichert ") + this.P.fmtTime(mine.ts) + ')</span>' + (alt ? ' <span class="pill p-wait" title="' + this.esc(CLASHSTATE.veraltetText(alt)) + '">veraltet</span>' : '') : 'noch nicht geprüft' + (P ? ' <span class="mut">(Pflicht in «' + this.esc(P.name) + '»)</span>' : '')) + ' <button class="lk" data-go="clash">ansehen</button></li>';
   },
+  /* Kurzangabe für «Zu prüfen» in «Meine Prüfung»: was die Kollisionsprüfung für dieses Modell umfasst und wie weit sie ist.
+     Ergebnis: null (ausgeschaltet) oder { was, stand, fertig, warn } – Texte ohne HTML. */
+  auftrag() {
+    const V = this.P.V; if (!V.ctx || !V.key || !PROC.viewerOn(this.cfg, "clash")) return null;
+    const C = this.C, R = this.regeln(), aktiv = this.regelnAlle.some(r => r.active !== false), P = V.row ? CLASHSTATE.pflicht(this.cfg, V.row) : null;
+    let was;
+    if (!aktiv) was = "Keine Regeln eingerichtet. Du kannst frei Modelle gegeneinander prüfen.";
+    else {
+      /* Partnermodelle: wie im Reiter gewählt; ist der Reiter noch nicht vorbereitet, die vorgeschlagenen (gelieferte Modelle im selben Objekt mit Regeln für das Paar) */
+      const vor = C.partner.length ? C.partner : V.row ? CLASHSTATE.partner(V.ctx.rows, V.row).map(r => { const f = CLASHSTATE.fachOf(r); return { row: r, fach: f, on: CLASHSTATE.regelnPaar(this.regelnAlle, this.fach(), f).length > 0 }; }) : [];
+      const namen = R.map(r => r.name).filter(Boolean), gegen = vor.filter(p => p.on).map(p => p.fach || p.row.datei);
+      was = (R.length ? (R.length === 1 ? "Regel" : R.length + " Regeln") + (namen.length && namen.length <= 2 ? " «" + namen.join("», «") + "»" : "") : "Keine Regel für dieses Modell") +
+        (gegen.length ? ", gegen " + gegen.join(", ") : vor.length ? ", kein Partnermodell gewählt" : ", nur innerhalb dieses Modells") + (P ? ". Pflicht in «" + P.name + "»" : "");
+    }
+    const mine = CLASHSTATE.checksOf(this.keys(), this.fassungen()).filter(c => c.user === TC.user.id).pop(), rs = this.regelSlot(), live = rs.res && rs.dirty ? this.mitSlot("regeln", () => this.zahlen()) : null;
+    const zu = this.zustand(), alt = !!(zu && zu.art === "veraltet" && zu.last);
+    if (live) return { was, stand: "läuft: " + this.zahlenText(live) + " (noch nicht abgeschlossen)", fertig: false, warn: live.offen + live.unbeurteilt > 0 };
+    if (mine) { const zw = this.istZwischenstand(mine); return { was, stand: (zw ? "Zwischenstand: " : "erledigt: ") + this.zahlenText(mine) + (alt ? " (veraltet)" : ""), fertig: !zw && !alt, warn: alt || mine.offen + mine.unbeurteilt > 0 }; }
+    return { was, stand: "offen", fertig: false, warn: false };
+  },
   /* Was hat diese Person noch zu beurteilen? Kollisionen ohne Entscheid und ohne eigene Einschätzung.
      Solange es welche gibt, ist ein gespeicherter Lauf ein «Zwischenstand», keine abgeschlossene Kollisionsprüfung (Testbericht Runde 2, U58). */
   zuBeurteilen() { return this.liste().filter(k => { const i = this.info(k); return !i.status && !i.eigene; }).length; },

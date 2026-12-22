@@ -179,7 +179,7 @@ async function renderJob(msg) {
   /* Eigener Prüfstand dieser Modellversion (bleibt über Tage erhalten) */
   /* Nur was in den Einstellungen eingeschaltet ist (Testbericht Runde 2, F59); «Farbansichten» zudem nur, wenn welche hinterlegt oder geladen sind */
   const cfgV = V.ctx.cfg || {}, idsOn = PROC.viewerOn(cfgV, "ids"), svOn = PROC.viewerOn(cfgV, "sv") && ((cfgV.svFileIds || []).length > 0 || !!cfgV.svFileId || (V.svViews || []).length > 0);
-  let stand = "", allDone = false;
+  let stand = "", allDone = false, auftrag = "";
   if (V.key && PROC.viewerOn(cfgV, "clash")) await CLASHUI.standLaden();
   if (V.key) {
     const mc = PROC.myChecks(row ? row.keys : [V.key], row ? row.fassungen.concat(V.fassung) : [V.fassung], me), li = (done, t) => '<li class="' + (done ? "y" : "n") + '">' + t + '</li>', os = V.res && !V.ro ? sum() : null;
@@ -188,11 +188,12 @@ async function renderJob(msg) {
       (!idsOn ? '' : li(mc.ids || os, 'IDS: ' + (mc.ids ? mc.ids.pass + ' erfüllt, ' + (mc.ids.fail ? '<b style="color:var(--bad)">' + mc.ids.fail + ' nicht erfüllt</b>' : '0 nicht erfüllt') + ' <span class="mut">(gespeichert ' + fmtTime(mc.ids.ts) + ')</span> <button class="lk" data-ids="' + mc.ids.ts + '|' + esc(mc.ids.user) + '">ansehen</button>'
         : os ? os.pass + ' erfüllt, ' + (os.fail ? '<b style="color:var(--bad)">' + os.fail + ' nicht erfüllt</b>' : '0 nicht erfüllt') + ' <button class="lk" data-go="ids">ansehen</button>' : 'noch nicht geprüft'))) + CLASHUI.standZeile();
     stand = zeilen ? '<div class="stand"><ul>' + zeilen + '</ul></div>' : "";
+    auftrag = auftragHtml(mc, os, svOn, idsOn);
   }
   if (!row) { box.className = "small"; box.innerHTML = h + (stand ? '<p style="margin-bottom:0"><b>Mein Prüfstand für diese Modellversion</b></p>' + stand : "") + lastTxt; return; }
   for (const st of p.stages) for (const v of Object.values(st.votes)) await PROC.content(v);
   const nSt = p.stages.length, openP = cur ? cur.persons.filter(u => !cur.votes[u]).map(u => u === me ? "du" : PROC.shortName(u)) : [], doneP = cur ? cur.persons.filter(u => cur.votes[u]).map(u => u === me ? "du" : PROC.shortName(u)) : [], due = PROC.stageDue(row);
-  if (p.status === "running") h += '<div class="dban"><div><b>' + (canVote && !cur.votes[me] ? "Du bist dran: " : "Wartet auf ") + esc(cur.name) + '</b> (Stufe ' + (p.index + 1) + ' von ' + nSt + ')' + (due ? ' · fällig bis ' + fmtDate(due) : '') + '<br>Bereits gemeldet: ' + (esc(doneP.join(", ")) || "niemand") + ' · offen: ' + (esc(openP.join(", ")) || "niemand") + '</div></div>';
+  if (p.status === "running") h += '<div class="dban"><div><b>' + (canVote && !cur.votes[me] ? "Du bist dran: " : "Wartet auf ") + esc(cur.name) + '</b> (Stufe ' + (p.index + 1) + ' von ' + nSt + ')' + (due ? ' · fällig bis ' + fmtDate(due) : '') + '<br>Bereits gemeldet: ' + (esc(doneP.join(", ")) || "niemand") + ' · offen: ' + (esc(openP.join(", ")) || "niemand") + (cur.eine ? ' · <b>eine Person genügt</b>' : '') + '</div></div>';
   if (p.status === "released") h += '<div class="dban ' + (p.bestand ? "best" : "ok") + '"><div>' + (p.bestand ? '<b>Bestand.</b> Vor der Einführung übernommen – nicht in der Extension geprüft.' : '<b>Freigegeben.</b> Alle Stufen sind für diese Version abgeschlossen.') + '</div></div>';
   if (p.nicht) h += '<div class="dban best"><div><b>Nicht übernommen.</b> Diese Version wurde bei der Einführung nicht übernommen und wird nicht geprüft.</div></div>';
   if (p.status === "rejected") h += '<div class="dban bad"><div><b>Zurückgewiesen in «' + esc(cur.name) + '».</b> Die Prüfung beginnt neu, sobald eine neue Version hochgeladen ist.</div></div>';
@@ -206,25 +207,49 @@ async function renderJob(msg) {
   if (canVote) {
     const mine = cur.votes[me], nSv = svOn ? (V.svViews || []).length : 0, nIds = idsOn && V.ids ? V.ids.specs.length : 0, locked = !!myCheck() && !(PROC.can && PROC.can.superadmin);
     const st = (n, cls, body) => '<div class="dst"><span class="ci ' + cls + '">' + (cls === "g" ? "✓" : n) + '</span><div>' + body + '</div></div>';
-    h += '<h2 style="margin:10px 0 0">So gehst du vor</h2>' +
+    h += '<h2 style="margin:10px 0 0">So gehst du vor</h2>' + auftrag +
       st(1, allDone ? "g" : "c", '<b>Automatisch prüfen</b><div class="mut">' + (nSv || nIds ? [nSv ? PLUR(nSv + " Farbansichten") : "", nIds ? nIds + (nIds === 1 ? " IDS-Regel" : " IDS-Regeln") : ""].filter(Boolean).join(" und ") + " in einem Durchgang" : svOn || idsOn ? "Es sind noch keine Prüfdateien geladen (unten «Prüfdateien»)." : "Farbansichten und IDS-Prüfung sind in diesem Projekt ausgeschaltet.") + '</div><div class="btns" style="margin:6px 0 0"><button class="' + (allDone ? "sm" : "pri") + '" id="jAll"' + (!(nSv || nIds) || (locked && !nSv) ? " disabled" : "") + '>' + (allDone ? "Erneut prüfen" : "Alles prüfen") + '</button><span class="mut" id="jAllMsg"></span></div>') +
       st(2, allDone ? "g" : "", '<b>Auffälliges ansehen</b>' + (stand || '<div class="mut">Ergebnisse erscheinen hier.</div>')) +
       st(3, mine ? "g" : allDone ? "c" : "", '<b>Ergebnis melden</b>' + (mine ? ' <span class="mut">(bereits gemeldet, änderbar bis alle gemeldet haben)</span>' : '') + '<div class="form" style="margin:6px 0 0"><div>' +
-        Object.entries(PROC.VOTES).map(([k, t]) => '<label><input type="radio" name="vote" value="' + k + '"' + (mine && mine.value === k ? " checked" : "") + '> ' + t + '</label>').join("") +
-        '</div><p id="jWhat" style="margin:6px 0 0">' + esc(PROC.voteHint(p, mine && mine.value)) + '</p><textarea id="jComment" placeholder="Bemerkungen / Befunde (Pflicht bei «mit Bemerkungen» und «nicht i.O.»)">' + esc(mine && mine.content && mine.content.kommentar || "") + '</textarea>' +
+        PROC.voteWahlHtml(mine, "j") +
+        '</div><p id="jWhat" style="margin:6px 0 0">' + esc(PROC.voteHint(p, mine && mine.value)) + '</p><textarea id="jComment" placeholder="' + esc(PROC.BEM_PLATZ) + '">' + esc(mine && mine.content && mine.content.kommentar || "") + '</textarea>' +
         '<div class="btns"><button class="pri" id="jVote">Prüfung melden</button><span class="mut" id="jMsg"></span></div></div>');
   } else {
-    if (p.status === "running") h += '<p class="mut">Du bist in dieser Stufe nicht als prüfende Person eingetragen.</p>';
+    const erl = PROC.erledigtDurch(p, me);
+    if (erl) h += '<div class="hint">' + esc(PROC.erledigtText(erl)) + '</div>';
+    else if (p.status === "running") h += '<p class="mut">Du bist in dieser Stufe nicht als prüfende Person eingetragen.</p>';
     if (stand) h += '<p style="margin-bottom:0"><b>Mein Prüfstand für diese Modellversion</b></p>' + stand;
   }
   h += '<details class="fold" id="jSteps"' + (V.jSteps ? " open" : "") + ' style="margin-top:10px;border-top:1px solid var(--line)"><summary>Alle Stufen <span class="mut small">· wer hat was gemeldet</span></summary>' + stufenHtml(p, null, PROC.checksByUser(row.keys, row.fassungen.concat(V.fassung))) +
     (cur && p.status !== "released" ? cur.persons.map(u => { const v = cur.votes[u], c = v && v.content && v.content.kommentar;
-      return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b></span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : cur.complete ? "nicht geprüft" : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut" style="white-space:pre-wrap">' + esc(OHNE(v.content.ohne)) + '</span>' : '') + (v && CLASHSTATE.meldeVermerk(v.content) ? '<span class="c mut">' + esc(CLASHSTATE.meldeVermerk(v.content)) + '</span>' : '') + '</div>'; }).join("") : "") + '</details>';
+      return '<div class="vote"><span><b>' + esc(u === me ? "Du" : PROC.nameOf(u)) + '</b></span><span class="pill ' + (!v ? "p-n" : v.value === "nok" ? "p-bad" : v.value === "okb" ? "p-wait" : "p-ok") + '">' + (v ? PROC.VOTES[v.value] : cur.complete ? (cur.durch ? "nicht nötig" : "nicht geprüft") : "offen") + '</span>' + (c ? '<span class="c">' + esc(c) + '</span>' : '') + (v && v.content && v.content.ohne && v.content.ohne.length ? '<span class="c mut" style="white-space:pre-wrap">' + esc(OHNE(v.content.ohne)) + '</span>' : '') + (v && CLASHSTATE.meldeVermerk(v.content) ? '<span class="c mut">' + esc(CLASHSTATE.meldeVermerk(v.content)) + '</span>' : '') + '</div>'; }).join("") : "") + '</details>';
   box.className = "small"; box.innerHTML = h + lastTxt;
-  { const d = $("jSteps"); if (d) d.ontoggle = () => { V.jSteps = d.open; }; const w = $("jWhat"); if (w) box.querySelectorAll("input[name=vote]").forEach(r => r.addEventListener("change", () => { w.textContent = PROC.voteHint(p, r.value); })); }
-  if (canVote && !cur.votes[me]) { // angefangene Meldung (Ergebnis, Bemerkung) wiederherstellen
-    const d = draft(); if (d) { const r = d.v && box.querySelector('input[name=vote][value="' + d.v + '"]'); if (r) { r.checked = true; if ($("jWhat")) $("jWhat").textContent = PROC.voteHint(p, d.v); } if (d.c && $("jComment")) $("jComment").value = d.c; if ($("jMsg") && (d.v || d.c)) $("jMsg").textContent = "Entwurf vom " + fmtTime(d.t) + " wiederhergestellt."; }
+  const nach = $("jWhat") ? PROC.voteWahlWire(box, p, "j", $("jWhat")) : null;
+  { const d = $("jSteps"); if (d) d.ontoggle = () => { V.jSteps = d.open; }; }
+  if (canVote && !cur.votes[me]) { // angefangene Meldung (Ergebnis, BCF-Wunsch, Bemerkung) wiederherstellen
+    const d = draft(); if (d) { const r = d.v && box.querySelector('input[name=vote][value="' + (d.v === "okb" ? "ok" : d.v) + '"]'); if (r) r.checked = true; if (d.b && $("jVBcf")) $("jVBcf").checked = true; if (nach) nach(); if (d.c && $("jComment")) $("jComment").value = d.c; if ($("jMsg") && (d.v || d.c)) $("jMsg").textContent = "Entwurf vom " + fmtTime(d.t) + " wiederhergestellt."; }
   }
+}
+/* «Zu prüfen»: kurze Liste, was für dieses Modell geprüft wird (nur was in den Einstellungen eingeschaltet ist), je mit Stand und Sprung in den Reiter.
+   mc = eigene gespeicherte Prüfungen (PROC.myChecks), os = offenes IDS-Ergebnis (noch nicht gespeichert) */
+function auftragHtml(mc, os, svOn, idsOn) {
+  const cfg = V.ctx.cfg || {}, items = [], namen = l => l.length ? (l.length <= 2 ? l.join(", ") : l.length + " Dateien") : "";
+  const n = (k, ein, mehr) => k + " " + (k === 1 ? ein : mehr);
+  if (svOn) { /* wie im Prüfstand: nur, wenn Farbansichten hinterlegt oder geladen sind */
+    const f = SRC.sv.files.map(x => x.name), nv = (V.svViews || []).length;
+    items.push({ tab: "sv", titel: "Farbansichten", was: f.length ? namen(f) + " · " + n(nv, "Ansicht", "Ansichten") : "Dateien werden geladen …",
+      stand: mc.sv ? "erledigt: " + mc.sv.ok + " vollständig, " + mc.sv.bad + " mit fehlenden Werten" : "offen", fertig: !!mc.sv, warn: !!(mc.sv && mc.sv.bad) });
+  }
+  if (idsOn) {
+    const f = SRC.ids.files.map(x => x.name), nr = V.ids ? V.ids.specs.length : 0;
+    items.push({ tab: "ids", titel: "IDS", was: f.length ? namen(f) + " · " + n(nr, "Regel", "Regeln") : "Keine Datei geladen",
+      stand: mc.ids ? "erledigt: " + mc.ids.pass + " erfüllt, " + mc.ids.fail + " nicht erfüllt" : os ? "geprüft: " + os.fail + " nicht erfüllt (wird mit der Meldung gespeichert)" : "offen", fertig: !!(mc.ids || os), warn: !!((mc.ids || os || {}).fail) });
+  }
+  if (PROC.viewerOn(cfg, "clash")) { const a = CLASHUI.auftrag(); if (a) items.push(Object.assign({ tab: "clash", titel: "Kollisionsprüfung" }, a)); }
+  if (PROC.viewerOn(cfg, "docs")) { const a = DOCSUI.auftrag(); if (a) items.push(Object.assign({ tab: "docs", titel: "Dokumente" }, a)); }
+  if (!items.length) return "";
+  return '<div class="stand auftrag" id="jAuftrag"><b>Zu prüfen</b><ul>' + items.map(x => '<li class="' + (x.fertig ? "y" : "n") + '" data-auf="' + x.tab + '"><b>' + esc(x.titel) + '</b> <span class="mut">' + esc(x.was) + '</span><br>' +
+    '<span class="pill ' + (x.warn ? "p-wait" : x.fertig ? "p-ok" : "p-n") + '">' + esc(x.stand) + '</span> <button class="lk" data-go="' + x.tab + '">öffnen ›</button></li>').join("") + '</ul></div>';
 }
 /* Entwurf der eigenen Meldung je Modellversion und Person (bleibt im Browser, bis gemeldet ist) */
 const draftKey = () => "bs-pf-draft|" + TC.project.id + "|" + V.key + "|" + V.fassung + "|" + TC.user.id;
@@ -235,7 +260,7 @@ function draft(set) {
     return JSON.parse(localStorage.getItem(draftKey()) || "null");
   } catch (e) { return null; }
 }
-$("job").addEventListener("input", e => { if (e.target.id === "jComment" || e.target.name === "vote") draft({ v: ($("job").querySelector("input[name=vote]:checked") || {}).value || "", c: $("jComment") ? $("jComment").value : "" }); });
+$("job").addEventListener("input", e => { if (e.target.id === "jComment" || e.target.name === "vote" || e.target.id === "jVBcf") draft({ v: ($("job").querySelector("input[name=vote]:checked") || {}).value || "", b: !!($("jVBcf") && $("jVBcf").checked), c: $("jComment") ? $("jComment").value : "" }); });
 /* Aktuelle Ansicht aus dem Viewer an ein BCF-Thema hängen. guids: feste Bauteilliste; sonst die Auswahl im Viewer */
 async function viewpointFor(topicGuid, guids, what) {
   what = what || { ansicht: true, bauteile: true };
@@ -279,11 +304,11 @@ $("job").addEventListener("click", async e => {
   }
   if (t.id !== "jVote") return;
   const val = ($("job").querySelector("input[name=vote]:checked") || {}).value, com = $("jComment").value.trim(), msg = $("jMsg");
+  const mitBcfWunsch = val === "nok" && !!($("jVBcf") && $("jVBcf").checked);
   PFLICHT(msg);
-  if (!val) return PFLICHT(msg, "Bitte ein Ergebnis wählen.", $("job").querySelector("input[name=vote]").closest("div"));
-  if (val !== "ok" && !com) return PFLICHT(msg, "Bitte eine Bemerkung bzw. den Befund eintragen.", $("jComment"));
+  { const f = PROC.voteFehlt(val, com); if (f) return PFLICHT(msg, f, !val ? $("job").querySelector("input[name=vote]").closest("div") : $("jComment")); }
   /* Ablauf: 1. offene Punkte sammeln (nichts wird gespeichert) · 2. EIN Fenster «Vor dem Melden» · 3. erst nach der letzten Bestätigung
-     (bei «mit Bemerkungen» / «nicht i.O.» ist das das BCF-Fenster) IDS-Ergebnis und Kollisionslauf verbindlich speichern · 4. Meldung speichern.
+     (bei «abgelehnt» mit angekreuztem BCF-Thema ist das das BCF-Fenster) IDS-Ergebnis und Kollisionslauf verbindlich speichern · 4. Meldung speichern.
      Bei «Abbrechen» bleibt alles Zwischenstand. */
   if (V.melden) return; V.melden = true; t.disabled = true; msg.textContent = "Prüfe, was noch offen ist …";
   const frei = text => { V.melden = false; const b = $("jVote"); if (b) b.disabled = false; const m = $("jMsg"); if (m) m.textContent = text; };
@@ -310,14 +335,14 @@ $("job").addEventListener("click", async e => {
       await revLog(); // ausgeführten Revisionsvergleich im Verlauf festhalten
       const m = $("jMsg"); if (m) m.textContent = "Speichere…";
     };
-    /* Fragt die Meldung noch nach einem BCF-Thema? (nur bei «mit Bemerkungen» / «nicht i.O.» ohne bestehendes Thema) Dann ist das BCF-Fenster die letzte Bestätigung. */
+    /* Fragt die Meldung noch nach einem BCF-Thema? (nur bei «abgelehnt» mit angekreuztem BCF-Thema und ohne bestehendes Thema) Dann ist das BCF-Fenster die letzte Bestätigung. */
     let mitBcf = false;
-    if (val !== "ok") { const p = PROC.state(cfg, row), st = p.stages[Math.min(p.index, p.stages.length - 1)], prev = st && st.votes[me]; mitBcf = !(prev && (await PROC.content(prev)).bcf); }
+    if (mitBcfWunsch) { const p = PROC.state(cfg, row), st = p.stages[Math.min(p.index, p.stages.length - 1)], prev = st && st.votes[me]; mitBcf = !(prev && (await PROC.content(prev)).bcf); }
     if (!mitBcf) await abschluss();
     const k = ckFest || ck, ohne = fehlt.concat(k.ohne, dk.ohne);
     const s = idsSummary(), extra = Object.assign({}, s ? { ids: s } : null, ohne.length ? { ohne } : null, k.extra);
     { const b = $("jVote"), m = $("jMsg"); if (b) b.disabled = true; if (m) m.textContent = "Speichere…"; } // das Panel kann beim Abschliessen neu gezeichnet worden sein
-    const r = await PROC.vote(cfg, row, val, com, { extra: Object.keys(extra).length ? extra : null, askBcf: async d => { const th = await askBcf(d, null); if (th) await abschluss(); return th; } });
+    const r = await PROC.vote(cfg, row, val, com, { bcf: mitBcfWunsch, extra: Object.keys(extra).length ? extra : null, askBcf: async d => { const th = await askBcf(d, null); if (th) await abschluss(); return th; } });
     if (r.cancelled) return frei(r.message);
     if (r.saved !== false && !fertig) await abschluss(); // Sicherheitsnetz: die Meldung ist gespeichert, also auch die Prüfungen
     V.melden = false;
