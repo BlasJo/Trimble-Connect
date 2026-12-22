@@ -138,8 +138,11 @@ const TC = {
   istStatus(e, status) { return !!e && (e.status === status || new RegExp("^HTTP " + status + "\\b").test(String(e.message || ""))); },
   /* fetch mit übersetztem Fehler, wenn gar keine Verbindung zustande kommt */
   async _fetch(url, init, methode, pfad) { try { return await fetch(url, init); } catch (e) { throw this.fehler(0, methode, pfad, String((e && e.message) || e)); } },
+  /* Einrichtungsmodus (PROC.setZustand): schreibende Anfragen an Aufgaben, Kommentare, Kennungen und Kopien werden abgewiesen. Protokoll und Einstellungen (Upload) bleiben frei. */
+  aussenSperre: null, AUSSEN: /^(todos|comments|tags)(\/|\?|$)|^files(\?|$)/,
   async rest(path, opt = {}) {
     const base = await this.getBase(), methode = opt.method || "GET";
+    if (this.aussenSperre && methode !== "GET" && this.AUSSEN.test(String(path).replace(/^\//, "")) && !this.aussenSperre(methode + " " + path)) { const e = new Error("Die Extension ist noch in der Einrichtung – ab Start möglich."); e.einr = true; throw e; }
     const einmal = async token => {
       const headers = Object.assign({ Authorization: "Bearer " + token }, opt.body ? { "Content-Type": "application/json" } : {}, opt.headers || {});
       const res = await this._fetch(base + path.replace(/^\//, ""), { method: methode, headers, body: opt.body ? JSON.stringify(opt.body) : undefined }, methode, path);

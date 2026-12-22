@@ -51,6 +51,31 @@ const PROC = {
     const esc = x => String(x).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     return '<b>Testmodus</b> · handeln als <select id="actAs" aria-label="Handeln als"><option value="">ich selbst</option>' + t.personen.map(p => '<option value="' + esc(p.id) + '"' + (TC.user.id === p.id ? " selected" : "") + '>' + esc(p.name) + ' (Test)</option>').join("") + '</select> <span class="small">Aufgaben und BCF-Zuweisungen an Testpersonen entfallen.</span>';
   },
+  /* ---- Einrichtungsmodus: cfg.zustand = "einrichtung" | "aktiv" (ohne Angabe: aktiv – bestehende Projekte laufen unverändert weiter; ein neues Projekt ohne config.json beginnt in der Einrichtung).
+     In der Einrichtung sehen nur Administratoren (und die «Einrichtenden») die Extension, und nichts wirkt nach aussen: keine Aufgaben, Kommentare, Kennungen, Kopien und BCF-Themen.
+     Die Sperre sitzt hier zentral: die Funktionen, die nach aussen schreiben, fragen aussen(); zusätzlich weist TC.rest und BCF.call jede schreibende Anfrage an Aufgaben,
+     Kommentare, Kennungen und Kopien ab (Netz unter dem Netz). Protokolleinträge und Einstellungen werden weiter gespeichert. ---- */
+  einrichtung: false, startTs: 0, EINR_AB: "ab Start möglich",
+  zustandOf(cfg) { return cfg && cfg.zustand === "einrichtung" ? "einrichtung" : "aktiv"; },
+  setZustand(cfg) {
+    this.einrichtung = this.zustandOf(cfg) === "einrichtung"; const g = cfg && cfg.gestartet; this.startTs = (g && Date.parse(g.am)) || 0;
+    if (typeof TC !== "undefined") TC.aussenSperre = this.einrichtung ? was => this.aussen(was) : null;
+    if (typeof BCF !== "undefined") BCF.aussenSperre = TC.aussenSperre;
+  },
+  /* Darf jetzt nach aussen gewirkt werden? In der Einrichtung nein: festhalten (Konsole) und false */
+  aussen(was) { if (!this.einrichtung) return true; console.info("Einrichtung – nicht ausgeführt: " + was + " (" + this.EINR_AB + ")"); return false; },
+  einrFehler(was) { const e = new Error((was ? was + ": " : "") + "Die Extension ist noch in der Einrichtung – " + this.EINR_AB + "."); e.einr = true; return e; },
+  /* Wer sieht die Extension in der Einrichtung? Projekt-Administratoren, Super Admins, wer die Einstellungen ändern darf, und die Einrichtenden */
+  einrZugang(cfg) { const me = this.realId || (TC.user || {}).id; return !!(this.isAdmin || this.can.superadmin || this.can.einstellungen || ((cfg && cfg.einrichtende) || []).includes(me)); },
+  /* Melden in der Einrichtung: nur im Namen einer Testperson (Testmodus) */
+  einrMelden() { return !this.einrichtung || this.isTest((TC.user || {}).id); },
+  /* Seite für alle ohne Zugang, solange die Extension eingerichtet wird (Projekt-Extension und Panel im 3D-Viewer) */
+  einrSeite(titel) {
+    const esc = x => String(x).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])), adm = this.einrAdmins();
+    return '<h1>' + titel + '</h1><div class="einrpage" role="status"><p class="einrpic" aria-hidden="true">⚙</p><h2>Die Extension wird eingerichtet.</h2><p>Sobald sie startet, siehst du hier deine Prüfaufgaben.</p>' +
+      (adm.length ? '<p class="mut small">Bei Fragen: ' + adm.slice(0, 6).map(esc).join(", ") + (adm.length > 6 ? " …" : "") + '</p>' : '<p class="mut small">Bei Fragen hilft die Projektadministration.</p>') + '</div>';
+  },
+  einrAdmins() { return this.members.filter(m => !m.test && (m.role === "ADMIN" || m.projectRole === "ADMIN")).map(m => this.nameOf(m.id)); },
   async loadRights(cfg) {
     this.applyTest(cfg);
     const me = this.realId;
@@ -93,7 +118,8 @@ const PROC = {
     { const alt = new Map(); for (const e of this.events) if (e.content && e.name) alt.set(e.name, e.content); if (alt.size) for (const e of evs) { const c = alt.get(e.name); if (c) e.content = c; } }
     /* Eben geschriebene Einträge, die Trimble Connect noch nicht auflistet, bleiben erhalten */
     for (const [n, e] of this._pend) { if (da.has(n) || (!e.pending && Date.now() - e.ts > 300000)) this._pend.delete(n); else evs.push(e); }
-    this.events = evs.sort((a, b) => a.ts - b.ts);
+    /* Probe-Einträge von Testpersonen aus der Zeit vor dem Start (Einrichtung) zählen nicht: Der echte Ablauf beginnt beim Start sauber. Die Dateien bleiben im Protokoll. */
+    this.events = evs.filter(e => !(this.startTs && e.ts < this.startTs && this.isTest(e.user))).sort((a, b) => a.ts - b.ts);
     return this.events;
   },
   /* Protokoll lesen, wenn der letzte Stand älter ist als maxAlter (ms): Ein eben begonnenes oder eben beendetes Lesen wird mitbenutzt. Damit kann das Lesen schon beim Klick
@@ -204,7 +230,7 @@ const PROC = {
     if (weg.length) throw new Error("Nicht gespeichert: " + weg.map(w => "«" + w + "»").join(", ") + (weg.length === 1 ? " ist" : " sind") + " in Trimble Connect nicht angekommen, auch nicht beim zweiten Versuch (die Datei erscheint nicht im Protokollordner). Bitte die Ansicht aktualisieren und den Schritt wiederholen.");
   },
   /* Bezeichnung eines Eintrags in Fehlermeldungen */
-  WAS: { adone: "Abgabe", alink: "Links nachliefern", arest: "Wiederherstellen", ovr: "Übersteuern", vote: "Prüfung melden", close: "Stufe abschliessen", undo: "Zurücksetzen", notify: "Benachrichtigung", arel: "Freigabe für die Abgabe", asub: "Einreichen", apin: "Vormerken", afor: "Abgabe wählen", askip: "Aus Paket nehmen", alock: "Abgeben beginnen", best: "Bestand", alauf: "Prüfung läuft für die Abgabe", aum: "Andere Abgabe", bcf: "BCF-Thema festhalten", bcfneu: "Neue Rückmeldung melden", bcfok: "Rückmeldung erledigt", bcfzu: "Aufgaben zur Rückmeldung schliessen" },
+  WAS: { adone: "Abgabe", alink: "Links nachliefern", arest: "Wiederherstellen", ovr: "Übersteuern", vote: "Prüfung melden", close: "Stufe abschliessen", undo: "Zurücksetzen", notify: "Benachrichtigung", arel: "Freigabe für die Abgabe", asub: "Einreichen", apin: "Vormerken", afor: "Abgabe wählen", askip: "Aus Paket nehmen", alock: "Abgeben beginnen", best: "Bestand", alauf: "Prüfung läuft für die Abgabe", aum: "Andere Abgabe", bcf: "BCF-Thema festhalten", bcfneu: "Neue Rückmeldung melden", bcfok: "Rückmeldung erledigt", bcfzu: "Aufgaben zur Rückmeldung schliessen", start: "Extension gestartet", pause: "Extension pausiert" },
   /* Inhalt eines Eintrags lesen (einmal, dann gemerkt). Ist die Datei im Moment nicht lesbar – Trimble Connect lehnt das Lesen frischer Dateien anfangs mit HTTP 403 ab –,
      wird NICHTS gemerkt: Das Ergebnis ist dann ein leerer Inhalt nur für diesen Aufruf, und später wird nochmals gelesen (frühestens nach einigen Sekunden, damit ein Fenster
      mit vielen Einträgen Trimble Connect nicht bestürmt). ohneInhalt(ev) sagt, ob die Einzelheiten noch fehlen. Nur «gibt es nicht» (404) und unlesbarer Inhalt gelten endgültig als leer. */
@@ -517,13 +543,14 @@ const PROC = {
   /* Offene Aufgaben der laufenden Stufe (Personen, die noch nicht gemeldet haben): { Benutzer: Aufgaben-ID } */
   async offeneTodos(cfg, row) { const p = this.state(cfg, row), st = p.status === "running" ? p.stages[p.index] : null; if (!st || !((st.notifies || []).length || st.notify)) return {}; const all = await this.stageTodos(st), out = {}; for (const u of st.persons) if (!st.votes[u] && all[u]) out[u] = all[u]; return out; },
   /* Kommentar in bestehende Aufgaben schreiben (z. B. «läuft jetzt für …»): Die Aufgabe behält in Trimble Connect ihren Titel, der Kommentar sagt, was neu gilt. Gibt die Anzahl zurück. */
-  async todoHinweis(ids, text) { let n = 0; await Promise.all(Object.values(ids || {}).map(async id => { try { await TC.rest("comments", { method: "POST", body: { objectId: id, objectType: "TODO", description: text } }); n++; } catch (e) { console.warn("Kommentar in der Aufgabe", e); } })); return n; },
+  async todoHinweis(ids, text) { if (!this.aussen("Hinweis in Aufgaben")) return 0; let n = 0; await Promise.all(Object.values(ids || {}).map(async id => { try { await TC.rest("comments", { method: "POST", body: { objectId: id, objectType: "TODO", description: text } }); n++; } catch (e) { console.warn("Kommentar in der Aufgabe", e); } })); return n; },
   abgSubmit(row, key) { return this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "asub" }, { datei: row.datei }); },
   abgPin(row, key, fassung) { return this.write({ fileId: row.key, versionId: fassung, stage: key, type: "apin" }, { datei: row.datei }); },
   async abgFor(row, key) { const e = await this.write({ fileId: row.key, versionId: row.fassung, stage: key, type: "afor" }, { datei: row.datei }); this.bg("Aufgabe «Abgabe wählen» schliessen", () => this.wahlClose(row)); return e; },
   /* ---- Aufgabe (ToDo) «Abgabe wählen»: für alle, die in der ersten Stufe prüfen; einmal je Version (Ereignis notify, Stufe «wahl») ---- */
   wahlPersons(cfg, row) { const st = this.stages(cfg).find(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell")); return st ? this.persons(cfg, row, st).filter(u => !this.isTest(u)) : []; },
   async wahlTodos(cfg, rows) {
+    if (!this.aussen("Aufgaben «Abgabe wählen»")) return { sent: 0, errors: [] };
     let sent = 0, frisch = false; const errors = [];
     for (const row of rows) {
       if (!row.file || row.mit) continue; let ab = this.abgInfo(cfg, row); if (!ab || !ab.choose) continue;
@@ -537,6 +564,7 @@ const PROC = {
     return { sent, errors };
   },
   async wahlClose(row) {
+    if (!this.aussen("Aufgabe «Abgabe wählen» schliessen")) return;
     const evs = this.eventsOf(row), open = evs.filter(n => n.type === "notify" && n.stage === "wahl" && row.fassungen.includes(n.versionId) && !evs.some(m => m.type === "todos" && m.stage === "wahl" && m.versionId === n.versionId && m.ts >= n.ts));
     for (const n of open) { const c = await this.content(n); let cnt = 0;
       for (const id of Object.values(c.todos || {})) { try { await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); cnt++; } catch (e) { console.warn("ToDo nicht geschlossen", e); } }
@@ -555,6 +583,7 @@ const PROC = {
   },
   /* Ein Dokument eines Pakets abgeben: vorgemerkte Version in den Zielordner der Abgabe kopieren (wenn einer gewählt ist) und festhalten */
   async abgeben(cfg, row, a) {
+    if (!this.aussen("Abgabe von «" + row.datei + "»")) throw this.einrFehler("Abgeben");
     const pin = a.pin; if (!pin) throw new Error("Keine Version vorgemerkt.");
     if (a.terminFehlt && !a.ersatzFuer) throw new Error("Für «" + a.name + "» fehlt der Termin im Modellplan. Bitte den Termin wieder eintragen; danach lässt sich abgeben.");
     const c = pin.ev ? await this.content(pin.ev) : {}, cur = row.fassungen.includes(pin.f), ver = cur ? row.file.versionId : c.tcVersionId; let zielPfad = "", ziel = null, links = null;
@@ -650,7 +679,7 @@ const PROC = {
     let ids = {}; const p = alt ? null : this.state(cfg, row), st = p && p.status === "running" ? p.stages[p.index] : null;
     if (st && (st.notifies || []).length) { try { const all = await this.stageTodos(st); for (const u of st.persons) if (!st.votes[u] && all[u]) ids[u] = all[u]; } catch (e) { ids = {}; } }
     const n = Object.keys(ids).length;
-    if (n) this.bg("Aufgaben zu «" + row.datei + "» (Bestand)", () => Promise.all(Object.values(ids).map(async id => {
+    if (n && this.aussen("Aufgaben zu «" + row.datei + "» (Bestand) schliessen")) this.bg("Aufgaben zu «" + row.datei + "» (Bestand)", () => Promise.all(Object.values(ids).map(async id => {
       try { await TC.rest("comments", { method: "POST", body: { objectId: id, objectType: "TODO", description: "Diese Prüfung ist nicht mehr nötig: «" + row.datei + "» wurde bei der Einführung als Bestand übernommen (" + this.BEST[o.art] + ")." } }); } catch (e) { /* Kommentar ist nur eine Zusatzinformation */ }
       await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); })));
     return this.write({ fileId: row.key, versionId: alt ? o.fassung : row.fassung, stage: a ? a.key : "all", type: "best", value: o.art + (tag.length === 8 ? "d" + tag : "") + (o.kennung ? "k" : "") },
@@ -728,13 +757,14 @@ const PROC = {
   inAnyProcess(cfg, rows, user) { return rows.some(r => !r.mit && this.inDocProcess(cfg, r, user)); },
   ovrOf(row, fassung) { return this.eventsOf(row).filter(e => e.type === "ovr" && (fassung ? e.versionId === fassung : row.fassungen.includes(e.versionId))); },
   async override(cfg, row, o) {
+    if (!this.einrMelden()) throw this.einrFehler("Übersteuern");
     const p = this.state(cfg, row), ab = this.abgInfo(cfg, row), abg = ab && !ab.choose ? ab.cur : null, nm = id => this.nameOf(id);
     const offen = p.status === "released" || p.index < 0 ? [] : p.stages.slice(p.index, o.umfang === "stufe" ? p.index + 1 : undefined);
     const wert = o.umfang === "stufe" ? "stufe" : o.pruefung === "weiter" ? "weiter" : "schluss";
     const uebersprungen = offen.map(st => ({ stufe: st.name, offen: st.persons.filter(u => !st.votes[u]).map(nm), stimmen: Object.values(st.votes).map(v => nm(v.user) + ": " + this.VOTES[v.value]) }));
     const text = "Übersteuert durch " + nm(TC.user.id) + (o.vertretung ? " in Vertretung von " + nm(o.vertretung) : "") + " · Grund: " + o.grund + " · " + o.bemerkung;
     /* Aufgaben der übersteuerten Stufen: Kommentar und Abschluss folgen im Hintergrund */
-    this.bg("Aufgaben zu «" + row.datei + "» (übersteuert)", async () => { for (const st of offen) {
+    if (this.aussen("Aufgaben übersteuerter Stufen")) this.bg("Aufgaben zu «" + row.datei + "» (übersteuert)", async () => { for (const st of offen) {
       const ids = (st.notifies || []).length || st.notify ? await this.stageTodos(st) : {};
       await Promise.all(st.persons.filter(x => !st.votes[x]).map(async u => { const id = ids[u]; if (!id) return;
         try { await TC.rest("comments", { method: "POST", body: { objectId: id, objectType: "TODO", description: (wert === "weiter" ? "Das Dokument wurde abgegeben, bevor die Prüfung abgeschlossen ist. Deine Prüfung bleibt offen. " : "Diese Prüfung ist nicht mehr nötig. ") + text } }); } catch (e) { console.warn("Kommentar im ToDo beim Übersteuern", e); }
@@ -824,6 +854,7 @@ const PROC = {
   },
   /* Links nachliefern: dieselbe abgegebene Version nochmals mit den heute bekannten Links schreiben – neue Version beim Empfänger, unsere Version bleibt */
   async linksNach(cfg, row, a) {
+    if (!this.aussen("Links nachliefern")) throw this.einrFehler("Links nachliefern");
     const done = a.done; if (!done) throw new Error("Noch nicht abgegeben.");
     { const u = this.abgUeberholt(cfg, row, done); if (u) throw new Error("Diese Abgabe ist überholt durch «" + u.name + "». Links lassen sich nur bei der neusten Abgabe nachliefern – sonst läge beim Empfänger die alte Version zuoberst."); }
     const st = this.zielStand(row, done), c = await this.content(st), c0 = await this.content(done), ver = row.fassungen.includes(done.versionId) ? row.file.versionId : c0.tcVersionId;
@@ -838,6 +869,7 @@ const PROC = {
   },
   /* Abgegebene Datei beim Empfänger wiederherstellen (gelöscht oder verschoben): dieselbe Version nochmals in denselben Ordner legen, bei Modellen mit den heute bekannten Links */
   async abgRestore(cfg, row, a) {
+    if (!this.aussen("Wiederherstellen")) throw this.einrFehler("Wiederherstellen");
     const done = a.done; if (!done) throw new Error("Noch nicht abgegeben.");
     { const u = this.abgUeberholt(cfg, row, done); if (u) throw new Error("Diese Abgabe ist überholt durch «" + u.name + "». Wiederherstellen lässt sich nur die neuste Abgabe – sonst läge beim Empfänger die alte Version zuoberst."); }
     const c0 = await this.content(done), cS = await this.content(this.zielStand(row, done)), ver = row.fassungen.includes(done.versionId) ? row.file.versionId : c0.tcVersionId;
@@ -979,10 +1011,12 @@ const PROC = {
   /* ---- Benachrichtigung über Trimble-ToDos ---- */
   dueDate(days) { return new Date(Date.now() + (days || 7) * 864e5).toISOString().slice(0, 19) + "+0000"; },
   async todo(title, description, userId, days) {
+    if (!this.aussen("Aufgabe «" + title + "»")) throw this.einrFehler("Aufgabe");
     return TC.rest("todos", { method: "POST", body: { projectId: TC.project.id, title, description, priority: "NORMAL", dueDate: this.dueDate(days), assignees: [{ id: userId, type: "USER" }] } });
   },
   /* Nach einer Prüfung oder einem Abschluss: nächste Stufe bzw. Rückweisung melden (einmal je Version) */
   async notifyNext(cfg, row) {
+    if (!this.aussen("Benachrichtigung zu «" + row.datei + "»")) return { sent: 0, errors: [] };
     const nameOf = id => this.nameOf(id);
     /* Zuerst das Protokoll neu lesen: Gibt es inzwischen einen passenden Eintrag (anderes Fenster, andere Person), wird keine zweite Aufgabe angelegt */
     try { await this.load(); } catch (e) { console.warn("Protokoll vor dem Benachrichtigen", e); }
@@ -1011,6 +1045,7 @@ const PROC = {
   /* Beim Öffnen: fehlende Aufgaben «Zurückgewiesen» nachholen. Wer in der ersten Stufe steht und noch keine Aufgabe zur geltenden Rückweisung hat, erhält eine. Ohne Doppel:
      Das Protokoll wird vor dem Anlegen neu gelesen. */
   async rejNachholen(cfg, rows) {
+    if (!this.aussen("Aufgaben «Zurückgewiesen» nachholen")) return { sent: 0, errors: [] };
     let sent = 0, frisch = false; const errors = [];
     const fehlt = async row => { const p = this.state(cfg, row); if (p.status !== "rejected" || p.bestand) return null;
       const an = (p.stages[0].persons || []).filter(u => !this.isTest(u)); if (!an.length) return null;
@@ -1030,6 +1065,7 @@ const PROC = {
      Benachrichtigungen gibt (z. B. doppelt angelegt aus zwei Fenstern). Einmal je Stufe: festgehalten als Ereignis «todos» mit Wert e<Anzahl>.
      all = auch Aufgaben, die andere angelegt haben (für Berechtigte); sonst nur die eigenen. Höchstens 30 Stufen je Aufruf. */
   async closeDoneTodos(cfg, rows, all) {
+    if (!this.aussen("Aufgaben erledigter Stufen schliessen")) return { closed: 0, errors: [] };
     let closed = 0, n = 0; const errors = [];
     for (const row of rows) {
       if (!row.file || row.mit || n >= 30) continue; const p = this.state(cfg, row); if (p.bestand || p.nicht || p.choose) continue;
@@ -1051,6 +1087,7 @@ const PROC = {
   },
   /* Neue Version geliefert, bevor die alte fertig geprüft war: offene ToDos der alten Version schliessen (einmal je Version) */
   async closeOldTodos(rows, all) {
+    if (!this.aussen("Aufgaben früherer Versionen schliessen")) return { closed: 0, errors: [] };
     let closed = 0; const errors = [];
     for (const row of rows) {
       if (!row.file) continue;
@@ -1085,6 +1122,7 @@ const PROC = {
     return list;
   },
   async createTodos(cfg, list, opt) {
+    if (!this.aussen("Aufgaben erstellen (" + list.length + " Dokumente)")) return { sent: 0, errors: [] };
     let sent = 0; const errors = [];
     /* Vor dem Anlegen den neusten Stand lesen und nur anlegen, was dann noch fehlt (kein Doppel aus zwei Fenstern) */
     /* opt.neu: Aufgaben werden bewusst neu angelegt (die früheren wurden geschlossen) – dann ohne diesen Abgleich */
@@ -1100,6 +1138,7 @@ const PROC = {
   /* Erste Stufe: nur wenn in den Einstellungen eingeschaltet, und nur für Lieferungen nach dem Einschalten (sonst entstünden ToDos für alles, was schon im Projekt liegt) */
   firstWanted(cfg, row) { const ab = Date.parse(cfg.notifyFirst || ""); return isFinite(ab) && !!row.file && Date.parse(row.file.modifiedOn) >= ab; },
   async notifyFirstAll(cfg, rows) {
+    if (!this.aussen("Aufgaben der ersten Stufe")) return { sent: 0, errors: [] };
     let sent = 0; const errors = [];
     for (const row of rows) {
       const p = row.proc; if (!row.file || !p || p.status !== "running" || p.index !== 0 || p.stages[0].notify || !this.firstWanted(cfg, row)) continue;
@@ -1110,6 +1149,7 @@ const PROC = {
   /* Erinnerung: Kommentar in die bestehende Aufgabe der Personen, die in der laufenden Stufe noch nicht geprüft haben. Es wird nie ein neues ToDo angelegt. */
   async remind(cfg, row, by, only) {
     const p = this.state(cfg, row), out = { sent: 0, ohne: [], errors: [] };
+    if (!this.aussen("Erinnerung zu «" + row.datei + "»")) { out.errors.push(this.einrFehler().message); return out; }
     if (p.status !== "running") return out;
     const st = p.stages[p.index], c = { todos: await this.stageTodos(st) }, an = [];
     const text = "Erinnerung: Das Modell «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + st.name + "»)." + (by ? " Erinnert von " + by + "." : "");
@@ -1142,6 +1182,7 @@ const PROC = {
     try { return await this.vote1(cfg, row, val, comment, opt); } finally { this._voting.delete(lk); }
   },
   async vote1(cfg, row, val, comment, opt) {
+    if (!this.einrMelden()) return { saved: false, cancelled: true, message: "Melden ist " + this.EINR_AB + ". Zum Ausprobieren im Testmodus als Testperson handeln." };
     if (val === "okb") val = "ok";
     const fehlt = this.voteFehlt(val, comment); if (fehlt) return { saved: false, cancelled: true, message: fehlt };
     await this.loadFrisch(3000); // neuesten Stand holen, bevor geschrieben wird (höchstens 3 Sekunden alt: das Lesen beginnt schon beim Klick)
@@ -1209,6 +1250,7 @@ const PROC = {
   /* Stufe «eine Person genügt» ist mit der eigenen Meldung erledigt: die Aufgaben aller Personen dieser Stufe schliessen (mit Kommentar für die Übrigen).
      Gelingt alles, wird es festgehalten (Ereignis «todos», wie beim Schliessen beim Öffnen), sonst holt closeDoneTodos es beim nächsten Öffnen nach. */
   async closeStageTodos(row, stageState, me) {
+    if (!this.aussen("Aufgaben der Stufe schliessen")) return;
     const ids = new Map();
     for (const e of stageState.notifies || []) { try { for (const [u, id] of Object.entries((await this.content(e)).todos || {})) ids.set(id, u); } catch (x) { /* Eintrag nicht lesbar */ } }
     if (!ids.size) return;
@@ -1224,6 +1266,7 @@ const PROC = {
 
   /* Eigenes ToDo nach der Prüfung abschliessen (wenn eines angelegt wurde) */
   async closeOwnTodo(stageState) {
+    if (!this.aussen("eigene Aufgabe schliessen")) return;
     if (!stageState.notify) return;
     /* alle eigenen Aufgaben dieser Stufe schliessen – auch eine doppelt angelegte */
     const ids = new Set(); for (const e of stageState.notifies || [stageState.notify]) { try { const id = ((await this.content(e)).todos || {})[TC.user.id]; if (id) ids.add(id); } catch (x) { /* Eintrag nicht lesbar */ } }
@@ -1257,7 +1300,7 @@ const PROC = {
     return (p.stages[p.index] || {}).name || null;
   },
   /* Eine Kennung an einer Datei setzen (legt die Kennung an, wenn es sie noch nicht gibt) */
-  async tagSet(text, id) { const t = await this.tagEnsure(text); return this.tagObjs(t.id, "POST", [id]); },
+  async tagSet(text, id) { if (!this.aussen("Kennung «" + text + "» setzen")) return null; const t = await this.tagEnsure(text); return this.tagObjs(t.id, "POST", [id]); },
   /* Kennung zu einer Bezeichnung liefern und – wenn es sie noch nicht gibt – EINMAL anlegen. Je Bezeichnung läuft nur ein Anlegen aufs Mal (Warteschlange): Werden PDF, DWG und ABS
      gleichzeitig abgegeben, legt die erste Datei die Kennung an, die anderen nehmen dieselbe. Früher legten alle gleichzeitig an; nur die erste Anlage gelang, die anderen wichen
      auf eine andere Schreibweise aus («Index A» und «Index_A»).
@@ -1281,6 +1324,7 @@ const PROC = {
   },
   /* Kennungen mit diesen Bezeichnungen von einer Datei entfernen (was nicht gesetzt ist, wird übergangen) */
   async tagUnset(texts, id) {
+    if (!this.aussen("Kennungen entfernen")) return null;
     const all = await this.tagList(), vars = texts.flatMap(t => this.tagVariants(t));
     await Promise.all(all.filter(t => vars.includes(String(t.label))).map(async t => { try { await TC.rest("tags/" + encodeURIComponent(t.id) + "/objects", { method: "DELETE", body: [{ id, objectType: "FILE" }] }); } catch (e) { /* war nicht gesetzt */ } }));
   },
@@ -1320,6 +1364,7 @@ const PROC = {
   },
   /* Gleicht die Kennungen der übergebenen Modelle ab. Gibt einen kurzen Hinweistext zurück (leer, wenn alles in Ordnung oder ausgeschaltet). */
   async syncTags(cfg, rows) {
+    if (!this.aussen("Kennungen abgleichen (" + rows.length + " Dokumente) – werden beim Start gesetzt")) return "";
     if (!cfg.tags) return "";
     this.tagChanges = 0; this.tagError = ""; let gemerkt = false;
     try {
@@ -1402,6 +1447,7 @@ const PROC = {
     return cur.id;
   },
   async copyRow(cfg, row) {
+    if (!this.aussen("Kopie von «" + row.datei + "»")) throw this.einrFehler("Bereitstellen");
     const t = this.copyTarget(cfg, row.file.parentId, row.file.path); if (!t) throw new Error("Kein Zielordner gewählt.");
     if (row.file.parentId === t.id) throw new Error("Quelle und Ziel sind derselbe Ordner.");
     const parentId = t.id || await this.ensureFolder(cfg, t.path);
@@ -1427,7 +1473,9 @@ const PROC = {
   /* Bis wann die laufende Stufe geprüft sein soll (Zeitstempel) – null, wenn nichts läuft */
   stageDue(row) {
     const p = row.proc; if (!p || p.status !== "running" || !row.file) return null;
-    const st = p.stages[p.index], begin = p.index > 0 ? p.stages[p.index - 1].doneTs : Math.max(Date.parse(row.file.modifiedOn), (p.abg && p.abg.since) || 0);
+    if (this.einrichtung) return null; /* in der Einrichtung laufen keine Fristen */
+    /* Fristen laufen frühestens ab dem Start der Extension (cfg.gestartet): wer beim Start schon wartet, hat ab dann die volle Frist */
+    const st = p.stages[p.index], begin = Math.max(p.index > 0 ? p.stages[p.index - 1].doneTs : Math.max(Date.parse(row.file.modifiedOn), (p.abg && p.abg.since) || 0), this.startTs || 0);
     return isFinite(begin) ? begin + (st.frist || 7) * 864e5 : null;
   },
   isLate(row) { const d = this.stageDue(row); return d !== null && Date.now() > d; },

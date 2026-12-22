@@ -745,3 +745,14 @@ details.aboff summary{cursor:pointer;color:var(--mut)}details.aboff ul{margin:4p
 @media (max-width:560px){.abk{padding:8px 10px}table.abdl td:nth-child(3){display:none}.abkh b{font-size:13.5px}}
 table.abdl button.lk.det{color:var(--ink);text-decoration:none;text-align:left}table.abdl button.lk.det:hover{text-decoration:underline}table.abdl tr.abdone button.lk.det{color:var(--mut)}
 table.abdl td.abdn{width:40%}table.abdl td.act button{white-space:nowrap}
+/* Einrichtungsmodus: gelber Balken, Seite ohne Zugang, Kapitel «Start», Gruppen in der Navigation der Einstellungen, Leiste «gespeichert» */
+.einrbar{background:#FFF4C2;border:1px solid #E0B960;border-radius:6px;padding:5px 10px;margin:6px 0;font-size:13px}.einrbar[hidden]{display:none}
+.einrpage{max-width:520px;margin:40px auto;text-align:center;padding:24px 18px;border:1px solid var(--line);border-radius:10px;background:#fff}.einrpage h2{margin:6px 0 8px}.einrpic{font-size:34px;margin:0;color:var(--mut)}
+#setNav .sngr{font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.03em;margin:12px 2px 6px}#setNav .sngr:first-child{margin-top:0}
+#setNav .navlk{display:block;margin:2px 4px 6px;font-size:13px}
+#setNav .snprog{border:1px solid #E0B960;background:#FFF8E1;border-radius:8px;padding:8px 10px;margin-bottom:8px}#setNav .snbar{display:block;height:6px;border-radius:3px;background:#EADDB5;overflow:hidden;margin-top:6px}#setNav .snbar i{display:block;height:100%;background:var(--ok)}
+.startl{list-style:none;padding:0;margin:0}.startl li{display:grid;grid-template-columns:26px 1fr auto;gap:8px;align-items:start;padding:7px 0;border-bottom:1px solid var(--line)}.startl li:last-child{border-bottom:0}
+.startl .ic{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;background:#E5E5EA}.startl li.ok .ic{background:var(--ok);color:#fff}.startl li.miss .ic{background:#FBF3E0;color:var(--wait);border:1px solid #CC8400}
+.startdlg ul{padding-left:20px}.startdlg li{margin:4px 0}
+.savebar.saveok{background:#F2F7F3;border-color:#B8D8C2;box-shadow:none;color:var(--ok)}
+@media(max-width:860px){.startl li{grid-template-columns:26px 1fr}.startl li>button{grid-column:2;justify-self:start}}

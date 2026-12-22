@@ -144,7 +144,8 @@ const PLAN = {
   /* Alles laden, was der Freigabestand braucht (für das Viewer-Panel) */
   async loadContext(onStep) {
     const step = t => onStep && onStep(t);
-    step("Lese Einstellungen…"); const cfg = await TC.readJson("config.json") || {};
+    step("Lese Einstellungen…"); const roh = await TC.readJson("config.json"), cfg = roh || { zustand: "einrichtung" }; /* neues Projekt ohne Einstellungen: in der Einrichtung */
+    if (typeof PROC !== "undefined" && PROC.setZustand) PROC.setZustand(cfg); /* vor dem Lesen des Protokolls: Probe-Einträge vor dem Start zählen nicht */
     step("Lese Dateien im Projekt…"); const files = await TC.listAllFiles(null, cfg); /* nur die gewählten Ordner (Einstellungen › Ordner) */
     await PROC.loadMembers(); await PROC.load();
     let plan = null, rows = [];
