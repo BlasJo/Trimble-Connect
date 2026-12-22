@@ -756,3 +756,52 @@ table.abdl td.abdn{width:40%}table.abdl td.act button{white-space:nowrap}
 .startdlg ul{padding-left:20px}.startdlg li{margin:4px 0}
 .savebar.saveok{background:#F2F7F3;border-color:#B8D8C2;box-shadow:none;color:var(--ok)}
 @media(max-width:860px){.startl li{grid-template-columns:26px 1fr}.startl li>button{grid-column:2;justify-self:start}}
+
+/* ---- Kopf der Übersicht: Logo, Reiter und Knöpfe in einer Zeile; darunter eine dünne Zeile nur während des Ladens ---- */
+.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.ptop{flex-wrap:nowrap;gap:0 8px;margin:2px 0 8px}
+.ptop img.logo{height:22px;max-width:120px;margin:0;flex:none}
+.ptop .tabs{flex:1 1 auto;min-width:0;align-items:center}
+.ptop .tabs button[data-tab]{padding:9px 11px}
+.ptop .tabs .tset{margin-left:0}
+.ptop .hico{margin-left:auto;display:inline-flex;align-items:center;gap:2px}
+.ptop button.hb{border:0;border-radius:5px;background:none;color:var(--mut);padding:5px 8px;font-size:16px;line-height:1.2;white-space:nowrap}
+.ptop button.hb:hover:not(:disabled){background:var(--pan);color:var(--ink)}
+.ptop .tabs button.tset{border-bottom:3px solid transparent;border-radius:0;font-size:17px;padding:6px 10px}
+.ptop .tabs button.tset.on{border-bottom-color:var(--red);color:var(--ink)}
+#syncT{font-size:12px;margin-left:4px;vertical-align:1px}
+#syncT:empty{display:none}
+.subline{margin:-6px 0 6px}
+.subline #sub{min-height:0}
+.subline:has(#sub:empty){display:none}
+.okslot{height:0}
+@media(max-width:560px){.ptop img.logo{display:none}.ptop .tabs button[data-tab]{padding:8px 8px}}
+/* Menü «Darstellung ▾» */
+.dmenu{position:relative;display:inline-block}
+.darpop{position:fixed;z-index:60;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.16);padding:10px 12px;display:grid;gap:8px;min-width:240px;max-width:calc(100vw - 16px)}
+.darpop[hidden]{display:none}
+.darpop label{display:grid;gap:2px;font-size:12.5px;color:var(--mut)}
+.darpop label[hidden]{display:none}
+.darpop select{color:var(--ink);font-size:13px;padding:5px 8px;width:100%}
+.darpop #bCols{justify-self:start}
+/* Kennzahlen: eine Zeile, nur was Aufmerksamkeit braucht, dazu «x von n freigegeben» */
+#kpis .kpi.sum{background:#fff;border-color:var(--line)}
+#kpis .kpi.att:not(.on){border-color:#CC8400;background:#FAEFD6}
+#kpis .kpi.att.bad:not(.on){border-color:#E9A3B4;background:#FBE3E9}
+/* Spalte «Stand» und Version unter dem Dateinamen */
+.dver{font-size:12px;color:var(--mut);margin-top:1px;white-space:normal}
+.dver .pill{font-size:11px}
+.stc .sts{display:block;font-size:12px;color:var(--mut);margin-top:2px;white-space:normal}
+.stc .sts .lt{color:var(--bad);font-weight:600}
+#tPlan tbody tr.clk:focus-visible{outline:2px solid var(--red);outline-offset:-2px}
+/* Meine Aufgaben: ein Hauptknopf oben, ruhige Knöpfe je Zeile */
+.minehead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 10px}
+.minehead #mineLead{margin:0;flex:1 1 280px}
+#tMine td.mdok{white-space:normal;overflow-wrap:anywhere}
+#tMine .msub{font-size:12px;color:var(--mut);margin-top:2px}
+#tMine td.act{text-align:right;white-space:nowrap}
+#tMine tr.clk:focus-visible{outline:2px solid var(--red);outline-offset:-2px}
+#mineAb{margin-top:12px}
+.repk.s{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px}.repk.s .kpi{padding:6px 12px}.repk.s .kpi b{font-size:18px}
+#tMine th.mcb,#tMine td.mcb{width:30px;padding-right:0}
+@media(max-width:560px){#tMine th,#tMine td{padding-left:6px;padding-right:6px}#tMine td.nw{white-space:normal;width:84px}#tMine td.nw .pill{white-space:normal;display:inline-block;line-height:1.25}}

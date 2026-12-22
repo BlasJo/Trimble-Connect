@@ -1,28 +1,30 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Prüfung &amp; Freigabe</title><script>var V = new URLSearchParams(location.search).get("v") || Date.now(); document.write('<link rel="stylesheet" href="../shared/style.css?v=' + V + '">');</script></head><body><main class="wide">
-<div class="top">
-  <div><h1>Prüfung &amp; Freigabe</h1><span class="mut small" id="sub">Verbinde mit Trimble Connect…</span></div>
-  <div class="okslot"><div class="okbar" id="okBar" role="status" aria-live="polite" hidden></div></div>
-  <div class="btns" style="margin:0 0 0 auto;align-items:center"><button id="bRefresh" class="sm" disabled title="Dateien, Modellplan und Prüfstand neu einlesen">↻ Aktualisieren</button><button id="bPop" class="sm" disabled title="Diese Seite in einem eigenen, verschiebbaren Fenster öffnen">⧉ Eigenes Fenster</button><img class="logo" src="../logo.png" alt="Logo" onerror="this.remove()"></div>
-</div>
+<h1 class="sr-only">Prüfung &amp; Freigabe</h1>
+<div class="tabrow ptop"><img class="logo" src="../logo.png" alt="" onerror="this.remove()"><div class="tabs" role="tablist" aria-label="Bereiche">
+  <button data-tab="mine">Meine Aufgaben <span id="nMine" class="badge" hidden></span></button><button data-tab="plan" class="on">Alle Dokumente</button><button data-tab="abg" hidden>Abgaben <span id="nAbg" class="badge" hidden></span></button><button data-tab="extra">Hinweise <span id="nExtra" class="badge" hidden></span></button>
+  <span class="hico"><button id="bRefresh" class="hb" type="button" disabled title="Dateien, Modellplan und Prüfstand neu einlesen" aria-label="Aktualisieren">↻<span id="syncT"></span></button><button id="bPop" class="hb" type="button" disabled title="Eigenes Fenster: diese Seite in einem eigenen, verschiebbaren Fenster öffnen" aria-label="Eigenes Fenster">⧉</button></span><button data-tab="set" class="tset hb" title="Einstellungen" aria-label="Einstellungen">⚙</button>
+</div></div>
+<div class="subline"><span class="mut small" id="sub" role="status">Verbinde mit Trimble Connect…</span></div>
+<div class="okslot"><div class="okbar" id="okBar" role="status" aria-live="polite" hidden></div></div>
 <div class="warn" id="err" hidden></div>
 <div class="warn" id="testBar" hidden></div>
 <div class="einrbar" id="einrBar" hidden></div>
-<div class="tabrow"><div class="tabs" role="tablist">
-  <button data-tab="mine">Meine Aufgaben <span id="nMine" class="badge" hidden></span></button><button data-tab="plan" class="on">Alle Dokumente</button><button data-tab="abg" hidden>Abgaben <span id="nAbg" class="badge" hidden></span></button><button data-tab="extra">Hinweise <span id="nExtra" class="badge" hidden></span></button>
-  <button data-tab="set" class="tset">⚙ Einstellungen</button>
-</div></div>
 <section id="tab-plan">
 <div id="ordHint" hidden></div>
 <div class="viewrow" id="viewRow" hidden><span class="phl">Ansicht</span><span class="seg" id="modeSeg" role="group" aria-label="Ansicht wechseln"></span></div>
 <div id="mList">
-  <div class="kpirow"><div class="kpis" id="kpis"></div><div class="kpis right" id="phases" aria-label="Dokumente je Phase – Klick filtert die Liste"></div></div>
+  <div class="kpirow"><div class="kpis" id="kpis" role="group" aria-label="Kennzahlen – Klick filtert die Liste"></div><div id="phases" hidden></div></div>
   <div class="filters">
-    <select id="fDue" aria-label="Massgebender Termin" hidden></select><select id="fVer" aria-label="Versionen" title="Welche früheren Versionen eines Dokuments in der Zeile «Früher:» erscheinen"><option value="all">Frühere Versionen: alle</option><option value="rel">Frühere Versionen: nur vorgemerkte, abgegebene</option><option value="cur">Frühere Versionen: keine</option></select><select id="fAbgSp" aria-label="Darstellung der Abgaben" title="Abgaben in einer Spalte als kleiner Zeitstrahl oder je Abgabe eine eigene Spalte. Die Wahl wird für dich gemerkt." hidden><option value="eins">Abgaben: in einer Spalte</option><option value="je">Abgaben: je Spalte</option></select>
-    <button id="abDue" class="sm abdue" hidden title="Für dieses Paket ist der Stichtag erreicht und es sind Dokumente bereit. Klick filtert die Liste nach dem Paket."></button><input type="search" id="fQ" placeholder="Suche (Dateiname, Kürzel …)" aria-label="Suche"><button id="fReset" class="sm" hidden title="Suche, Spaltenfilter und die Auswahl über die Kacheln aufheben">Filter zurücksetzen</button>
+    <button id="abDue" class="sm abdue" hidden title="Für dieses Paket ist der Stichtag erreicht und es sind Dokumente bereit. Klick filtert die Liste nach dem Paket."></button><input type="search" id="fQ" placeholder="Suche (Dateiname, Kürzel …)" aria-label="Suche"><button id="fReset" class="sm" hidden title="Suche, Spaltenfilter und die Auswahl über die Kacheln aufheben">Filter zurücksetzen</button><span class="dmenu"><button id="bDar" class="sm" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="darPop" title="Frühere Versionen, Abgaben, Termin und Spalten. Die Wahl wird für dich gemerkt.">Darstellung ▾</button><div id="darPop" class="darpop" role="dialog" aria-label="Darstellung" hidden>
+      <label id="lDue" hidden><span>Massgebender Termin</span><select id="fDue" aria-label="Massgebender Termin" hidden></select></label>
+      <label><span>Frühere Versionen</span><select id="fVer" aria-label="Frühere Versionen" title="Welche früheren Versionen eines Dokuments in der Zeile «Früher:» erscheinen"><option value="all">alle</option><option value="rel">nur vorgemerkte, abgegebene</option><option value="cur">keine</option></select></label>
+      <label id="lAbgSp" hidden><span>Abgaben</span><select id="fAbgSp" aria-label="Darstellung der Abgaben" title="Abgaben in einer Spalte als kleiner Zeitstrahl oder je Abgabe eine eigene Spalte" hidden><option value="eins">in einer Spalte</option><option value="je">je Spalte</option></select></label>
+      <button id="bCols" class="sm" type="button" title="Spalten der Tabelle ein- und ausblenden. Breite ändern: am rechten Rand eines Spaltentitels ziehen. Beides wird für dich in diesem Browser gespeichert.">Spalten wählen …</button>
+    </div></span>
     <span id="count" hidden></span><button id="bPick" class="sm" hidden></button>
-    <span class="fr"><span class="mut small" id="copyMsg"></span><button id="bRemind" class="sm" hidden title="Wähle, wer eine Erinnerung erhält. Sie wird als Kommentar in die bestehende Aufgabe der Person geschrieben.">Prüfende erinnern …</button><button id="bFit" class="sm" hidden title="Du hast Spaltenbreiten von Hand verändert. Klick passt alle Spalten wieder automatisch ein.">⇔ Einpassen</button><button id="bCols" class="sm" title="Spalten der Tabelle ein- und ausblenden. Breite ändern: am rechten Rand eines Spaltentitels ziehen. Beides wird für dich in diesem Browser gespeichert.">Spalten wählen …</button><button id="bCopy" class="sm" hidden>Freigegebene bereitstellen …</button></span>
+    <span class="fr"><span class="mut small" id="copyMsg"></span><button id="bRemind" class="sm" hidden title="Wähle, wer eine Erinnerung erhält. Sie wird als Kommentar in die bestehende Aufgabe der Person geschrieben.">Prüfende erinnern …</button><button id="bFit" class="sm" hidden title="Du hast Spaltenbreiten von Hand verändert. Klick passt alle Spalten wieder automatisch ein.">⇔ Einpassen</button><button id="bCopy" class="sm" hidden>Freigegebene bereitstellen …</button></span>
   </div>
   <div id="abBar" class="abact" hidden></div>
   <div class="tblwrap planwrap"><table id="tPlan"></table></div>
@@ -33,7 +35,7 @@
 <div id="mPers" hidden></div>
 </section>
 <section id="tab-abg" hidden><p class="small mut abglead">Ein Paket sind alle Dokumente mit derselben Abgabe und demselben Termin im Modellplan. Vorgemerkt wird die erste freigegebene Version.</p><div id="abgBox"></div></section>
-<section id="tab-mine" hidden><p id="mineLead"></p><div id="mineWahl" class="hint minew" hidden></div><div id="mineRej" class="minerej" hidden></div><div id="mineRm" class="hint minerm" hidden></div><div id="mineAb" class="hint" hidden></div><div id="mineBar" class="minebar" hidden></div><div class="tblwrap" style="min-height:0"><table id="tMine"></table></div></section>
+<section id="tab-mine" hidden><div class="minehead"><p id="mineLead"></p><button id="mineFirst" class="pri" hidden></button></div><div id="mineWahl" class="hint minew" hidden></div><div id="mineRej" class="minerej" hidden></div><div id="mineRm" class="hint minerm" hidden></div><div id="mineBar" class="minebar" hidden></div><div class="tblwrap" style="min-height:0"><table id="tMine"></table></div><div id="mineAb" class="hint" hidden></div></section>
 <section id="tab-extra" hidden><div class="htabs" role="tablist" aria-label="Hinweise" id="hTabs"><button role="tab" data-htab="extra" id="htExtra" aria-controls="secExtra">Nicht im Modellplan <span id="cExtra"></span></button><button role="tab" data-htab="dup" id="htDup" aria-controls="secDup">Doppelablagen <span id="cDup"></span></button><button role="tab" data-htab="bcf" id="htBcf" aria-controls="secBcf">BCF ohne Zuordnung <span id="cBcf"></span></button></div>
 <div id="secExtra" role="tabpanel" aria-labelledby="htExtra" hidden><p class="hlead">Diese Dateien liegen im Projekt, stehen aber nicht im Modellplan. <button class="hinfo" aria-expanded="false" aria-controls="hmExtra" title="Mehr dazu" aria-label="Mehr dazu">ⓘ</button></p><div class="hmore" id="hmExtra" hidden>Was nicht stört, kannst du ignorieren – einzeln oder mehrere angekreuzt. Das gilt für alle im Projekt: Die Datei verschwindet aus der Liste und zählt nicht mehr in der roten Zahl. An der Datei ändert sich nichts. Unter «ignorierte Dateien zeigen» lässt sie sich wieder zeigen. Ignorieren darf, wer diese Liste sieht.</div><div class="hbar" id="hbExtra" hidden></div><div id="tExtra" class="hlist"></div></div>
 <div id="secDup" role="tabpanel" aria-labelledby="htDup" hidden><p class="hlead">Diese Dateien liegen mehrfach im Projekt. <button class="hinfo" aria-expanded="false" aria-controls="hmDup" title="Mehr dazu" aria-label="Mehr dazu">ⓘ</button></p><div class="hmore" id="hmDup" hidden>Massgebend ist jeweils die neueste Datei. Wer die Berechtigung «Doppelablagen löschen» hat, kann hier löschen: die ältere direkt, die neuere erst nach einer zusätzlichen Rückfrage (unter «…»). Gelöschte Dateien liegen danach im Papierkorb des Projekts.</div><div id="tDup" class="hlist"></div></div>
