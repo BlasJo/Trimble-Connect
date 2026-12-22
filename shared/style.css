@@ -158,13 +158,6 @@ table.edt th{white-space:nowrap}table.edt select{min-width:74px}table.edt input.
 /* Übersicht: fester Tabellenkopf mit Gruppen- und Filterzeile, Spaltenfilter, Knöpfe rechts */
 #tPlan thead{position:sticky;top:0;z-index:2}#tPlan thead th{position:static;background:var(--pan)}
 #tPlan th.gh{text-align:center;border-bottom:1px solid var(--line);border-left:1px solid var(--line)}
-#tPlan th.cf{padding:3px 4px;font-weight:400}#tPlan th.cf span{display:flex;gap:2px;min-width:74px}
-#tPlan th.cf input{flex:1;min-width:0;width:100%;font:inherit;font-size:12px;padding:3px 5px;border:1px solid var(--line);border-radius:4px;background:#fff}
-#tPlan th.cf button[data-cfop]{flex:none;min-width:24px;padding:0 4px;font-size:12px;line-height:1;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--mut)}
-#tPlan th.cf button[data-cfop].on{color:var(--red);border-color:var(--red);font-weight:700}
-.cfmenu{position:absolute;z-index:50;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.18);padding:4px;display:grid;min-width:180px}
-.cfmenu button{border:0;background:none;text-align:left;padding:5px 8px;border-radius:4px;font-size:13px;display:flex;gap:8px}.cfmenu button span{width:22px;color:var(--mut);text-align:center}
-.cfmenu button:hover{background:var(--pan)}.cfmenu button.on{font-weight:700}
 .filters .fr{margin-left:auto;display:flex;gap:8px;align-items:center}
 .zcard{border:1px solid var(--line);border-radius:6px;padding:8px 12px 10px;margin:0 0 10px}.zcard legend{font-weight:600;padding:0 6px}
 /* Panel «Prüfung»: schlanker Kopf */
@@ -256,7 +249,7 @@ table.artm tr.base td{background:#fffbe8}table.artm td.na,table.artm th.na{backg
 #kpis .kpi.on,#phases .pipe .kpi.on,#phases .att .kpi.on{background:var(--sel);border-color:var(--red);color:var(--ink)}#phases .pipe .kpi.on b,#phases .pipe .kpi.on span{color:inherit!important}
 #kpis .kpi[data-zero]:not(.on) span,#phases .kpi[data-zero]:not(.on) span,#phases .kpi[data-zero]:not(.on) b{color:var(--mut)}
 #phases .att .kpi:not([data-zero]):not(.on){border-color:#CC8400;background:#FAEFD6}
-#bFilt.on{border-color:var(--red);color:var(--red-dark);font-weight:600}button.warnb{border-color:#CC8400;background:#FAEFD6}
+button.warnb{border-color:#CC8400;background:#FAEFD6}
 tr.clk{cursor:pointer}tr.clk:hover td{background:#FAFAFC}
 #tPlan td.act,#tPlan thead tr:first-child th:last-child{position:sticky;right:0;background:#fff;box-shadow:-6px 0 6px -6px #0003}#tPlan thead tr:first-child th:last-child{background:var(--pan);z-index:2}tr.clk:hover td.act{background:#FAFAFC}
 #tMine{min-width:0}#tMine td{padding:8px 8px;vertical-align:middle}
@@ -334,13 +327,13 @@ table.abt{width:100%}table.abt td.act{text-align:right;white-space:nowrap}table.
 
 /* V86: Übersicht eingepasst, Spalten abwechselnd fein getönt, Breite ziehbar */
 #tPlan{table-layout:fixed;width:100%;min-width:1000px}
-#tPlan td,#tPlan th{white-space:normal;overflow-wrap:break-word}#tPlan td.nw{white-space:normal}#tPlan td.dt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#tPlan th.cf span{min-width:0}#tPlan th.cf{overflow:hidden}#tPlan thead tr:first-child th{hyphens:auto;position:sticky}
+#tPlan td,#tPlan th{white-space:normal;overflow-wrap:break-word}#tPlan td.nw{white-space:normal}#tPlan td.dt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#tPlan thead tr:first-child th{hyphens:auto;position:sticky}
 #tPlan .pill,#tPlan .abl,#tPlan .ab{white-space:normal}#tPlan td.act{white-space:nowrap;text-align:right}
 #tPlan tbody td.zb{background:#F8F8FA}#tPlan thead th:nth-child(even){background:#ECECF1}
 #tPlan td.act,#tPlan thead tr:first-child th:last-child{right:auto;box-shadow:none}#tPlan td.act{position:static}#tPlan tbody td.act:not(.zb){background:#fff}
 tr.clk:hover td{background:#F3F3F7}#tPlan tbody tr.clk:hover td.zb{background:#EFEFF3}
 #tPlan th .rz{position:absolute;top:0;right:-4px;width:9px;height:100%;cursor:col-resize;z-index:3}#tPlan th .rz:hover,body.colrz #tPlan th .rz:hover{background:linear-gradient(90deg,transparent 3px,var(--red) 3px,var(--red) 6px,transparent 6px)}
-body.colrz{cursor:col-resize;user-select:none}#tPlan th.cf input{min-width:0;width:100%}
+body.colrz{cursor:col-resize;user-select:none}
 .abz{color:#1c4f86;font-weight:600;white-space:nowrap}.abn td,.abn th{font-size:13px}.abwarn{border-left:5px solid #E6A23C;margin:6px 0}
 #fVer{max-width:230px}
 /* Zeile «Früher:» unter einem Dokument: frühere Versionen in einer niedrigen Zeile, Einträge zum Anklicken (→ Zeitstrahl) */
@@ -351,7 +344,7 @@ body.colrz{cursor:col-resize;user-select:none}#tPlan th.cf input{min-width:0;wid
 /* Sammelspalte «Abgaben»: kleiner Zeitstrahl je Dokument (Punkte in der Reihenfolge der Abgaben; Linie grün bis zur letzten Abgabe) */
 #tPlan .as{min-width:0}#tPlan .asl{list-style:none;display:flex;margin:0;padding:0 0 2px;overflow-x:auto;scrollbar-width:thin}
 #tPlan .asp{flex:1 0 70px;min-width:70px;max-width:120px;position:relative;text-align:center;display:flex;flex-direction:column;align-items:center}
-#tPlan .asp::before,#tPlan .asp::after{content:"";position:absolute;top:9px;border-top:2px solid #C7C7CC}#tPlan .asp::before{left:0;right:50%}#tPlan .asp::after{left:50%;right:0}
+#tPlan .asp::before,#tPlan .asp::after{content:"";position:absolute;top:23px;border-top:2px solid #C7C7CC}#tPlan .asp::before{left:0;right:50%}#tPlan .asp::after{left:50%;right:0}
 #tPlan .asp:first-child::before,#tPlan .asp:last-child::after{display:none}#tPlan .asp.gl::before,#tPlan .asp.gr::after{border-top-color:var(--ok)}
 #tPlan .asb{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;width:100%;min-width:0;border:0;background:none;padding:1px 2px;font:inherit;font-size:11px;line-height:1.25;border-radius:5px;cursor:pointer;color:inherit}
 #tPlan .asb:hover{background:var(--pan)}#tPlan .asb:focus-visible{outline:2px solid var(--pri,#0063A3)}
@@ -359,6 +352,7 @@ body.colrz{cursor:col-resize;user-select:none}#tPlan th.cf input{min-width:0;wid
 #tPlan .as-ok .asd{background:var(--ok);border:2px solid var(--ok)}#tPlan .as-wait .asd{border:2.5px solid #E6A23C;background:#fff}
 #tPlan .as-best .asd,#tPlan .as-ueb .asd{background:#AEAEB2;border:2px solid #AEAEB2}#tPlan .as-aus .asd{background:#F2F2F7;border:2px solid #D1D1D6}#tPlan .as-late .asd{border-color:var(--bad)}
 #tPlan .asn{font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tPlan .as-aus .asn{text-decoration:line-through;color:var(--mut);font-weight:500}#tPlan .as-ueb .asn,#tPlan .as-best .asn{color:var(--mut)}
+#tPlan .asdt{height:13px;line-height:13px;font-size:10.5px;color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}#tPlan .as-rej .asd,#tPlan .as-late .asd{border-color:var(--bad)}
 #tPlan .asx{white-space:nowrap;color:var(--mut)}#tPlan .as-ok .asx{color:#1d7a3e}#tPlan .as-wait .asx{color:#8A5A00}#tPlan .asx.bad{color:var(--bad);font-weight:600}
 #tPlan .asw{position:relative;z-index:1;border:0;background:none;color:#9a5400;padding:0 5px;font-size:12px;line-height:1.1;cursor:pointer;border-radius:4px}#tPlan .asw:hover{background:#FAEFD6}
 #tPlan .asgo{margin-top:3px}#tPlan .asgo button{white-space:normal;text-align:left}
@@ -585,7 +579,7 @@ dialog.bcfdiag{width:min(980px,94vw)}
 /* «Alle Dokumente», feste Spalte «Dokument»: deckender Hintergrund, klare Kante (Linie, beim Rollen zusätzlich Schatten); seitliches Rollen rastet an den Spaltengrenzen ein,
    damit keine Spalte halb unter der festen Spalte steht (Einrastpunkt rechts der festen Spalte: scroll-padding-left aus app.js) */
 .planwrap{scroll-snap-type:x mandatory}
-#tPlan thead th{scroll-snap-align:start}#tPlan thead th.dcol,#tPlan thead tr.cfr th{scroll-snap-align:none}#tPlan thead tr:first-child th:last-child{scroll-snap-align:end}
+#tPlan thead th{scroll-snap-align:start}#tPlan thead th.dcol{scroll-snap-align:none}#tPlan thead tr:first-child th:last-child{scroll-snap-align:end}
 #tPlan td.dcol,#tPlan thead th.dcol{box-shadow:inset -1px 0 0 #C7C7CC}#tPlan td.dcol{background:#fff}#tPlan thead th.dcol{background:var(--pan)}
 .planwrap.rolled #tPlan td.dcol,.planwrap.rolled #tPlan thead th.dcol{box-shadow:inset -1px 0 0 #AEAEB2,6px 0 8px -3px rgba(0,0,0,.2)}
 #tPlan tbody tr.clk:hover td.dcol{background:#F3F3F7}
@@ -682,3 +676,18 @@ details.dweit{margin-top:14px;border-top:1px solid var(--line)}details.dweit .dw
 .ignk{background:var(--pan);padding:5px 8px;border-bottom:1px solid var(--line)}
 .hleer{margin:8px 2px}
 @media (max-width:480px){.htabs button{padding:6px 7px 5px;font-size:13px}.hrow{gap:2px 6px}}
+
+/* Spaltenfilter wie in Excel: ▾ im Spaltentitel, Liste der Werte zum Ankreuzen */
+#tPlan th .cfb{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;min-width:20px;height:20px;margin-left:3px;padding:0 3px;border:1px solid transparent;border-radius:4px;background:none;color:var(--mut);font-size:11px;line-height:1;cursor:pointer;touch-action:manipulation}
+#tPlan th .cfb::before{content:"▾"}#tPlan th .cfb:hover{background:var(--pan);border-color:var(--line)}#tPlan th .cfb:focus-visible{outline:2px solid var(--pri,#0063A3)}
+#tPlan th .cfb.on{background:var(--pri,#0063A3);border-color:var(--pri,#0063A3);color:#fff}#tPlan th .cfb.on::before{content:"▼";font-size:9px}
+@media (pointer:coarse){#tPlan th .cfb{min-width:28px;height:28px}}
+.cfdd{position:fixed;z-index:1000;display:flex;flex-direction:column;gap:6px;box-sizing:border-box;min-height:160px;background:#fff;border:1px solid #D1D1D6;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.18);padding:8px;font-size:13px;outline:none}
+.cfdd .cft{font-size:12px;color:var(--mut);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cfdd .cfq{width:100%;box-sizing:border-box;font:inherit;padding:5px 7px;border:1px solid var(--line);border-radius:5px}
+.cfdd .cfl{flex:1 1 auto;min-height:60px;overflow:auto;border:1px solid var(--line);border-radius:5px;padding:2px 0;overscroll-behavior:contain}
+.cfdd .cfl label{display:flex;align-items:center;gap:6px;padding:3px 8px;cursor:pointer;min-height:24px}.cfdd .cfl label[hidden]{display:none}.cfdd .cfl label:hover{background:var(--pan)}
+.cfdd .cfl label span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cfdd .cfl label small{color:var(--mut);font-variant-numeric:tabular-nums}
+.cfdd .cfl .cfa{border-bottom:1px solid var(--line);font-weight:600}.cfdd .cfl input{margin:0;flex:none;width:16px;height:16px}.cfdd .cfl p{margin:6px 8px}
+.cfdd .cfk{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.cfdd .cfk .sp{flex:1}
+@media (pointer:coarse){.cfdd .cfl label{min-height:36px}.cfdd .cfl input{width:20px;height:20px}}
