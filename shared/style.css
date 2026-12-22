@@ -358,8 +358,7 @@ body.colrz{cursor:col-resize;user-select:none}
 #tPlan .asgo{margin-top:3px}#tPlan .asgo button{white-space:normal;text-align:left}
 #abPop{position:fixed;z-index:1000;background:#fff;border:1px solid #D1D1D6;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.16);padding:8px 10px;font-size:12px;line-height:1.45;color:#1d1d1f}
 #tPlan .vfi .pill{font-size:10.5px;padding:0 6px;line-height:1.5}#tPlan .abv{color:#55555a;font-weight:600;white-space:nowrap}
-.abact{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;background:#1c1c1e;color:#fff;border-radius:8px;padding:9px 12px;margin:0 0 8px;font-size:13px}.abact>span{opacity:.85}.abact .abprog{opacity:1;display:inline-flex;align-items:center;gap:8px}.abact .sp{flex:1}.abact label{display:inline-flex;gap:5px;align-items:center}.abact button{color:#1c1c1e;background:#fff;border-color:#fff}.abact button.pri{background:var(--red);border-color:var(--red);color:#fff}.abact button:disabled{opacity:.5}.abact .abbar{background:#48484a}
-#tPlan td.act button+button{display:block;margin:4px 0 0 auto}#tPlan .abcb{vertical-align:-2px;margin:0 4px 0 0}button.abdue{border-color:#CC8400;background:#FFF4D6}
+#tPlan td.act button+button{display:block;margin:4px 0 0 auto}
 .vote .abdb{grid-column:1/-1;text-align:right}.vote .abdb+.abdb{margin-top:-2px}
 .abfor{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin-top:8px}.abfor button{text-align:left;white-space:normal;padding:8px 10px;font-weight:400;line-height:1.35}.abfor button b{font-weight:700}.minew{border-left:5px solid #E6A23C;margin:0 0 10px}.minew .mw{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:5px 0;border-top:1px solid var(--line);margin-top:6px}
 dialog.ovr{max-width:640px;border-top:6px solid #E6A23C}dialog.ovr.f2{border-top-color:var(--bad)}dialog.ovr .lab{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin:12px 0 4px}dialog.ovr select,dialog.ovr textarea{width:100%;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;box-sizing:border-box}dialog.ovr .ovrbox{background:var(--pan);border-left:5px solid #E6A23C;border-radius:6px;padding:8px 12px;font-size:13px;line-height:1.6}dialog.ovr.f2 .ovrbox{border-left-color:var(--bad)}dialog.ovr .chk1{display:flex;gap:6px;align-items:center;margin:12px 0 0}.ovrp{margin:8px 0 0}
@@ -507,7 +506,7 @@ html.vpanel{scrollbar-gutter:stable}
 .okbar[hidden]{display:none}.okbar .okic{color:var(--ok);font-weight:700}.okbar .okt{flex:1;min-width:0;overflow-wrap:anywhere;max-height:30vh;overflow:auto}.okbar .okz{color:var(--mut)}.okbar button{flex:0 0 auto;white-space:nowrap}
 /* Zeile unter dem Titel: immer gleich hoch, auch wenn sie leer ist */
 #sub{display:inline-block;min-height:1.45em}
-.abbusy{display:inline-block;color:var(--wait,#9A6400);font-weight:600}.abact .abbusy{color:#FFD479}
+.abbusy{display:inline-block;color:var(--wait,#9A6400);font-weight:600}
 h3.dlgh{font-size:13px;margin:12px 0 2px;padding-bottom:2px;border-bottom:1px solid var(--line)}h3.dlgh:first-of-type{margin-top:4px}
 /* Pflichtfeld fehlt: Feld rot umrandet, Meldung rot */
 .pfl-bad,textarea.pfl-bad,input.pfl-bad,select.pfl-bad{outline:2px solid var(--bad)!important;outline-offset:1px;border-color:var(--bad)!important;border-radius:5px}
@@ -691,3 +690,23 @@ details.dweit{margin-top:14px;border-top:1px solid var(--line)}details.dweit .dw
 .cfdd .cfl .cfa{border-bottom:1px solid var(--line);font-weight:600}.cfdd .cfl input{margin:0;flex:none;width:16px;height:16px}.cfdd .cfl p{margin:6px 8px}
 .cfdd .cfk{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.cfdd .cfk .sp{flex:1}
 @media (pointer:coarse){.cfdd .cfl label{min-height:36px}.cfdd .cfl input{width:20px;height:20px}}
+/* ---- Reiter «Abgaben»: je Paket eine Karte ---- */
+.abglead{margin:0 0 10px}
+.abhint{display:flex;flex-wrap:wrap;align-items:center;gap:4px;background:var(--pan);color:var(--ink);border-radius:6px;padding:5px 10px;margin:0 0 8px;font-size:13px}.abhint button.lk{font-weight:600}
+.abk{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:0 0 10px;background:#fff}.abk.due{border-left:4px solid var(--bad)}
+.abkh{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.abkh .sp{flex:1}.abkh b{font-size:14px}
+.abseg{display:flex;gap:2px;height:8px;border-radius:99px;overflow:hidden;margin:8px 0 4px;max-width:520px}.abseg i{display:block;min-width:4px}
+.s-done{background:var(--ok)}.s-rdy{background:#8FD1A8}.s-pruef{background:#E6A23C}.s-nicht{background:#D1D1D6}.s-leer{background:var(--pan)}
+.ableg{color:var(--mut)}.ableg i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:0}
+button.abtog{margin-top:4px;font-size:12.5px;text-decoration:none;color:var(--ink);font-weight:600}
+button.abq{background:#fff}
+table.abdl{width:100%;margin-top:6px;border-collapse:collapse;font-size:13px}table.abdl td{padding:4px 6px;border-top:1px solid var(--pan);vertical-align:middle}
+table.abdl td.abcbx{width:22px;padding-right:0}table.abdl td.act{text-align:right}table.abdl tr.abdone td{color:var(--mut)}table.abdl tr.abdone button.lk.det{color:var(--mut)}
+table.abdl td.abdn{word-break:break-word}
+.abfz{border-top:1px solid var(--line);padding:8px 2px}.abfin>summary{cursor:pointer;font-weight:600;margin:6px 0}
+.abdz{margin:0 0 6px}ul.abdl1{max-height:30vh;overflow:auto;margin:4px 0 8px;padding-left:20px}
+details.aboff summary{cursor:pointer;color:var(--mut)}details.aboff ul{margin:4px 0;padding-left:20px}
+.bcfwarn.kurz>div{margin:2px 0}
+@media (max-width:560px){.abk{padding:8px 10px}table.abdl td:nth-child(3){display:none}.abkh b{font-size:13.5px}}
+table.abdl button.lk.det{color:var(--ink);text-decoration:none;text-align:left}table.abdl button.lk.det:hover{text-decoration:underline}table.abdl tr.abdone button.lk.det{color:var(--mut)}
+table.abdl td.abdn{width:40%}table.abdl td.act button{white-space:nowrap}
