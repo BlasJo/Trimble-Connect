@@ -337,7 +337,7 @@ function abgsPunkte(r, l) {
    ohne Abgabe «keine Abgabe» (wie in der Zelle). Eine Zeile bleibt, wenn einer ihrer Werte angekreuzt ist. Sortiert nach der Reihenfolge der Abgaben. */
 const abgsVals = r => { if (r.mit) return []; const l = abgsPunkte(r).map(p => p.name + ": " + p.lab); if (linkOpen(r)) l.push("Links unvollständig"); return l.length ? l : ["keine Abgabe"]; };
 const abgsOrd = v => { const i = PROC.abgaben(S.cfg).findIndex(a => v.startsWith((a.name || "Abgabe") + ": ")); return (i < 0 ? 99 : 10 + i) + v; };
-/* Der wichtigste Knopf unter dem Strahl (gleiche Reihenfolge wie «Jetzt zu tun» im Detailfenster): Abgeben › Abgabe nachtragen › Als Ersatz abgeben › Links nachliefern; ohne Termin: «Abgeben für …» */
+/* Der wichtigste Knopf unter dem Strahl (gleiche Reihenfolge wie der Hauptknopf im Kasten oben im Detailfenster): Abgeben › Abgabe nachtragen › Als Ersatz abgeben › Links nachliefern; ohne Termin: «Abgeben für …» */
 function abgsKnopf(q) {
   if (abIsBusy(q, null)) return abBusyTxt;
   const ab = PROC.abgInfo(S.cfg, q); if (!ab) return abFreeBtn(q, (PROC.abgaben(S.cfg)[0] || {}).key, true);
@@ -2169,7 +2169,7 @@ function relBan(row, p) {
   const altAb = z === a && a.done && !isCurF(row, a.done.versionId), spaeter = ab.list.slice(ab.list.findIndex(x => x.key === a.key) + 1).some(x => x.done);
   let t = z !== a ? '<b>Für «' + esc(z.name) + '» freigegeben' + (nDone ? " und abgegeben" : ", vorgemerkt") + '.</b>' + (a.done ? '' : a.skip ? ' «' + esc(a.name) + '» ist ausgelassen.' : '')
     : '<b>Für «' + esc(a.name) + '» freigegeben' + (a.done && isCurF(row, a.done.versionId) ? " und abgegeben" : a.skip ? " («" + esc(a.name) + "» ist ausgelassen)" : a.pin && isCurF(row, a.pin.f) ? ", vorgemerkt" : "") + '.</b>';
-  if (altAb) t += ' Für «' + esc(a.name) + '» ist schon ' + esc(abVer(row, a.done.versionId, a.key)) + ' abgegeben. ' + (a.ersatz ? (S.can.kopieren ? 'Version ' + VNR(row.rev) + ' kann unter «Jetzt zu tun» <b>als Ersatz</b> abgegeben werden.' : 'Version ' + VNR(row.rev) + ' kann als Ersatz abgegeben werden (Berechtigung «Abgaben»).') : spaeter ? 'Ein Ersatz ist nicht mehr möglich, weil inzwischen eine spätere Abgabe erfolgt ist. Für eine weitere Abgabe braucht es einen neuen Termin (Index) im Modellplan.' : 'Für eine weitere Abgabe braucht es einen neuen Termin (Index) im Modellplan.');
+  if (altAb) t += ' Für «' + esc(a.name) + '» ist schon ' + esc(abVer(row, a.done.versionId, a.key)) + ' abgegeben. ' + (a.ersatz ? (S.can.kopieren ? 'Version ' + VNR(row.rev) + ' kann <b>als Ersatz</b> abgegeben werden (Knopf unten).' : 'Version ' + VNR(row.rev) + ' kann als Ersatz abgegeben werden (Berechtigung «Abgaben»).') : spaeter ? 'Ein Ersatz ist nicht mehr möglich, weil inzwischen eine spätere Abgabe erfolgt ist. Für eine weitere Abgabe braucht es einen neuen Termin (Index) im Modellplan.' : 'Für eine weitere Abgabe braucht es einen neuen Termin (Index) im Modellplan.');
   if (rest.length) t += ' ' + esc(rest.map(x => "«" + x.name + "»").join(", ")) + (rest.length === 1 ? " ist" : " sind") + ' noch offen.'; else if (!altAb) t += z.done && isCurF(row, z.done.versionId) ? ' Alle Abgaben sind damit erledigt.' : nPin ? '' : ' Weitere Abgaben sind für dieses Dokument nicht geplant.'; /* «erledigt» nur nach erfolgter Abgabe dieser Version; sonst bleibt es bei «freigegeben» */
   if (tf.length) t += ' <span class="abw">Für ' + esc(tf.map(x => "«" + x.name + "»").join(", ")) + ' fehlt der Termin im Modellplan.</span>';
   return t;
@@ -2504,10 +2504,9 @@ $("dlg").addEventListener("click", e => {
 $("dlg").addEventListener("keydown", e => { const t = e.target; if (!t.dataset || !t.dataset.dtab || !/^Arrow(Left|Right)$/.test(e.key)) return; const l = [...$("dlg").querySelectorAll("[data-dtab]")], i = l.indexOf(t), n = l[(i + (e.key === "ArrowRight" ? 1 : l.length - 1)) % l.length]; n.focus(); n.click(); e.preventDefault(); });
 /* Auf- und Zuklappen im Fenster bleibt beim Neuzeichnen erhalten */
 $("dlg").addEventListener("toggle", e => { const d = e.target; if (!d.dataset || !d.dataset.keep) return; d.open ? S.dOpen.add(d.dataset.keep) : S.dOpen.delete(d.dataset.keep); }, true);
-/* Das wichtigste, was jetzt zu tun ist: ein Knopf (oder ein kurzer Satz) */
-function jetztHtml(row, p, ab, iAm, mineV, cur) {
-  if (p.choose) return canChoose(row) ? '<span>Abgabe für Version ' + VNR(row.rev) + ' wählen – oben im Balken.</span>' : '<span class="mut">Wartet auf die Wahl der Abgabe.</span>';
-  if (iAm && !mineV) return '<span>Du prüfst in «' + esc(cur.name) + '».</span> <button type="button" class="sm" data-dgo="dForm">Zum Formular «Meine Prüfung»</button>';
+/* Das wichtigste, was an Abgaben jetzt zu tun ist: ein Knopf (oder ""). Steht als Hauptknopf im Kasten oben in der Übersicht */
+function jetztAkt(row, p, ab) {
+  if (p.choose) return "";
   if (ab && S.can.kopieren && !row.mit) {
     const go = ab.list.find(a => a.pin && !a.done && !a.skip && !a.terminFehlt && !abIsBusy(row, a.key)); if (go) return '<button class="pri" data-dabgo="' + esc(go.key) + '"' + abDis() + '>Abgeben für «' + esc(go.name) + '»</button> <span class="mut small">' + esc(abVer(row, go.pin.f)) + ' · ' + (go.termin ? 'Termin ' + fmtDate(go.termin) : 'ohne Termin') + '</span>';
     const nf = ab.list.find(a => PROC.abgNachtragFund(S.cfg, row, a)); if (nf) return '<button class="pri" data-abnach="' + esc(nf.key) + '">Abgabe «' + esc(nf.name) + '» nachtragen …</button>';
@@ -2516,49 +2515,67 @@ function jetztHtml(row, p, ab, iAm, mineV, cur) {
   }
   if (ab && p.status === "released" && ab.next && (S.can.kopieren || S.can.verwalten)) { const curA = ab.cur && ab.list.find(x => x.key === ab.cur.key);
     if (curA && curA.skip && !curA.done && ab.next.cands.some(e => isCurF(row, e.versionId))) return '<button class="pri" data-abdir="' + esc(ab.next.key) + '">Version ' + VNR(row.rev) + ' für «' + esc(ab.next.name) + '» vormerken</button>'; }
-  { const erl = PROC.erledigtDurch(p, myId()); if (erl) return '<span>' + esc(PROC.erledigtText(erl)) + '</span>'; }
-  if (p.status === "running") { const o = cur.persons.filter(u => !cur.votes[u]); return '<span class="mut">Warten auf «' + esc(cur.name) + '»' + (o.length ? ' (' + esc(o.map(shortName).join(", ")) + (cur.eine && o.length > 1 ? ' – eine Person genügt' : '') + ')' : '') + '.</span>'; }
-  return '<span class="mut">Nichts zu tun.</span>';
+  return "";
 }
+/* Kasten oben in der Übersicht: Stand der Prüfung und das, was jetzt zu tun ist (Melden, Abgeben …) – ersetzt Balken, Formular und «Jetzt zu tun».
+   Bin ich dran: Titel «Du bist dran: Stufe», Fälligkeit, zwei grosse Knöpfe «akzeptiert»/«abgelehnt» (darunter die Auswahlfelder), Bemerkung, «Melden»;
+   sonst: der Stand und ein Knopf zum Öffnen; gibt es etwas zu tun (Abgeben, Links nachliefern …), ist das der Hauptknopf. */
+const D_BEM_PLATZ = "Bemerkung (bei «abgelehnt» Pflicht)";
+function dBoxHtml(row, p, ab, iAm, mineV, cur) {
+  const me = myId(), nSt = p.stages.length, akt = jetztAkt(row, p, ab);
+  const openBtn = '<button type="button" id="' + (isPdf(row) ? 'dCmp" title="Plan ansehen, mit einer älteren Version vergleichen und prüfen (eigenes Fenster)' : 'd3d') + '">' + (row.art === "Modell" ? "Im 3D-Viewer öffnen ›" : isPdf(row) ? "Plan öffnen ›" : "Datei öffnen ›") + '</button>';
+  const open2d = row.art !== "Modell" && /\.(pdf|dwg|dxf|png|jpe?g)$/i.test(row.file.name) ? '<button type="button" class="lk small" id="d2d" title="Die Datei im 2D-Viewer von Trimble Connect öffnen (neues Fenster)">im 2D-Viewer ›</button>' : '';
+  const canRemind = S.can.verwalten && p.status === "running" && cur.persons.some(u => !cur.votes[u]);
+  const remind = canRemind ? '<button type="button" class="lk small" data-remind="1" title="Schreibt eine Erinnerung als Kommentar in die bestehende Aufgabe der Personen, die noch nicht geprüft haben. Es wird keine neue Aufgabe angelegt.">Prüfende erinnern</button>' : '';
+  const stufe = '<span class="mut small">Stufe ' + (p.index + 1) + ' von ' + nSt + '</span>';
+  let cls = "", kopf = "", sub = "", form = "";
+  if (p.choose) { const pv = p.choose.prev, can = canChoose(row);
+    kopf = '<b>Für welche Abgabe ist Version ' + VNR(row.rev) + '?</b>';
+    sub = '<span class="small">Für ' + pv.map(a => '«' + esc(a.name) + '» ist ' + esc(abVer(row, a.pin.f))).join(", ") + ' vorgemerkt, aber noch nicht abgegeben. Die Prüfung von Version ' + VNR(row.rev) + ' beginnt erst nach der Wahl.</span>' +
+      (can ? '<div class="abfor">' + p.choose.opts.map(a => '<button data-abfor="' + esc(a.key) + '"><b>' + esc(a.name) + '</b> · Termin ' + fmtDate(a.termin) + '<br><span class="small">' + (a.pin ? 'Version ' + VNR(row.rev) + ' wird für «' + esc(a.name) + '» geprüft und ersetzt nach der Freigabe ' + esc(abVer(row, a.pin.f)) + '. Bis dahin wird nichts abgegeben.' : esc(pv.map(x => abVer(row, x.pin.f) + ' bleibt für «' + x.name + '» vorgemerkt').join(", ")) + '; Version ' + VNR(row.rev) + ' läuft für «' + esc(a.name) + '».') + '</span></button>').join("") + '</div>' : '<br><span class="small">Wählen kann, wer in der ersten Stufe prüft oder die Berechtigung «Abgaben» hat.</span>'); }
+  else if (p.status === "running") { const open = cur.persons.filter(u => !cur.votes[u]).map(u => u === me ? "du" : nameOf(u)), d = PROC.stageDue(row), due = d && !(iAm && mineV) ? ' <span title="fällig bis ' + fmtDate(d) + '">' + dueTxt(row) + '</span>' : '';
+    kopf = '<b>' + (iAm ? (mineV ? "Gemeldet: " : "Du bist dran: ") : "Wartet auf ") + esc(cur.name) + '</b> ' + stufe + due;
+    const offen = open.length && !(open.length === 1 && open[0] === "du") ? 'offen: ' + esc(open.join(", ")) + (cur.eine ? ' · eine Person genügt' : '') : cur.eine && iAm && !mineV ? 'eine Person genügt' : '';
+    const erl = PROC.erledigtDurch(p, me);
+    sub = [iAm && mineV ? 'Deine Meldung: <b>' + esc(PROC.VOTES[mineV.value] || mineV.value) + '</b> · änderbar, bis alle geprüft haben' : '', offen, erl ? esc(PROC.erledigtText(erl)) : ''].filter(Boolean).map(x => '<span class="small">' + x + '</span>').join('<br>'); }
+  else if (p.nicht) { cls = "best"; kopf = '<b>Aus der Prüfung genommen.</b>'; sub = '<span class="small">Diese Version wurde bei der Einführung aus der Prüfung genommen (von ' + esc(nameOf(p.nicht.user)) + ' am ' + fmtDate(p.nicht.ts) + '). ' + esc(PROC.BEST_NICHT) + '</span>'; }
+  else if (p.status === "released") { cls = p.bestand ? "best" : "ok"; kopf = relBan(row, p); }
+  else if (p.status === "rejected") { cls = "bad"; kopf = '<b>Zurückgewiesen in «' + esc(cur.name) + '».</b>'; sub = '<span class="small">Die Prüfung beginnt wieder bei der ersten Stufe, sobald eine neue Version hochgeladen ist.</span>'; }
+  else if (p.status === "unassigned") { kopf = '<b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b>'; sub = '<span class="small">' + (S.can.verwalten ? "Unter «Weitere Aktionen › Verwalten» Personen zuweisen oder die Kürzel in den Einstellungen zuordnen." : "Bitte an die Projektadministration wenden.") + '</span>'; }
+  else { cls = "nix"; kopf = '<span class="mut">Für dieses Dokument läuft keine Prüfung.</span>'; }
+  { const erl = p.status !== "running" && PROC.erledigtDurch(p, me); if (erl) sub += (sub ? '<br>' : '') + '<span class="small">' + esc(PROC.erledigtText(erl)) + '</span>'; }
+  /* Meldeformular: die Auswahlfelder bleiben die eigentlichen Eingaben (Tastatur, Vorlesen); sie liegen unsichtbar über den grossen Knöpfen */
+  if (iAm) form = '<div class="dvf" id="dForm"><div class="vtog" role="radiogroup" aria-label="Ergebnis">' + PROC.voteWahlHtml(mineV, "d") + '</div>' +
+    '<p class="small mut" id="dWhat">' + esc(PROC.voteHint(p, mineV && mineV.value)) + '</p>' +
+    '<textarea id="dComment" rows="2" placeholder="' + esc(D_BEM_PLATZ) + '" aria-label="Bemerkung">' + esc(mineV && mineV.content && mineV.content.kommentar || "") + '</textarea>' +
+    '<div class="btns"><button class="pri" id="dVote">' + (mineV ? "Meldung ändern" : "Melden") + '</button><span class="mut small" id="dMsg"></span></div></div>';
+  const fuss = (akt ? '<div class="btns dbakt">' + (iAm ? akt.replace(/class="pri"/g, 'class=""') : akt) + '</div>' : '') + '<div class="dbf">' + openBtn + open2d + remind + '</div>';
+  return '<div class="dban dbox' + (cls ? " " + cls : "") + (iAm && !mineV ? " dran" : "") + '" id="dBox"><div class="dbh">' + kopf + (sub ? '<div class="dbs">' + sub + '</div>' : '') + '</div>' + form + fuss + '</div>';
+}
+/* Kopf des Detailfensters kurz: «Plan · V1 · 01.12. · 03_Plaene/»; die ganze Zeile steht im Tooltip und in der Übersicht (Zeile «Datei») */
+const dKurz = row => { const d = row.file.modifiedOn ? new Date(row.file.modifiedOn) : null, seg = String(row.file.path || "").split("/").filter(Boolean).pop();
+  return [row.art || "Modell", row.rev ? "V" + VNR(row.rev) : "V?", d && !isNaN(d) ? d.toLocaleDateString("de-CH", { day: "2-digit", month: "2-digit" }).replace(/\.?$/, ".") : "", seg ? seg + "/" : "/"].filter(Boolean).join(" · "); };
+const dVoll = row => [[row.objekt, row.modell, row.bauteil].filter(Boolean).join(" · "), verLbl(row, row.fassungen, row.rev) + " vom " + fmtDate(row.file.modifiedOn), "Ordner " + (row.file.path || "/"), row.begleit && row.begleit.length ? "Begleitdateien: " + row.begleit.map(f => f.name).join(", ") : ""].filter(Boolean).join(" · ");
 async function renderDetail(msg, forRow) {
   if (forRow && !detailZeigt(forRow)) { if (msg) meldung("«" + forRow.datei + "»: " + msg, MSG_ERR.test(msg) ? "err" : ""); return; }
   const row = detailRow, seq = ++detailSeq, p = row.proc = PROC.state(S.cfg, row), cur = p.stages[Math.min(p.index, p.stages.length - 1)], me = myId();
   renderDetail.last = { row, msg: msg || "" };
   await Promise.all(p.stages.flatMap(st => Object.values(st.votes).map(v => PROC.content(v))));
   const iAm = p.status === "running" && cur.persons.includes(me), mineV = iAm ? cur.votes[me] : null, nSt = p.stages.length, ab = abgOn() ? PROC.abgInfo(S.cfg, row) : null;
-  const openBtn = row.art === "Modell" ? '<button class="' + (iAm && !mineV ? "pri" : "") + '" id="d3d">' + (iAm && !mineV ? "Im 3D-Viewer prüfen ›" : "Im 3D-Viewer öffnen ›") + '</button>' : isPdf(row) ? '<button class="' + (iAm && !mineV ? "pri" : "") + '" id="dCmp" title="Plan ansehen, mit einer älteren Version vergleichen und prüfen (eigenes Fenster)">' + (iAm && !mineV ? "Plan prüfen ›" : "Plan-Vergleich öffnen ›") + '</button>' : '<button id="d3d">Datei öffnen ›</button>';
-  const open2d = row.art !== "Modell" && /\.(pdf|dwg|dxf|png|jpe?g)$/i.test(row.file.name) ? '<button id="d2d" title="Die Datei im 2D-Viewer von Trimble Connect öffnen (neues Fenster)">Im 2D-Viewer öffnen ›</button>' : '';
   /* ---- Kopf (fest) ---- */
   const same = (verLines(row)[0] || {}).same || [];
   let kopf = '<div class="top"><h2 style="margin:0">' + esc(row.datei) + '</h2><button class="sm" id="dClose">✕ Schliessen</button></div>' +
-    '<p class="mut small" style="margin:2px 0 0">' + esc([row.objekt, row.modell, row.bauteil].filter(Boolean).join(" · ")) + ' · ' + esc(verLbl(row, row.fassungen, row.rev)) + ' vom ' + fmtDate(row.file.modifiedOn) + (typeof row.file.revision === "number" ? "" : ' <span title="Trimble Connect liefert für diese Datei keine Versionsnummer. Die Extension zählt selbst; die Zahl kann vom Explorer abweichen.">ⓘ</span>') + ' · Ordner ' + esc(row.file.path || "/") + (row.begleit && row.begleit.length ? ' · Begleitdateien: ' + esc(row.begleit.map(f => f.name).join(", ")) : '') + '</p>';
+    '<p class="mut small dkurz" style="margin:2px 0 0" title="' + esc(dVoll(row)) + '">' + esc(dKurz(row)) + (typeof row.file.revision === "number" ? "" : ' <span title="Trimble Connect liefert für diese Datei keine Versionsnummer. Die Extension zählt selbst; die Zahl kann vom Explorer abweichen.">ⓘ</span>') + '</p>';
   /* Gleicher Inhalt wie eine frühere Version (alter Stand nochmals hochgeladen): erklären, warum Prüfung und Abgabe schon gelten */
   if (same.length) kopf += '<div class="hint samec"><b>Gleicher Inhalt wie Version ' + esc(same.map(VNR).join(", ")) + '.</b> <span class="small">Die Datei von Version ' + VNR(row.rev) + ' ist Bit für Bit gleich. Darum gilt, was für Version ' + esc(same.map(VNR).join(", ")) + ' geprüft, freigegeben oder abgegeben wurde, auch für diese Version – die Prüfung beginnt nicht neu.</span></div>';
   if (msg) kopf += '<div class="hint dmsg' + (MSG_ERR.test(msg) ? ' err" role="alert' : '') + '">' + esc(PLUR(msg)) + '</div>';
   /* ---- Übersicht ---- */
-  const canRemind = S.can.verwalten && p.status === "running" && cur.persons.some(u => !cur.votes[u]);
-  const remindBtn = canRemind ? '<button data-remind="1" title="Schreibt eine Erinnerung als Kommentar in die bestehende Aufgabe der Personen, die noch nicht geprüft haben. Es wird keine neue Aufgabe angelegt.">Prüfende erinnern</button>' : '';
-  let ov = "";
-  if (p.choose) { const pv = p.choose.prev, can = canChoose(row);
-    ov += '<div class="dban"><div><b>Für welche Abgabe ist Version ' + VNR(row.rev) + '?</b><br><span class="small">Für ' + pv.map(a => '«' + esc(a.name) + '» ist ' + esc(abVer(row, a.pin.f))).join(", ") + ' vorgemerkt, aber noch nicht abgegeben. Die Prüfung von Version ' + VNR(row.rev) + ' beginnt erst nach der Wahl.</span>' +
-      (can ? '<div class="abfor">' + p.choose.opts.map(a => '<button data-abfor="' + esc(a.key) + '"><b>' + esc(a.name) + '</b> · Termin ' + fmtDate(a.termin) + '<br><span class="small">' + (a.pin ? 'Version ' + VNR(row.rev) + ' wird für «' + esc(a.name) + '» geprüft und ersetzt nach der Freigabe ' + esc(abVer(row, a.pin.f)) + '. Bis dahin wird nichts abgegeben.' : esc(pv.map(x => abVer(row, x.pin.f) + ' bleibt für «' + x.name + '» vorgemerkt').join(", ")) + '; Version ' + VNR(row.rev) + ' läuft für «' + esc(a.name) + '».') + '</span></button>').join("") + '</div>' : '<br><span class="small">Wählen kann, wer in der ersten Stufe prüft oder die Berechtigung «Abgaben» hat.</span>') + '</div></div>'; }
-  else if (p.status === "running") { const open = cur.persons.filter(u => !cur.votes[u]).map(u => u === me ? "du" : nameOf(u)), d = PROC.stageDue(row);
-    ov += '<div class="dban"><div><b>' + (iAm && !mineV ? "Du bist dran: " : "Wartet auf ") + esc(cur.name) + '</b> (Stufe ' + (p.index + 1) + ' von ' + nSt + ')<br><span class="small">offen: ' + esc(open.join(", ")) + (cur.eine ? ' · eine Person genügt' : '') + (d ? ' · fällig bis ' + fmtDate(d) + ' ' + dueTxt(row) : '') + '</span></div><span class="sp"></span><div class="btns">' + openBtn + open2d + remindBtn + '</div></div>'; }
-  else if (p.nicht) ov += '<div class="dban best"><div><b>Aus der Prüfung genommen.</b><br><span class="small">Diese Version wurde bei der Einführung aus der Prüfung genommen (von ' + esc(nameOf(p.nicht.user)) + ' am ' + fmtDate(p.nicht.ts) + '). ' + esc(PROC.BEST_NICHT) + '</span></div><span class="sp"></span><div class="btns">' + openBtn + open2d + '</div></div>';
-  else if (p.status === "released") ov += '<div class="dban ' + (p.bestand ? "best" : "ok") + '"><div>' + relBan(row, p) + '</div><span class="sp"></span><div class="btns">' + openBtn + open2d + '</div></div>';
-  else if (p.status === "rejected") ov += '<div class="dban bad"><div><b>Zurückgewiesen in «' + esc(cur.name) + '».</b><br><span class="small">Die Prüfung beginnt wieder bei der ersten Stufe, sobald eine neue Version hochgeladen ist.</span></div><span class="sp"></span><div class="btns">' + openBtn + open2d + '</div></div>';
-  else if (p.status === "unassigned") ov += '<div class="dban"><div><b>Für «' + esc(cur.name) + '» ist niemand zugewiesen.</b><br><span class="small">' + (S.can.verwalten ? "Unter «Weitere Aktionen › Verwalten» Personen zuweisen oder die Kürzel in den Einstellungen zuordnen." : "Bitte an die Projektadministration wenden.") + '</span></div><span class="sp"></span><div class="btns">' + openBtn + open2d + '</div></div>';
+  let ov = dBoxHtml(row, p, ab, iAm, mineV, cur);
   /* Nicht gespeicherter Text einer abgewiesenen Meldung bleibt erhalten (im Formular, oder – wenn es das Formular nicht mehr gibt – zum Kopieren) */
   const ent = S.voteEntwurf && S.voteEntwurf.n === row.n && S.voteEntwurf.f === row.fassung ? S.voteEntwurf : (S.voteEntwurf = null);
   if (ent && ent.com && !iAm) ov += '<div class="hint"><b>Dein Text wurde nicht gespeichert.</b> Zum Kopieren:<textarea readonly rows="3" id="dEntwurf" style="width:100%;margin-top:4px">' + esc(ent.com) + '</textarea></div>';
   const checks = PROC.checksByUser(row.keys, row.fassungen), checksAlle = PROC.checksOf(row.keys, row.fassungen); /* je Stufe gilt die IDS-Prüfung, die zur Meldung in dieser Stufe gehört */
-  /* Meine Prüfung gleich unter dem Balken */
-  if (iAm) {
-    ov += '<div class="form" id="dForm"><b>Meine Prüfung · ' + esc(cur.name) + '</b>' + (mineV ? ' <span class="mut small">(bereits gemeldet, änderbar bis alle geprüft haben)</span>' : '') + '<div style="margin-top:6px">' +
-      PROC.voteWahlHtml(mineV, "d") +
-      '</div><p class="small" id="dWhat" style="margin:6px 0 0">' + esc(PROC.voteHint(p, mineV && mineV.value)) + '</p><textarea id="dComment" placeholder="' + esc(PROC.BEM_PLATZ) + '">' + esc(mineV && mineV.content && mineV.content.kommentar || "") + '</textarea><div class="btns"><button class="pri" id="dVote">Prüfung melden</button><span class="mut small" id="dMsg"></span></div></div>';
-  }
-  /* Kompakte Zeilen: Jetzt zu tun · Prüfung · BCF · Kollisionen */
+  /* Kompakte Zeilen: Prüfung · BCF · Kollisionen · Datei */
   let pz = stufenHtml(row, p, checksAlle, true);
   if (isPdf(row)) { const cm = new Map(); for (const x of PROC.cmpsOf(row.keys, row.fassungen)) cm.set(x.user, x);
     pz += '<h3>Versionsvergleich</h3>' + ([...cm.values()].reverse().map(x => '<div class="vote"><span><b>' + esc(nameOf(x.user)) + '</b> <span class="mut small">' + fmtTime(x.ts) + '</span></span><span class="pill ' + (x.diff ? "p-wait" : "p-ok") + '">' + (x.diff ? PLUR(x.diff + ' von ' + x.pages + ' Seiten mit Unterschieden') : 'keine Unterschiede') + '</span></div>').join("") || '<p class="mut small">Noch niemand hat diese Version mit einer älteren verglichen.</p>'); }
@@ -2568,11 +2585,12 @@ async function renderDetail(msg, forRow) {
     for (const chk of checks.slice().reverse()) { const c = await PROC.content(chk.event), list = (c && c.nichtBestanden) || [];
       pz += '<div class="vote"><span><b>' + esc(nameOf(chk.user)) + '</b> <span class="mut small">' + fmtTime(chk.ts) + (c && c.ids ? " · " + esc(c.ids) : "") + '</span></span><span><span class="pill ' + (chk.fail ? "p-bad" : "p-ok") + '">' + chk.pass + ' erfüllt · ' + chk.fail + ' nicht erfüllt</span> <button class="sm" data-ids="' + chk.ts + '|' + esc(chk.user) + '" title="Modell im 3D-Viewer öffnen und dieses gespeicherte Ergebnis ansehen (nur Ansicht)">Im 3D-Viewer ansehen</button></span>' +
         '<span class="c">' + (c && c.zugelassen ? c.zugelassen + ' Fehler akzeptiert' : 'keine Fehler akzeptiert') + (c && c.bauteile ? ' · ' + PLUR(c.bauteileMitFehlern + ' von ' + c.bauteile + ' Bauteilen mit Fehlern') : '') + (list.length ? '\nNicht erfüllt: ' + esc(list.slice(0, 12).map(x => x.anforderung + " (" + x.fehlerhaft + ")").join(", ")) + (list.length > 12 ? " … +" + (list.length - 12) : "") : '') + '</span></div>'; } }
-  const zeilen = [['Jetzt zu tun', jetztHtml(row, p, ab, iAm, mineV, cur), "jetzt"]];
+  const zeilen = [];
   if (p.status !== "none" || p.bestand || p.nicht) zeilen.push(['Prüfung', pruefKurz(row, p) + '<details class="zsd" data-keep="ov-stufen"' + (S.dOpen.has("ov-stufen") || p.status === "unassigned" ? " open" : "") + '><summary class="small">Stufen und Personen' + (checks.length ? ", IDS-Prüfung" : "") + '</summary>' + pz + '</details>', "pruef"]);
   { const bk = bcfKurz(row); if (bk) zeilen.push(['BCF / Rückmeldungen', bk, "bcf"]); }
   { const kh = CLASHSTATE.hinweisHtml(S.cfg, row, fmtTime, S.rows), cc = kh ? planCols().find(c => c.id === "clash") : null, kp = cc ? cc.html(row) : "";
     if (kh) zeilen.push(['Kollisionen', (kp ? kp + ' ' : '') + '<div class="small">' + kh.replace(/^<p class="clhint"><b>Kollisionsprüfung:<\/b> ?/, '<span class="clhint">').replace(/<\/p>$/, '</span>') + '</div>', "kol"]); }
+  zeilen.push(['Datei', '<span class="mut">' + esc(dVoll(row)) + '</span>', "datei"]);
   ov += '<div class="dzl">' + zeilen.map(z => '<div class="dz dz-' + z[2] + '"><div class="dzk">' + z[0] + '</div><div class="dzv">' + z[1] + '</div></div>').join("") + '</div>';
   ov += zsQuer(row, ab);
   /* Weitere Aktionen (zugeklappt): Übersteuern, Bestand, Abgabe ändern, Verwalten */
@@ -2603,9 +2621,9 @@ async function renderDetail(msg, forRow) {
   const bcf = bcfDetail(row) || '<p class="mut small">Für dieses Dokument werden keine BCF-Themen gezeigt.</p>';
   const nBcf = (() => { if (row.mit || !bcfBereit()) return null; const l = BCFSTAND.fuer(row), ko = BCFSTAND.kommentare.filter(k => k.key === row.key); return l.filter(x => !x.t.erledigt).length + ko.filter(k => !BCFSTAND.kommentarErledigt(k)).length; })();
   /* ---- Verlauf ---- */
-  const nLog = PROC.eventsOf(row).length + bcfLogEvs(row).length, lg = await logHtml(row);
+  const lg = await logHtml(row);
   const log = '<div class="zsf logf" role="group" aria-label="Filter">' + LOG_F.filter(([k]) => !k || lg.includes('data-k="' + k + '"')).map(([k, t]) => '<button type="button" class="sm' + (S.logF === k ? " on" : "") + '" data-logf="' + k + '" aria-pressed="' + (S.logF === k) + '">' + t + (k ? ' <span class="mut">' + (lg.split('data-k="' + k + '"').length - 1) + '</span>' : '') + '</button>').join("") + '<span class="sp"></span><span class="mut small">neuste zuoberst</span></div>' + lg + '<button type="button" class="lk small" id="logMehr" hidden></button><p class="mut small" id="logLeer" hidden>Keine Einträge für diesen Filter.</p>';
-  const tabs = '<div class="dtabs" role="tablist">' + D_TABS.map(([k, t]) => '<button type="button" role="tab" data-dtab="' + k + '" aria-controls="dPn-' + k + '">' + t + (k === "zs" ? ' <span class="dtn">' + zl.length + '</span>' : k === "bcf" ? (nBcf === null ? '' : ' <span class="dtn' + (nBcf ? " off" : "") + '">' + nBcf + ' offen</span>') : k === "log" ? ' <span class="dtn">' + nLog + '</span>' : '') + '</button>').join("") + '</div>';
+  const tabs = '<div class="dtabs" role="tablist">' + D_TABS.map(([k, t]) => '<button type="button" role="tab" data-dtab="' + k + '" aria-controls="dPn-' + k + '">' + t + (k === "bcf" && nBcf ? ' <span class="dtn off">' + nBcf + ' offen</span>' : '') + '</button>').join("") + '</div>';
   const h = '<div class="dkopf">' + kopf + tabs + '</div><div class="dpane" id="dPane"><section class="dpn" id="dPn-ov" data-pane="ov" role="tabpanel">' + ov + '</section><section class="dpn" id="dPn-zs" data-pane="zs" role="tabpanel"><div id="dZs">' + zs + '</div></section><section class="dpn" id="dPn-bcf" data-pane="bcf" role="tabpanel">' + bcf + '</section><section class="dpn" id="dLog" data-pane="log" role="tabpanel">' + log + '</section></div>';
   /* Inzwischen ein anderes Dokument geöffnet oder neu gezeichnet: Dieser (ältere) Stand darf das Fenster nicht mehr überschreiben */
   if (seq !== detailSeq || detailRow !== row) return;
@@ -2664,7 +2682,7 @@ $("dlg").addEventListener("click", async e => {
   try {
     if (t.id === "dClose") return $("dlg").close();
     if (row._busy) return; /* für dieses Dokument wird gerade gespeichert */
-    /* Abgeben direkt aus dem Detailfenster («Jetzt zu tun» oder im Zeitstrahl): wie der Knopf in der Spalte der Abgabe (mit denselben Rückfragen) */
+    /* Abgeben direkt aus dem Detailfenster (Kasten oben in der Übersicht oder im Zeitstrahl): wie der Knopf in der Spalte der Abgabe (mit denselben Rückfragen) */
     if (t.dataset.dabgo) { const a = ((PROC.abgInfo(S.cfg, row) || {}).list || []).find(x => x.key === t.dataset.dabgo); if (!a || !a.pin || a.done) return zeig("Abgeben nicht möglich: Für diese Abgabe ist keine Version vorgemerkt.");
       const id = a.key + "|" + abDay(a); if (!(S.packs || []).some(x => x.id === id)) renderAbg();
       if (!(S.packs || []).some(x => x.id === id && x.ready.some(y => y.r === row))) return zeig("Abgeben nicht möglich: Das Dokument ist für «" + a.name + "» nicht bereit.");
