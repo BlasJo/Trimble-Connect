@@ -32,7 +32,8 @@ const CLASHSTATE = {
   },
 
   /* ---- Hoheit: Entscheiden darf, wer in der Pflicht-Stufe prüft. Ohne Pflicht-Stufe gilt jede Beurteilung als Entscheid. ---- */
-  stagesOf(cfg, row) { return PROC.stages(cfg).filter(s => !s.arten || !s.arten.length || s.arten.includes((row && row.art) || "Modell")); },
+  /* Stufen des Prüfprozesses dieses Dokuments (siehe PROC.procOf) */
+  stagesOf(cfg, row) { if (row && PROC.docStages) return PROC.docStages(cfg, row); return PROC.stages(cfg).filter(s => !s.arten || !s.arten.length || s.arten.includes((row && row.art) || "Modell")); },
   pflicht(cfg, row) { const k = this.cfg(cfg).pflichtStufe; return (k && this.stagesOf(cfg, row).find(s => s.key === k)) || null; },
   rolle(cfg, row, user) {
     const P = this.pflicht(cfg, row);

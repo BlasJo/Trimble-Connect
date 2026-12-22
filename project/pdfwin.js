@@ -495,7 +495,7 @@ async function loadMarks() {
   else {
     try { const d = await PLANMARK.load(row); M.data = M.data ? PLANMARK.merge(M.data, d) : d; M.err = ""; }
     catch (e) { console.warn(e); if (M.data) M.err = "Neu lesen fehlgeschlagen: " + e.message; else M.why = "Die Bemerkungen konnten nicht gelesen werden (" + e.message + ")."; }
-    const cfg = W.ctx.cfg, st = PROC.stages(cfg).find(s => !s.arten || !s.arten.length || s.arten.includes(row.art || "Modell"));
+    const cfg = W.ctx.cfg, st = PROC.docStages(cfg, row)[0];
     M.first = st ? PROC.persons(cfg, row, st) : []; M.rw = !!M.data; M.can = M.rw && (PROC.docPersons(cfg, row).includes(me()) || !!PROC.can.verwalten);
     /* Bemerkungen früherer Fassungen desselben Dokuments (geöffnet ist die massgebende Version) */
     if (M.data) try {

@@ -53,7 +53,7 @@ const CLASHSET = {
   wirksam(r) { return !!(r && r.active !== false && r.groups && [1, 2].every(g => r.groups[g] && (r.groups[g].include || []).length > 0)); },
   /* Kurzinfo für die Kapitelliste */
   kapitel() {
-    const c = CLASHSTATE.cfg(this.H.S.cfg), n = c.regeln.length, a = c.regeln.filter(r => r.active !== false).length, st = PROC.stages(this.H.S.cfg).find(s => s.key === c.pflichtStufe);
+    const c = CLASHSTATE.cfg(this.H.S.cfg), n = c.regeln.length, a = c.regeln.filter(r => r.active !== false).length, st = PROC.allStages(this.H.S.cfg).find(s => s.key === c.pflichtStufe);
     let ok = true; try { ok = CLASHRULES.pruefe(c.regeln).ok; } catch (e) { ok = false; }
     return [ok, (n ? a + " von " + n + (n === 1 ? " Regel aktiv" : " Regeln aktiv") : "keine Regel") + " · " + (st ? "Pflicht in «" + st.name + "»" : "keine Pflicht")];
   },
@@ -61,10 +61,10 @@ const CLASHSET = {
   render() {
     if (!this.H || !this.$("clBody")) return;
     this.leiste();
-    const esc = this.esc, c = this.cfg, dis = this.kann() ? "" : " disabled", stages = PROC.stages(this.H.S.cfg), N = CLASHRULES.normalisiere(c.regeln);
-    /* Pflicht-Stufe */
-    const sel = this.$("clPflicht");
-    sel.innerHTML = '<option value="">– keine Pflicht –</option>' + stages.map((s, i) => '<option value="' + esc(s.key) + '"' + (s.key === c.pflichtStufe ? " selected" : "") + '>Stufe ' + (i + 1) + ' · ' + esc(s.name) + '</option>').join("");
+    const esc = this.esc, c = this.cfg, dis = this.kann() ? "" : " disabled", stages = PROC.allStages(this.H.S.cfg), N = CLASHRULES.normalisiere(c.regeln);
+    /* Pflicht-Stufe; bei mehreren Prüfprozessen je Prozess eine Gruppe (die Pflicht gilt nur für Dokumente dieses Prozesses) */
+    const sel = this.$("clPflicht"), opts = l => l.map((s, i) => '<option value="' + esc(s.key) + '"' + (s.key === c.pflichtStufe ? " selected" : "") + '>Stufe ' + (i + 1) + ' · ' + esc(s.name) + '</option>').join(""), pz = PROC.prozesse(this.H.S.cfg);
+    sel.innerHTML = '<option value="">– keine Pflicht –</option>' + (pz.length ? [{ name: PROC.STD_PROZESS, stufen: PROC.stages(this.H.S.cfg) }].concat(pz).map(p => '<optgroup label="Prozess «' + esc(p.name || "?") + '»">' + opts(p.stufen) + '</optgroup>').join("") : opts(stages));
     sel.disabled = !this.kann();
     const P = stages.find(s => s.key === c.pflichtStufe);
     if (c.pflichtStufe && !P) sel.insertAdjacentHTML("beforeend", '<option value="' + esc(c.pflichtStufe) + '" selected>(Stufe nicht mehr vorhanden)</option>');

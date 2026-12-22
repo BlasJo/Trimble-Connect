@@ -83,7 +83,8 @@
   <p class="small mut">Das Logo erscheint oben rechts in «Prüfung &amp; Freigabe» und im Panel «Prüfung», z. B. das gemeinsame Logo einer Ingenieurgemeinschaft.</p>
   <p><img id="sLogo" alt="Aktuelles Logo" style="height:40px;vertical-align:middle;border:1px solid var(--line);border-radius:4px;padding:3px;background:#fff"> <button class="sm" id="sLogoBtn">Logo ändern …</button> <button class="sm" id="sLogoStd">Standard-Logo</button><input type="file" id="sLogoFile" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden></p>
 </div></div>
-<div class="sc scard" data-c="prozess" data-k="stufen"><header><span class="num">1</span><b>Prüfstufen</b><span class="st" id="stStufen"></span></header><div class="sbody">
+<div class="sc" data-c="prozess" id="procSc"><div id="procBox"></div></div>
+<div class="sc scard" data-c="prozess" data-k="stufen"><header><span class="num">1</span><b>Prüfstufen <span class="art" id="stufenPz"></span></b><span class="st" id="stStufen"></span></header><div class="sbody">
   <p class="small" style="margin-bottom:2px">Jedes Dokument durchläuft die Stufen der Reihe nach. Eine Stufe ist abgeschlossen, wenn alle Zugewiesenen gemeldet haben.</p><details class="more"><summary>ⓘ Erklärung einblenden</summary><p class="mut small">Die Stufen werden der Reihe nach durchlaufen. Eine Stufe ist abgeschlossen, wenn alle zugewiesenen Personen geprüft haben. Mit ▲ und ▼ änderst du die Reihenfolge. Wer in einer Stufe prüft und für welche Dokumentarten sie gilt, legst du darunter fest. Bereits erfasste Prüfungen bleiben bei ihrer Stufe; bei laufenden Prüfungen kann sich durch Änderungen ergeben, welche Stufe als nächste an der Reihe ist.</p></details>
   <div class="tblwrap" style="max-height:none;min-height:0"><table id="tStages"></table></div>
   <div class="btns"><button id="bAddStage" class="sm">+ Stufe hinzufügen</button></div>
