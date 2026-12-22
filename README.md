@@ -28,10 +28,10 @@ Entwickelt wird nur in der Wurzel. `tools/freigeben.sh` kopiert den geprüften S
 
 **Freigabe (Projekt)**
 - Übersicht aller Modelle aus dem Modellplan (Excel) mit Lieferstand, Termin und Freigabestand
-- Prüfstufen mit zugewiesenen Personen; eine Stufe ist erst abgeschlossen, wenn alle abgestimmt haben
-- «nicht i.O.» erzeugt ein BCF-Thema, weist das Dokument zurück und informiert die Erstellenden per ToDo
+- Prüfstufen mit zugewiesenen Personen; je Stufe einstellbar: alle eingetragenen Personen müssen melden, oder eine Person genügt (die erste Meldung schliesst die Stufe ab)
+- Ergebnis «akzeptiert» oder «abgelehnt»; «abgelehnt» braucht eine Bemerkung, weist das Dokument zurück und informiert die Erstellenden per ToDo
 - Identische Kopien in anderen Ordnern übernehmen Stimmen und Stand; neue Fassungen beginnen bei Stufe 1
-- «i.O. mit Bemerkungen» und «nicht i.O.» öffnen das BCF-Fenster; das Thema geht an die Erstellenden
+- Bei «abgelehnt» kann ein BCF-Thema an die Erstellenden geschrieben werden (Ankreuzfeld, freiwillig); ältere Meldungen «i.O. mit Bemerkungen» gelten als «akzeptiert (mit Bemerkungen)»
 - Übersicht je Phase (anklickbar als Filter), Doppelablagen löschen, freigegebene Modelle in einen Zielordner kopieren
 - Optional: Prüfstatus als Tag an der Datei (im Explorer in der Spalte «Tags» sichtbar)
 - Einstellungen: Modellplan, Prüfstufen, Kürzel, Prüfende je Objekt, Prüfdateien, Zielordner, Berechtigungen

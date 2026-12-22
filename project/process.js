@@ -10,7 +10,13 @@ const PROC = {
     { key: "s3", name: "Koordination", rolle: "", personen: [], frist: 5 },
     { key: "s4", name: "Freigabe", rolle: "", personen: [], frist: 5 }
   ],
-  VOTES: { ok: "i.O.", okb: "i.O. mit Bemerkungen", nok: "nicht i.O." },
+  /* Ergebnis einer Prüfung. Gespeichert werden ok / nok; «okb» gibt es nur noch in älteren Einträgen (zählt als akzeptiert). */
+  VOTES: { ok: "akzeptiert", okb: "akzeptiert (mit Bemerkungen)", nok: "abgelehnt" },
+  /* Wählbare Ergebnisse im Meldeformular */
+  VOTE_WAHL: ["ok", "nok"],
+  /* Wer muss in einer Stufe prüfen? (stage.modus; ohne Angabe: alle) */
+  MODI: { "": "alle eingetragenen Personen", eine: "eine Person genügt" },
+  eineStufe(st) { return !!st && st.modus === "eine"; },
 
   /* ---- Projektmitglieder ---- */
   members: [], isAdmin: false,
@@ -299,7 +305,7 @@ const PROC = {
   eventsOf(row) { return this.events.filter(e => row.keys.includes(e.fileId)); },
 
   /* Stand eines Modells für eine Fassung (Fassung = Fingerabdruck des Inhalts; ohne Fingerabdruck die Versions-ID) */
-  /* Ergebnis einer Stufe als Farbe: g = i.O., o = i.O. mit Bemerkungen, r = zurückgewiesen, c = läuft, "" = offen */
+  /* Ergebnis einer Stufe als Farbe: g = akzeptiert, o = akzeptiert (mit Bemerkungen, ältere Einträge), r = zurückgewiesen, c = läuft, "" = offen */
   stageKind(st, isCur) {
     const vals = Object.values(st.votes).map(v => v.value);
     /* Bestand (vor Einführung übernommen): eigenes, graues Zeichen – nicht «geprüft» */
@@ -332,12 +338,14 @@ const PROC = {
     const sym = { g: "✓", o: "✓", r: "✕", w: "!" }, vk = { ok: "g", okb: "o", nok: "r" };
     return '<div class="steps">' + p.stages.map((st, i) => {
       const k = this.stageKind(st, i === p.index), n = Object.keys(st.votes).length;
-      const txt = st.bestand ? "vor Einführung – nicht in der Extension geprüft" : st.complete ? ({ g: "i.O.", o: "i.O. mit Bemerkungen", r: "zurückgewiesen – Überarbeitung", w: "übersteuert – nicht geprüft" }[k] || "abgeschlossen") + (fmtDate && st.doneTs ? " · " + fmtDate(st.doneTs) : "") : (i === p.index ? (st.persons.length ? n + " von " + st.persons.length + " geprüft" : "niemand zugewiesen") : "offen");
+      const durch = st.complete && st.durch ? " · erledigt durch " + this.shortName(st.durch) : "";
+      const txt = st.bestand ? "vor Einführung – nicht in der Extension geprüft" : st.complete ? ({ g: "akzeptiert", o: "akzeptiert (mit Bemerkungen)", r: "abgelehnt – Überarbeitung", w: "übersteuert – nicht geprüft" }[k] || "abgeschlossen") + durch + (fmtDate && st.doneTs ? " · " + fmtDate(st.doneTs) : "") :
+        (i === p.index ? (st.persons.length ? (st.eine ? "noch niemand geprüft" : n + " von " + st.persons.length + " geprüft") : "niemand zugewiesen") : "offen") + (st.eine ? " · eine genügt" : "");
       let h = '<div class="st" title="' + esc(st.name + ": " + txt) + '"><span class="ci ' + k + '">' + (sym[k] || (i + 1)) + '</span><div><b>' + esc(st.name) + '</b><span class="mut">' + esc(txt) + '</span>';
       /* Wer hat geprüft – mit Zugang zur Bemerkung und zum BCF */
       const who = (st.bestand ? [] : st.persons).map(u => {
         const v = st.votes[u], pk = v ? vk[v.value] || "" : "", c = v && v.content ? v.content : {}, ck = this.idsFuer(checks, p, st, u, i === p.index && p.status === "running");
-        return '<span title="' + esc(this.nameOf(u) + ": " + (v ? this.VOTES[v.value] : st.complete ? "nicht geprüft" : "noch offen")) + '"><i class="ci s ' + pk + '">' + (sym[pk] || "") + '</i>' + esc(this.shortName(u)) +
+        return '<span title="' + esc(this.nameOf(u) + ": " + (v ? this.VOTES[v.value] : st.complete && st.durch ? "nicht nötig – erledigt durch " + this.nameOf(st.durch) : st.complete ? "nicht geprüft" : "noch offen")) + '"><i class="ci s ' + pk + '">' + (sym[pk] || "") + '</i>' + esc(this.shortName(u)) +
           (c.kommentar ? ' <button class="lk" data-note="' + esc(c.kommentar) + '" data-who="' + esc(this.nameOf(u) + " · " + st.name) + '" title="Bemerkung anzeigen">Bemerkung</button>' : '') +
           (c.bcf && c.bcf.guid ? ' <button class="lk" data-bcf="' + esc(c.bcf.guid) + '" title="' + esc("BCF öffnen: " + (c.bcf.titel || "")) + '">BCF</button>' : '') +
           (ck ? ' <button class="lk" data-ids="' + ck.ts + '|' + esc(ck.user) + '" title="' + esc("IDS-Prüfung im 3D-Viewer ansehen: " + ck.pass + " bestanden, " + ck.fail + " nicht bestanden") + '">IDS</button>' : '') + '</span>';
@@ -368,7 +376,7 @@ const PROC = {
        Gilt nur im Zeitfenster des Durchlaufs: Wird die Version später für eine weitere Abgabe eingereicht, läuft sie dafür normal. */
     if ((bArt === "frei" || bArt === "abg") && (!opt || (best.ts > (opt.since || 0) && best.ts < (opt.until || Infinity)))) {
       res.bestand = best;
-      res.stages = stages.map(st => ({ key: st.key, name: st.name, frist: st.frist, persons: this.persons(cfg, row, st), votes: {}, complete: true, result: "ok", doneTs: best.ts, closedEarly: false, closedBy: null, bestand: true, notifies: [] }));
+      res.stages = stages.map(st => ({ key: st.key, name: st.name, frist: st.frist, eine: this.eineStufe(st), durch: null, persons: this.persons(cfg, row, st), votes: {}, complete: true, result: "ok", doneTs: best.ts, closedEarly: false, closedBy: null, bestand: true, notifies: [] }));
       return res;
     }
     for (let i = 0; i < stages.length; i++) {
@@ -378,17 +386,19 @@ const PROC = {
       const cutOf = u => Math.max(cut, ...undo.filter(x => x.value === u).map(x => x.ts));
       const votes = evs.filter(e => e.stage === st.key && e.type === "vote" && persons.includes(e.user) && e.ts > cutOf(e.user));
       const close = evs.find(e => e.stage === st.key && e.type === "close" && e.ts > cut);
-      const first = persons.map(p => (votes.find(v => v.user === p) || {}).ts);
-      let doneTs = persons.length && first.every(t => t !== undefined) ? Math.max(...first) : null;
+      const first = persons.map(p => (votes.find(v => v.user === p) || {}).ts), eine = this.eineStufe(st);
+      /* «eine Person genügt»: Die erste Meldung schliesst die Stufe ab; sonst, sobald alle gemeldet haben */
+      let doneTs = eine ? (votes.length ? Math.min(...votes.map(v => v.ts)) : null) : persons.length && first.every(t => t !== undefined) ? Math.max(...first) : null;
       if (close && (doneTs === null || close.ts < doneTs)) doneTs = close.ts;
       const counted = {};
       for (const v of votes) if (doneTs === null || v.ts <= doneTs) counted[v.user] = v;
       const complete = doneTs !== null, result = Object.values(counted).some(v => v.value === "nok") ? "nok" : "ok";
-      res.stages.push({ key: st.key, name: st.name, frist: st.frist, persons, votes: counted, complete, result: complete ? result : null, doneTs, closedEarly: !!(close && close.ts === doneTs), closedBy: close && close.ts === doneTs ? close.user : null, notify: evs.find(e => e.stage === st.key && e.type === "notify" && e.ts > cut), notifies: evs.filter(e => e.stage === st.key && e.type === "notify" && e.ts > cut) });
+      const closedBy = close && close.ts === doneTs ? close.user : null, durch = eine && complete && !closedBy ? (Object.values(counted).sort((a, b) => a.ts - b.ts)[0] || {}).user || null : null;
+      res.stages.push({ key: st.key, name: st.name, frist: st.frist, eine, durch, persons, votes: counted, complete, result: complete ? result : null, doneTs, closedEarly: !!(close && close.ts === doneTs), closedBy, notify: evs.find(e => e.stage === st.key && e.type === "notify" && e.ts > cut), notifies: evs.filter(e => e.stage === st.key && e.type === "notify" && e.ts > cut) });
       if (!complete) { res.status = persons.length ? "running" : "unassigned"; res.index = i; break; }
       if (result === "nok") { res.status = "rejected"; res.index = i; break; }
     }
-    for (let i = res.stages.length; i < stages.length; i++) res.stages.push({ key: stages[i].key, name: stages[i].name, frist: stages[i].frist, persons: this.persons(cfg, row, stages[i]), votes: {}, complete: false, result: null });
+    for (let i = res.stages.length; i < stages.length; i++) res.stages.push({ key: stages[i].key, name: stages[i].name, frist: stages[i].frist, eine: this.eineStufe(stages[i]), durch: null, persons: this.persons(cfg, row, stages[i]), votes: {}, complete: false, result: null });
     /* Rückweisung gemeldet? Alle Meldungen dieser Version (rejNachholen prüft damit, wer schon eine Aufgabe hat) */
     res.rejectNotifies = evs.filter(e => e.stage === "rej" && e.type === "notify"); res.rejectNotify = res.rejectNotifies[0];
     return res;
@@ -731,7 +741,7 @@ const PROC = {
         if (wert !== "weiter") await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); })); } });
     for (const [i, st] of offen.entries()) {
       if (wert === "weiter") continue;
-      /* Zurückgewiesene oder mit «nicht i.O.» belastete Stufe: zuerst zurücksetzen, sonst bliebe das Dokument zurückgewiesen */
+      /* Zurückgewiesene oder mit «abgelehnt» belastete Stufe: zuerst zurücksetzen, sonst bliebe das Dokument zurückgewiesen */
       if (i === 0 && (p.status === "rejected" || st.complete || Object.values(st.votes).some(v => v.value === "nok"))) await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "undo" }, { datei: row.datei, grund: "Übersteuert" }, { sicher: true });
       await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "close" }, { datei: row.datei, grund: "Übersteuert: " + o.grund }, { sicher: true });
     }
@@ -981,7 +991,7 @@ const PROC = {
     if (st.status === "running" && !st.stages[st.index].notify) {
       const s = st.stages[st.index]; stage = s.key; targets = s.persons.filter(u => !s.votes[u]); days = s.frist;
       title = s.name + (st.abg ? " (" + st.abg.name + ")" : "") + ": " + row.datei;
-      text = "Das Dokument «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»" + (st.abg ? ", Abgabe «" + st.abg.name + "»" : "") + "). Bitte in Trimble Connect unter «Prüfung & Freigabe» das Dokument öffnen, prüfen und das Ergebnis melden.";
+      text = "Das Dokument «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»" + (st.abg ? ", Abgabe «" + st.abg.name + "»" : "") + "). Bitte in Trimble Connect unter «Prüfung & Freigabe» das Dokument öffnen, prüfen und das Ergebnis melden." + (s.eine && targets.length > 1 ? " In dieser Stufe genügt eine Person: Wer zuerst meldet, erledigt die Stufe für alle." : "");
     } else if (st.status === "rejected" && !st.rejectNotify) {
       const s = st.stages[st.index], lines = [];
       for (const v of Object.values(s.votes)) { const c = await this.content(v); lines.push("- " + nameOf(v.user) + ": " + this.VOTES[v.value] + (c.kommentar ? " – " + c.kommentar : "")); }
@@ -1026,7 +1036,8 @@ const PROC = {
       const evs = this.eventsOf(row);
       for (const st of p.stages) {
         if (!st.complete || st.bestand) continue; const ns = (st.notifies || []).filter(x => all || x.user === TC.user.id); if (!ns.length) continue;
-        if (!st.closedBy && (st.notifies || []).length < 2) continue; /* normaler Abschluss mit einer Benachrichtigung: Jede Person hat ihre Aufgabe beim Melden selbst geschlossen */
+        /* normaler Abschluss mit einer Benachrichtigung: Jede Person hat ihre Aufgabe beim Melden selbst geschlossen. Ausnahme «eine Person genügt»: Die Übrigen haben nicht gemeldet. */
+        if (!st.closedBy && (st.notifies || []).length < 2 && !(st.durch && st.persons.some(u => !st.votes[u]))) continue;
         const seit = Math.max(st.doneTs || 0, ...ns.map(x => x.ts));
         if (evs.some(m => m.type === "todos" && m.stage === st.key && row.fassungen.includes(m.versionId) && /^e\d+$/.test(m.value) && m.ts >= seit)) continue;
         n++; let cnt = 0, ok = true; const ids = new Set();
@@ -1080,7 +1091,7 @@ const PROC = {
     if (list.length && !(opt && opt.neu)) { try { await this.load(); list = (await this.missingTodos(cfg, list.map(x => x.row))).map(x => { const w = list.find(y => y.row === x.row); x.users = x.users.filter(u => w.users.includes(u)); return x; }).filter(x => x.users.length); } catch (e) { console.warn("Aufgaben: Stand nicht lesbar", e); } }
     for (const { row, stage: s, users } of list) {
       this.markLauf(cfg, row);
-      const ag = (this.abgInfo(cfg, row) || {}).cur, todos = {}, title = s.name + (ag ? " (" + ag.name + ")" : "") + ": " + row.datei, text = "Das Dokument «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»" + (ag ? ", Abgabe «" + ag.name + "»" : "") + "). Bitte in Trimble Connect unter «Prüfung & Freigabe» das Dokument öffnen, prüfen und das Ergebnis melden.";
+      const ag = (this.abgInfo(cfg, row) || {}).cur, todos = {}, title = s.name + (ag ? " (" + ag.name + ")" : "") + ": " + row.datei, text = "Das Dokument «" + row.datei + "» wartet auf deine Prüfung (Stufe «" + s.name + "»" + (ag ? ", Abgabe «" + ag.name + "»" : "") + "). Bitte in Trimble Connect unter «Prüfung & Freigabe» das Dokument öffnen, prüfen und das Ergebnis melden." + (s.eine && s.persons && s.persons.length > 1 ? " In dieser Stufe genügt eine Person: Wer zuerst meldet, erledigt die Stufe für alle." : "");
       for (const u of users) { try { const t = await this.todo(title, text, u, s.frist); todos[u] = t.id; sent++; } catch (e) { errors.push(this.nameOf(u) + " (" + row.datei + "): " + e.message); } }
       if (Object.keys(todos).length) await this.write({ fileId: row.key, versionId: row.fassung, stage: s.key, type: "notify" }, { todos, datei: row.datei, nachtrag: true });
     }
@@ -1119,8 +1130,9 @@ const PROC = {
   },
 
   /* Prüfung melden: Ergebnis speichern, eigenes ToDo schliessen, nächste Stufe benachrichtigen.
-     Bei «i.O. mit Bemerkungen» und «nicht i.O.» geht ein BCF-Thema an die Erstellenden: opt.askBcf(vorschlag) öffnet das Fenster
-     zum Ausarbeiten und liefert das erstellte Thema – oder null bei Abbruch (dann wird nichts gespeichert). */
+     Ergebnis «akzeptiert» (ok) oder «abgelehnt» (nok). Bei «abgelehnt» ist eine Bemerkung Pflicht. Ein BCF-Thema an die Erstellenden ist freiwillig:
+     nur mit opt.bcf (Ankreuzfeld «BCF-Thema an die Erstellenden schreiben») öffnet opt.askBcf(vorschlag) das Fenster zum Ausarbeiten und liefert das erstellte
+     Thema – oder null bei Abbruch (dann wird nichts gespeichert). Ein älteres Ergebnis «okb» wird als «akzeptiert» gespeichert. */
   async vote(cfg, row, val, comment, opt) {
     opt = opt || {};
     /* Dieselbe Meldung läuft schon (Doppelklick): nicht ein zweites Mal speichern */
@@ -1130,6 +1142,8 @@ const PROC = {
     try { return await this.vote1(cfg, row, val, comment, opt); } finally { this._voting.delete(lk); }
   },
   async vote1(cfg, row, val, comment, opt) {
+    if (val === "okb") val = "ok";
+    const fehlt = this.voteFehlt(val, comment); if (fehlt) return { saved: false, cancelled: true, message: fehlt };
     await this.loadFrisch(3000); // neuesten Stand holen, bevor geschrieben wird (höchstens 3 Sekunden alt: das Lesen beginnt schon beim Klick)
     const before = this.state(cfg, row), st = before.stages[before.index], me = TC.user.id;
     /* Eigene, eben gespeicherte Meldung erkennen (gleiche Version, gleiches Ergebnis, gleiche Bemerkung, in den letzten zwei Minuten): Sie ist gespeichert – nicht «nicht gespeichert» melden */
@@ -1140,16 +1154,16 @@ const PROC = {
     const content = { kommentar: comment, datei: row.datei, stufe: st.name }, prev = st.votes[me];
     if (opt.extra) Object.assign(content, opt.extra);
     let msg = "Deine Prüfung ist gespeichert.";
-    if (val === "nok" || val === "okb") {
+    if (val === "nok") {
       const old = prev && (await this.content(prev)).bcf;
       if (old) { content.bcf = old; msg += " Das bestehende BCF-Thema bleibt bestehen."; }
-      else {
+      else if (opt.bcf) {
         if (!opt.askBcf) return { saved: false, message: "Das BCF-Fenster ist hier nicht verfügbar." };
         const t = await opt.askBcf({
-          title: (val === "nok" ? "Nicht i.O.: " : "Bemerkungen: ") + row.datei + " (" + st.name + ")",
+          title: "Abgelehnt: " + row.datei + " (" + st.name + ")",
           description: comment,
           assignedTo: this.emailOf(before.stages[0].persons[0]), dueDays: 7,
-          intro: (val === "nok" ? "Das Dokument wird zurückgewiesen." : "Das Dokument geht mit Bemerkungen weiter.") + " Die Bemerkungen gehen als BCF-Thema an die Erstellenden. Bitte prüfen und bei Bedarf ergänzen."
+          intro: "Das Dokument wird zurückgewiesen. Deine Bemerkung geht als BCF-Thema an die Erstellenden. Bitte prüfen und bei Bedarf ergänzen."
         });
         if (!t) return { saved: false, cancelled: true, message: "Abgebrochen – es wurde nichts gespeichert." };
         content.bcf = { guid: t.guid, titel: t.title };
@@ -1161,11 +1175,49 @@ const PROC = {
     await this.write({ fileId: row.key, versionId: row.fassung, stage: st.key, type: "vote", value: val }, content, { wait: true });
     /* Gespeichert ist die Prüfung mit dem Eintrag. Eigene Aufgabe schliessen, nächste Stufe benachrichtigen und Kennungen folgen gleichzeitig im Hintergrund. */
     this.bg("Aufgaben und Kennungen zu «" + row.datei + "»", async () => {
-      const rs = await Promise.allSettled([this.closeOwnTodo(st), (async () => { try { await this.markRel(cfg, row); } catch (e) { console.warn("Abgabe", e); } return this.notifyNext(cfg, row); })(), this.syncTags(cfg, [row])]);
+      const rs = await Promise.allSettled([st.eine ? this.closeStageTodos(row, st, me) : this.closeOwnTodo(st), (async () => { try { await this.markRel(cfg, row); } catch (e) { console.warn("Abgabe", e); } return this.notifyNext(cfg, row); })(), this.syncTags(cfg, [row])]);
       const f = []; if (rs[1].status === "rejected") f.push("Benachrichtigung: " + rs[1].reason.message); else if (rs[1].value.errors.length) f.push("Nicht benachrichtigt: " + rs[1].value.errors.join("; "));
       if (rs[2].status === "fulfilled" && rs[2].value) f.push(rs[2].value.trim()); if (f.length) throw new Error(f.join(" "));
     });
     return { saved: true, message: msg + " Aufgaben und Kennungen werden im Hintergrund nachgeführt.", notified: true };
+  },
+  /* Fehlt etwas im Meldeformular? Text der Meldung oder "" */
+  voteFehlt(val, comment) {
+    if (!val || !this.VOTES[val]) return "Bitte ein Ergebnis wählen.";
+    if (val === "nok" && !String(comment || "").trim()) return "Bei «abgelehnt» braucht es eine Bemerkung: Schreib kurz, was nicht stimmt.";
+    return "";
+  },
+  /* Meldeformular (Viewer, Detailfenster, Planfenster): Auswahl der zwei Ergebnisse und das Ankreuzfeld für ein BCF-Thema (nur bei «abgelehnt» sichtbar).
+     id: Vorsilbe der Elemente (z. B. "j" → #jVBcf, #jVBcfRow). Ein älteres «okb» gilt als «akzeptiert». */
+  BEM_PLATZ: "Bemerkung (Pflicht bei «abgelehnt», sonst freiwillig)",
+  voteWahlHtml(mine, id) {
+    const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const cur = mine ? (mine.value === "nok" ? "nok" : "ok") : "";
+    return this.VOTE_WAHL.map(k => '<label><input type="radio" name="vote" value="' + k + '"' + (cur === k ? " checked" : "") + '> ' + esc(this.VOTES[k]) + '</label>').join("") +
+      '<label class="vbcf" id="' + id + 'VBcfRow" style="display:block;margin-top:4px"' + (cur === "nok" ? "" : " hidden") + ' title="Freiwillig. Probleme lassen sich auch mit den Farbansichten zeigen."><input type="checkbox" id="' + id + 'VBcf"> BCF-Thema an die Erstellenden schreiben</label>';
+  },
+  /* Formular verdrahten: Hinweis und Ankreuzfeld folgen der Wahl. box: Element mit dem Formular; hint: Element für den Hinweis (oder null) */
+  voteWahlWire(box, p, id, hint) {
+    const row = box.querySelector("#" + id + "VBcfRow"), cb = box.querySelector("#" + id + "VBcf");
+    const nach = () => { const v = (box.querySelector("input[name=vote]:checked") || {}).value; if (row) row.hidden = v !== "nok"; if (hint) hint.textContent = this.voteHint(p, v, !!(cb && cb.checked && v === "nok")); };
+    box.querySelectorAll("input[name=vote]").forEach(r => r.addEventListener("change", nach)); if (cb) cb.addEventListener("change", nach);
+    return nach;
+  },
+  /* Hat jemand anders eine Stufe «eine Person genügt» erledigt, in der ich eingetragen bin (und nicht gemeldet habe)? Die letzte solche Stufe oder null */
+  erledigtDurch(p, u) { return (p && p.stages || []).filter(st => st.durch && st.durch !== u && st.persons.includes(u) && !st.votes[u]).pop() || null; },
+  erledigtText(st) { return "«" + st.name + "» ist erledigt durch " + this.nameOf(st.durch) + " (eine Person genügt). Du musst hier nichts mehr melden."; },
+  /* Stufe «eine Person genügt» ist mit der eigenen Meldung erledigt: die Aufgaben aller Personen dieser Stufe schliessen (mit Kommentar für die Übrigen).
+     Gelingt alles, wird es festgehalten (Ereignis «todos», wie beim Schliessen beim Öffnen), sonst holt closeDoneTodos es beim nächsten Öffnen nach. */
+  async closeStageTodos(row, stageState, me) {
+    const ids = new Map();
+    for (const e of stageState.notifies || []) { try { for (const [u, id] of Object.entries((await this.content(e)).todos || {})) ids.set(id, u); } catch (x) { /* Eintrag nicht lesbar */ } }
+    if (!ids.size) return;
+    let ok = true, cnt = 0;
+    for (const [id, u] of ids) {
+      if (u !== me) { try { await TC.rest("comments", { method: "POST", body: { objectId: id, objectType: "TODO", description: "«" + stageState.name + "» ist erledigt durch " + this.nameOf(me) + " (eine Person genügt). Du musst nichts mehr melden." } }); } catch (e) { /* Kommentar ist nur eine Zusatzinformation */ } }
+      try { await TC.rest("todos/" + id, { method: "PATCH", body: { status: "CLOSED", percentComplete: 100 } }); cnt++; } catch (e) { ok = false; console.warn("ToDo nicht geschlossen", e); }
+    }
+    if (ok) await this.write({ fileId: row.key, versionId: row.fassung, stage: stageState.key, type: "todos", value: "e" + cnt }, { grund: "Stufe erledigt (eine Person genügt) – offene Aufgaben geschlossen", datei: row.datei });
   },
   /* Personen zur Auswahl im BCF-Fenster */
   people() { return this.members.filter(m => m.email).map(m => ({ email: m.email, name: this.nameOf(m.id) })); },
@@ -1365,11 +1417,11 @@ const PROC = {
   },
   /* Verspätet: die laufende Stufe dauert länger als ihre Frist (Beginn = Abschluss der vorherigen Stufe bzw. Hochladen der Datei) */
   /* Was nach dem Melden geschieht – ein Satz je Ergebnis (steht direkt beim Meldeformular) */
-  voteHint(p, val) {
-    const next = p.stages[p.index + 1], weiter = next ? "Geht weiter an «" + next.name + "», sobald alle in dieser Stufe gemeldet haben." : "Das Dokument ist freigegeben, sobald alle in dieser Stufe gemeldet haben.";
-    if (val === "ok") return weiter;
-    if (val === "okb") return weiter + " Deine Bemerkungen gehen als BCF-Thema an die Erstellenden.";
-    if (val === "nok") return "Das Dokument wird zurückgewiesen. Du schreibst ein BCF-Thema an die Erstellenden; nach einer neuen Version beginnt die Prüfung wieder bei Stufe 1.";
+  voteHint(p, val, bcf) {
+    const st = p.stages[p.index] || {}, next = p.stages[p.index + 1], wann = st.eine ? "sobald du meldest (in dieser Stufe genügt eine Person)." : "sobald alle in dieser Stufe gemeldet haben.";
+    const weiter = next ? "Geht weiter an «" + next.name + "», " + wann : "Das Dokument ist freigegeben, " + wann;
+    if (val === "ok" || val === "okb") return weiter;
+    if (val === "nok") return "Das Dokument wird zurückgewiesen. Nach einer neuen Version beginnt die Prüfung wieder bei Stufe 1. " + (bcf ? "Nach dem Melden öffnet sich das BCF-Fenster für das Thema an die Erstellenden." : "Deine Bemerkung steht im Verlauf. Ein BCF-Thema ist freiwillig.");
     return "Wähle ein Ergebnis – darunter steht jeweils, was danach geschieht.";
   },
   /* Bis wann die laufende Stufe geprüft sein soll (Zeitstempel) – null, wenn nichts läuft */
