@@ -535,7 +535,7 @@ h3.dlgh{font-size:13px;margin:12px 0 2px;padding-bottom:2px;border-bottom:1px so
 #tPlan td.dcol{position:sticky;left:0;z-index:1;background:#fff;box-shadow:6px 0 6px -6px #0003}#tPlan tbody tr.clk:hover td.dcol{background:#F3F3F7}
 #tPlan thead th.dcol{position:sticky;left:0;z-index:4;background:var(--pan);box-shadow:6px 0 6px -6px #0003}
 #tPlan tr.grp td .gl{position:sticky;left:6px;display:inline-block}
-.aehn{display:block;margin-top:3px;font-size:12px;color:var(--wait);font-weight:400;overflow-wrap:anywhere}#tExtra .aehn{margin-top:1px}#tExtra tr.ignk td{background:var(--pan)}
+.aehn{display:block;margin-top:3px;font-size:12px;color:var(--wait);font-weight:400;overflow-wrap:anywhere}
 
 /* ---- Runde 2 (Testbericht 2): Projekt-Extension ---- */
 /* Bleibende Meldung oben: rot = nicht gelungen, orange = teilweise gelungen. Ist das Detailfenster offen, steht sie zuoberst im Fenster (sonst läge sie dahinter). */
@@ -655,3 +655,30 @@ details.dweit{margin-top:14px;border-top:1px solid var(--line)}details.dweit .dw
 .omark{color:var(--mut,#6b6b70)}
 .otree{padding:4px 0}.otr{display:flex;align-items:center;gap:6px;padding:3px 6px;border-bottom:1px solid #f0f0f2;font-size:13.5px}.otr label{display:flex;align-items:center;gap:6px;cursor:pointer}
 .otr .otg{border:0;background:none;width:18px;padding:0;color:#555;cursor:pointer}.otr.lock{color:#8E8E93}.otr.lock label{cursor:default}.otr.inh{color:#8E8E93}
+/* Reiter «Hinweise»: Unterreiter, je Eintrag eine Zeile (Name fett, Angaben klein darunter), ein Knopf und «…» */
+.htabs{display:flex;flex-wrap:wrap;gap:0 2px;border-bottom:1px solid var(--line);margin:4px 0 10px}
+.htabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:6px 10px 5px;color:var(--mut);font-size:13.5px}
+.htabs button.on{color:var(--ink);border-bottom-color:var(--red);font-weight:600}.htabs button:hover:not(.on){color:var(--ink);background:var(--pan)}
+.htabs button span{font-weight:400}
+.hlead{margin:0 0 6px;font-size:13.5px}
+.hinfo{border:0;background:none;padding:0 3px;color:var(--red-dark);font-size:14px;line-height:1;cursor:pointer;vertical-align:baseline}.hinfo[aria-expanded=true]{color:var(--ink)}
+.hmore{font-size:12.5px;color:var(--mut);background:var(--pan);border-radius:6px;padding:7px 10px;margin:0 0 8px;max-width:72ch}
+.hlist,.hbar,.hmore{max-width:980px}.hbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;background:var(--sel);border:1px solid var(--red);border-radius:6px;padding:5px 10px;margin:0 0 6px;font-size:13px}
+.hlist{border-top:1px solid var(--line)}
+.hrow{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:2px 8px;align-items:start;padding:7px 2px;border-bottom:1px solid var(--line)}
+.hrow input[type=checkbox]{margin:3px 0 0;width:15px;height:15px}
+.hmain{min-width:0;overflow-wrap:anywhere}.hmain b{font-weight:600}
+.hdet{font-size:12px;color:var(--mut);margin-top:1px;overflow-wrap:anywhere}.hdet .aehn{margin-top:2px}
+.hrow.mut .hmain b{font-weight:500}.hign{font-style:italic}
+.hact{display:flex;gap:4px;align-items:flex-start;justify-content:flex-end;flex-wrap:nowrap}.hact button.sm{white-space:nowrap}
+.hmenu{position:relative;display:inline-block}
+.hdots{min-width:30px;font-weight:700;letter-spacing:1px}
+.hpop{position:absolute;right:0;top:calc(100% + 3px);z-index:50;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.18);padding:4px;display:grid;min-width:230px;max-width:min(320px,85vw)}
+.hpop.oben{top:auto;bottom:calc(100% + 3px)}.hpop[hidden]{display:none}
+.hpop button{border:0;background:none;text-align:left;padding:6px 9px;border-radius:4px;font-size:13px;white-space:normal}.hpop button:hover,.hpop button:focus{background:var(--pan);outline:none}
+.hpop button:focus-visible{outline:2px solid var(--red);outline-offset:-2px}
+.hgruppe{border-bottom:1px solid var(--line);padding:6px 0 0}.hgruppe .hrow{border-bottom:0;border-top:1px dashed var(--line);padding-left:2px}
+.hgrp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start;padding:2px 2px 6px}.hsatz{font-size:13.5px;overflow-wrap:anywhere}.hsatz .hdet{display:inline}
+.ignk{background:var(--pan);padding:5px 8px;border-bottom:1px solid var(--line)}
+.hleer{margin:8px 2px}
+@media (max-width:480px){.htabs button{padding:6px 7px 5px;font-size:13px}.hrow{gap:2px 6px}}
